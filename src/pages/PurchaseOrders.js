@@ -5,11 +5,12 @@ import { localToday, toLocalISO } from '../lib/dates'
 import { logAudit } from '../lib/audit'
 import { blockedByLock } from '../lib/periodLock'
 import { PageHeader, Card, Button, Input, Select, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
-import { Plus, Trash2, Package, Truck, X, Info, AlertTriangle, CreditCard, Wallet, Paperclip, Eye, Pencil, LayoutGrid, List, ChevronDown } from 'lucide-react'
+import { Plus, Trash2, Package, Truck, X, Info, AlertTriangle, CreditCard, Wallet, Paperclip, Eye, Pencil, LayoutGrid, List, ChevronDown, Calculator } from 'lucide-react'
 import { restockPredictions } from '../lib/insights'
 import { SlipNote, RescanButton, useSlipScan } from '../components/SlipScan'
 import { adjustStock } from '../lib/stock'
 import { reserveBatchNumbers } from '../lib/batchNo'
+import { syncAnalysisForBatch, deleteOrderLines, batchIdsOf } from '../lib/orderSync'
 
 const AVATAR_COLORS = ['#7F77DD', '#1D9E75', '#FFA500', '#378ADD', '#E24B4A', '#0F6E56']
 function avatarColor(name = '') {
@@ -90,8 +91,20 @@ export default function PurchaseOrders() {
     } catch { /* ignore */ }
   }, [])
 
+  // Which order analysis each batch came from, so a card can say so and open it.
+  const [analysisByBatch, setAnalysisByBatch] = useState({})
+  function openAnalysis(id) {
+    try { localStorage.setItem('bnj_open_analysis', id) } catch {}
+    window.dispatchEvent(new CustomEvent('bnj-navigate', { detail: 'order-analysis' }))
+  }
+
   async function load() {
     setLoading(true)
+    supabase.from('order_analyses').select('id, name, batch_id, status').eq('status', 'converted').then(({ data }) => {
+      const m = {}
+      ;(data || []).forEach(a => batchIdsOf(a).forEach(b => { m[b] = a }))
+      setAnalysisByBatch(m)
+    }, () => {})
     const [p, s, pr, pay, sp, ord] = await Promise.all([
       supabase.from('purchase_orders').select('*').order('created_at', { ascending: false }),
       supabase.from('suppliers').select('*').order('name'),
@@ -733,6 +746,13 @@ export default function PurchaseOrders() {
     // If the batch is received, its stock is in inventory — qty edits must flow back to stock.
     const received = (editGroupModal.group.anchor.status || '') === 'received'
     let stockApplied = 0, stockNet = 0, stockMissed = 0
+    // Lines deleted so far in this save, so a payment is never moved onto one.
+    const gone = new Set()
+    const removeLines = async ids => {
+      const res = await deleteOrderLines(ids, editGroupModal.group.rows.filter(r => !gone.has(r.id)))
+      ids.forEach(id => gone.add(id))
+      return res
+    }
 
     // Insert new product rows
     const newRecords = newItems.filter(i => i.product_id && i.qty > 0).map(item => ({
@@ -754,18 +774,16 @@ export default function PurchaseOrders() {
       if (error) { toast.error('Failed to add items: ' + error.message); setSaving(false); return }
     }
 
-    // Update quantities on existing rows (always write to avoid type-coercion mismatches)
+    // Update quantity and unit cost on existing rows. total_cost is worked out
+    // by the database from the two, so it is never written.
     for (const it of existingItems) {
       const qty = Math.max(1, parseInt(it.qty) || 1)
-      const unitCost = Number(it.unit_cost || 0)
+      const unitCost = Math.round(Number(it.unit_cost || 0) * 100) / 100
       const { error: updErr } = await supabase
         .from('purchase_orders')
-        .update({ qty, total_cost: qty * unitCost })
+        .update({ qty, unit_cost: unitCost })
         .eq('id', it.id)
-      if (updErr) {
-        // total_cost may not exist as a column — retry without it
-        await supabase.from('purchase_orders').update({ qty }).eq('id', it.id)
-      }
+      if (updErr) { toast.error(`Could not update ${it.product_name}: ${updErr.message}`); setSaving(false); return }
       // If this line's stock is in inventory (batch received or already synced),
       // push the qty correction to stock.
       if (received || it._stockAdded) {
@@ -778,7 +796,9 @@ export default function PurchaseOrders() {
     if (removedIds.length > 0) {
       const removedRows = editGroupModal.group.rows.filter(r => removedIds.includes(r.id) && r.cost_type !== 'extra' && (received || r.stock_added))
       for (const r of removedRows) { const d = -(parseInt(r.qty) || 0); const ok = await applyStockDelta(r.product_id, r.product_name, d); if (ok) { stockApplied++; stockNet += d } else { stockMissed++ } }
-      await supabase.from('purchase_orders').delete().in('id', removedIds)
+      // A payment hangs off one line of the order; deleting that line would take
+      // the payment with it, so it moves to a line that stays first.
+      await removeLines(removedIds)
     }
 
     // Extra costs: update existing fee rows, insert new ones, delete removed/zeroed
@@ -790,7 +810,7 @@ export default function PurchaseOrders() {
         if (amount > 0) {
           await supabase.from('purchase_orders').update({ product_name: name, qty: 1, unit_cost: amount }).eq('id', c._id)
         } else {
-          await supabase.from('purchase_orders').delete().eq('id', c._id)
+          await removeLines([c._id])
         }
       } else if (amount > 0) {
         await insertStrip('purchase_orders', {
@@ -810,7 +830,7 @@ export default function PurchaseOrders() {
       }
     }
     if ((editGroupModal.removedCostIds || []).length > 0) {
-      await supabase.from('purchase_orders').delete().in('id', editGroupModal.removedCostIds)
+      await removeLines(editGroupModal.removedCostIds)
     }
 
     // Update expected_date on all remaining group rows
@@ -818,6 +838,9 @@ export default function PurchaseOrders() {
     if (remainingIds.length > 0) {
       await supabase.from('purchase_orders').update({ expected_date: expected_date || null }).in('id', remainingIds)
     }
+
+    // The order analysis this came from, if any, takes in the change.
+    await syncAnalysisForBatch(batchId).catch(() => null)
 
     setSaving(false)
     let msg = 'Order updated'
@@ -977,6 +1000,13 @@ export default function PurchaseOrders() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <div style={{ fontWeight: 700, color: '#0d1b2a', fontSize: 14 }}>{sd.main || '—'}</div>
               {anchor.batch_no && <span style={{ fontSize: 10.5, fontWeight: 700, color: '#7F77DD', background: '#7F77DD18', padding: '2px 8px', borderRadius: 99 }}>{anchor.batch_no}</span>}
+              {analysisByBatch[g.key] && (
+                <button onClick={() => openAnalysis(analysisByBatch[g.key].id)}
+                  title="Open the order analysis this came from — a change on either page shows on both"
+                  style={{ fontSize: 10.5, fontWeight: 700, color: '#1D9E75', background: '#E1F5EE', border: 'none', padding: '2px 8px', borderRadius: 99, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <Calculator size={10} /> {analysisByBatch[g.key].name || 'Order analysis'}
+                </button>
+              )}
             </div>
             <div style={{ fontSize: 11, color: '#aaa', fontWeight: 500 }}>
               {sd.sub ? `${sd.sub} · ` : ''}Ordered {anchor.order_date}{anchor.expected_date ? ` · Expected ${anchor.expected_date}` : ''}
@@ -1935,7 +1965,11 @@ export default function PurchaseOrders() {
                           onChange={e => setEditGroupModal(p => ({ ...p, existingItems: p.existingItems.map((x,i) => i===idx ? {...x, qty: e.target.value} : x) }))}
                           style={{ width:'100%', padding:'6px 8px', border:'1px solid #ddd', borderRadius:6, fontSize:12, fontFamily:'inherit', textAlign:'right' }} />
                       </td>
-                      <td style={{ padding: '7px 10px', textAlign: 'right', color: '#555' }}>MVR {Number(it.unit_cost).toFixed(2)}</td>
+                      <td style={{ padding: 6 }}>
+                        <input type="number" min="0" step="0.01" value={it.unit_cost}
+                          onChange={e => setEditGroupModal(p => ({ ...p, existingItems: p.existingItems.map((x,i) => i===idx ? {...x, unit_cost: e.target.value} : x) }))}
+                          style={{ width:'100%', padding:'6px 8px', border:'1px solid #ddd', borderRadius:6, fontSize:12, fontFamily:'inherit', textAlign:'right' }} />
+                      </td>
                       <td style={{ padding: '7px 10px', textAlign: 'right', fontWeight: 600 }}>MVR {(parseFloat(it.qty||0) * Number(it.unit_cost||0)).toFixed(2)}</td>
                       <td style={{ textAlign: 'center' }}>
                         <button onClick={() => setEditGroupModal(p => ({ ...p, existingItems: p.existingItems.filter((_,i) => i!==idx), removedIds: [...p.removedIds, it.id] }))}

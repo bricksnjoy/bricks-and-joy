@@ -13,6 +13,7 @@ import {
 import * as XLSX from 'xlsx'
 import { getSettings } from '../lib/settings'
 import { reserveBatchNumbers } from '../lib/batchNo'
+import { pullOrderIntoAnalysis, pushItemsToOrder, removeItemsFromOrder, pushCostsToOrder, newId, batchIdsOf } from '../lib/orderSync'
 
 // What the supplier must do once payment lands, and who carries the loss when it
 // goes wrong — spelled out on the order sheet so there is nothing to argue about
@@ -189,69 +190,6 @@ function analyse(items, extraCosts, targetMargin, velocityFor, vendorOf) {
   return { rows, groups, totals: sum(rows) }
 }
 
-// ── What a completed analysis was actually ordered as ─────────────────────────
-// A converted analysis is the plan, frozen the moment it became a batch order.
-// The order itself can still change afterwards on the Batch Orders page —
-// quantities edited, a cost added or removed — and the analysis card and the
-// batch order card would then show different costs with nothing to say why.
-//
-// This reads the order as it stands now, found by its batch id (never by the
-// PO number, which is only a label), and adds it up exactly the way the Batch
-// Orders page does. The sell side comes from the plan: each ordered line at the
-// sell price it was planned at, or the product's own price for a line added to
-// the order later. Answers null when there is nothing to look up, and
-// { missing: true } when the order has been deleted.
-async function loadOrderActuals(a, items) {
-  const ids = String(a?.batch_id || '').split(',').map(s => s.trim()).filter(Boolean)
-  if (!ids.length) return null
-  const { data, error } = await supabase.from('purchase_orders')
-    .select('qty, unit_cost, total_cost, cost_type, product_id, product_name').in('batch_id', ids)
-  if (error) return null
-  const lines = data || []
-  if (!lines.length) return { missing: true }
-
-  // The same sum as the Batch Orders card: the stored line total, which the
-  // database rounds to the laari.
-  const lineCost = l => (l.total_cost != null && l.total_cost !== '' ? num(l.total_cost) : num(l.qty) * num(l.unit_cost))
-  const productLines = lines.filter(l => l.cost_type !== 'extra')
-  const goods = productLines.reduce((s, l) => s + lineCost(l), 0)
-  const extras = lines.filter(l => l.cost_type === 'extra').reduce((s, l) => s + lineCost(l), 0)
-
-  // Planned sell prices, queued per product so that two lines sharing a name
-  // (two sizes, say) each take their own price; the last one is reused.
-  const nameKey = n => String(n || '').trim().toLowerCase()
-  const byId = new Map(), byName = new Map()
-  const push = (map, k, v) => { if (!map.has(k)) map.set(k, []); map.get(k).push(v) }
-  ;(items || []).forEach(i => {
-    if (i.product_id) push(byId, i.product_id, num(i.sell_price))
-    push(byName, nameKey(i.product_name), num(i.sell_price))
-  })
-  const take = q => (q && q.length ? (q.length > 1 ? q.shift() : q[0]) : undefined)
-
-  let revenue = 0
-  const unmatched = []
-  productLines.forEach(l => {
-    const sell = (l.product_id ? take(byId.get(l.product_id)) : undefined) ?? take(byName.get(nameKey(l.product_name)))
-    if (sell !== undefined) revenue += num(l.qty) * sell
-    else unmatched.push(l)
-  })
-  const missingIds = [...new Set(unmatched.map(l => l.product_id).filter(Boolean))]
-  if (missingIds.length) {
-    const { data: ps } = await supabase.from('products').select('id, sell_price').in('id', missingIds)
-    const sellOf = new Map((ps || []).map(p => [p.id, num(p.sell_price)]))
-    unmatched.forEach(l => { revenue += num(l.qty) * (sellOf.get(l.product_id) || 0) })
-  }
-
-  const landed = goods + extras
-  return {
-    lines: productLines.length,
-    qty: productLines.reduce((s, l) => s + num(l.qty), 0),
-    goods, extras, landed, revenue,
-    profit: revenue - landed,
-    margin: revenue > 0 ? ((revenue - landed) / revenue) * 100 : 0,
-  }
-}
-
 const VERDICT = {
   good:     { color: 'green', label: 'Good margin' },
   thin:     { color: 'amber', label: 'Below target' },
@@ -306,15 +244,21 @@ export default function OrderAnalysis() {
     else { localStorage.removeItem('bnj_open_analysis'); setItems([]) }
   }, [openId])
 
-  // A completed analysis shows the plan; this is what its batch order holds
-  // now, so the page can say when the two have drifted apart.
-  const [ordered, setOrdered] = useState(null)
-  useEffect(() => {
-    if (!open || open.status !== 'converted') { setOrdered(null); return }
-    let live = true
-    loadOrderActuals(open, items).then(r => { if (live) setOrdered(r) }, () => {})
-    return () => { live = false }
-  }, [open?.id, open?.status, open?.batch_id, items])
+  // A completed analysis is kept the same as its batch order (lib/orderSync).
+  // Per analysis: { editable } while the order can still be changed from here,
+  // { missing: true } once the order has been deleted.
+  const [syncInfo, setSyncInfo] = useState({})
+
+  // Bring one converted analysis in line with its order, and keep what the
+  // page holds in step with what was written.
+  async function pullOrder(a) {
+    let r = null
+    try { r = await pullOrderIntoAnalysis(a) } catch { r = null }
+    if (!r) return null
+    setSyncInfo(prev => ({ ...prev, [a.id]: { editable: !!r.editable, missing: !!r.missing } }))
+    if (r.extra_costs) setAnalyses(prev => prev.map(x => (x.id === a.id ? { ...x, extra_costs: r.extra_costs } : x)))
+    return r
+  }
 
   async function load() {
     setLoading(true)
@@ -331,7 +275,19 @@ export default function OrderAnalysis() {
     if (a.error) {
       toast.error('Analysis tables not found — run the SQL in supabase_schema.sql')
     }
-    setAnalyses(a.data || [])
+    // Every completed analysis takes in any change made to its batch order on
+    // the Batch Orders page before the list shows, so its card adds up the same.
+    const list = a.data || []
+    const pulled = await Promise.all(list.map(x => (x.status === 'converted' ? pullOrderIntoAnalysis(x).catch(() => null) : null)))
+    const info = {}
+    list.forEach((x, i) => {
+      const r = pulled[i]
+      if (!r) return
+      info[x.id] = { editable: !!r.editable, missing: !!r.missing }
+      if (r.extra_costs) list[i] = { ...x, extra_costs: r.extra_costs }
+    })
+    setSyncInfo(info)
+    setAnalyses(list)
     // A stashed id can point at an analysis that was since deleted — drop it so
     // the list view isn't stuck behind a phantom "open" analysis.
     setOpenId(prev => (prev && !(a.data || []).some(x => x.id === prev) ? null : prev))
@@ -345,6 +301,9 @@ export default function OrderAnalysis() {
 
   async function loadItems(id) {
     setItemsLoading(true)
+    // A completed analysis first takes in its order as it is now.
+    const { data: head } = await supabase.from('order_analyses').select('*').eq('id', id).maybeSingle()
+    if (head?.status === 'converted') await pullOrder(head)
     const { data } = await supabase.from('order_analysis_items').select('*').eq('analysis_id', id).order('sort_order').order('created_at')
     let list = data || []
     // A draft mirrors the supplier catalog's cost: on open, pull the current cost
@@ -499,11 +458,12 @@ export default function OrderAnalysis() {
       current_stock: num(p.stock_qty), sort_order: items.length + n,
     }))
     setSaving(true)
-    const { error } = await insertStrip('order_analysis_items', records)
+    const { data: made, error } = await insertStrip('order_analysis_items', records, true)
+    if (error) { setSaving(false); toast.error('Failed: ' + error.message); return }
+    const ok = await addToOrder(made)
     setSaving(false)
-    if (error) { toast.error('Failed: ' + error.message); return }
     loadItems(open.id)
-    toast.success(`Added ${records.length} product${records.length > 1 ? 's' : ''} at the suggested quantity`)
+    if (ok) toast.success(`Added ${records.length} product${records.length > 1 ? 's' : ''} at the suggested quantity`)
   }
 
   // ── Analysis CRUD ───────────────────────────────────────────────────────────
@@ -582,7 +542,8 @@ export default function OrderAnalysis() {
     setSaving(true)
     const { data, error } = await insertStrip('order_analyses', {
       name: `${a.name} (copy)`, supplier_id: a.supplier_id, supplier_name: a.supplier_name,
-      status: 'draft', target_margin: a.target_margin, usd_rate: a.usd_rate, extra_costs: a.extra_costs || [], notes: a.notes,
+      status: 'draft', target_margin: a.target_margin, usd_rate: a.usd_rate,
+      extra_costs: (a.extra_costs || []).map(({ po_id, ...c }) => c), notes: a.notes,
     }, true)
     if (error || !data?.[0]) { setSaving(false); toast.error('Failed to copy'); return }
     const copy = data[0]
@@ -601,19 +562,62 @@ export default function OrderAnalysis() {
     setItems(prev => prev.map(i => (i.id === id ? { ...i, ...patch } : i)))
   }
 
+  // ── A completed analysis writes through to its batch order ────────────────
+  // Every change to what is ordered — quantity, unit cost, a product added or
+  // removed, an extra cost — goes to the batch order as well, so the Batch
+  // Orders page shows it too. Refused (with the reason) once the order has been
+  // received or cancelled, or if it has been deleted.
+  const isConverted = open?.status === 'converted'
+  const batchCount = batchIdsOf(open).length
+  const vendorIdOf = it => vendorOf(it).id
+
+  // New analysis lines join the order. If the order will not take them they
+  // come out of the analysis again, so the two never disagree.
+  async function addToOrder(made) {
+    if (!isConverted || !made?.length) return true
+    try { await pushItemsToOrder(open, made, vendorIdOf); return true } catch (e) {
+      await supabase.from('order_analysis_items').delete().in('id', made.map(m => m.id))
+      toast.error('Not added — ' + (e?.message || e))
+      return false
+    }
+  }
+
   async function saveItem(id) {
     const it = items.find(i => i.id === id)
     if (!it) return
+    // An order that can no longer change from here: only the planning is saved.
+    if (isConverted && !syncInfo[open.id]?.editable) {
+      const { error } = await supabase.from('order_analysis_items')
+        .update({ sell_price: num(it.sell_price), notes: it.notes || null }).eq('id', id)
+      if (error) toast.error('Could not save: ' + error.message)
+      return
+    }
+    // Quantities on an order are whole and at least one, and its prices are
+    // kept to the laari — the analysis line holds the same, not a near miss.
+    const qty = isConverted ? Math.max(1, parseInt(it.qty) || 1) : (parseInt(it.qty) || 0)
+    const unit = isConverted ? Math.round(num(it.unit_cost) * 100) / 100 : num(it.unit_cost)
     const { error } = await supabase.from('order_analysis_items').update({
-      qty: parseInt(it.qty) || 0,
-      unit_cost: num(it.unit_cost),
+      qty,
+      unit_cost: unit,
       sell_price: num(it.sell_price),
       notes: it.notes || null,
     }).eq('id', id)
-    if (error) toast.error('Could not save: ' + error.message)
+    if (error) { toast.error('Could not save: ' + error.message); return }
+    if (isConverted) {
+      try {
+        await pushItemsToOrder(open, [{ ...it, qty, unit_cost: unit }], vendorIdOf)
+        updateItem(id, { qty, unit_cost: unit })
+      } catch (e) {
+        toast.error('The batch order was not changed — ' + (e?.message || e))
+        loadItems(open.id) // back to what the order says
+      }
+    }
   }
 
   async function removeItem(it) {
+    if (isConverted) {
+      try { await removeItemsFromOrder(open, [it]) } catch (e) { toast.error('Not removed — ' + (e?.message || e)); return }
+    }
     setItems(prev => prev.filter(i => i.id !== it.id))
     setSelected(prev => { const n = new Set(prev); n.delete(it.id); return n })
     const { error } = await supabase.from('order_analysis_items').delete().eq('id', it.id)
@@ -623,7 +627,13 @@ export default function OrderAnalysis() {
   // Bulk delete — used by the tick boxes and by "clear this order"
   async function removeIds(ids, label) {
     if (!ids.length) return
-    if (!window.confirm(`Remove ${ids.length} product${ids.length > 1 ? 's' : ''}${label ? ` from ${label}` : ''}?\n\nPlanning only — nothing in accounting or inventory changes.`)) return
+    const note = isConverted
+      ? `They come off batch order ${open.batch_no} too.`
+      : 'Planning only — nothing in accounting or inventory changes.'
+    if (!window.confirm(`Remove ${ids.length} product${ids.length > 1 ? 's' : ''}${label ? ` from ${label}` : ''}?\n\n${note}`)) return
+    if (isConverted) {
+      try { await removeItemsFromOrder(open, items.filter(i => ids.includes(i.id))) } catch (e) { toast.error('Not removed — ' + (e?.message || e)); return }
+    }
     const set = new Set(ids)
     setItems(prev => prev.filter(i => !set.has(i.id)))
     setSelected(prev => { const n = new Set(prev); ids.forEach(id => n.delete(id)); return n })
@@ -633,7 +643,7 @@ export default function OrderAnalysis() {
   }
 
   async function clearItems() {
-    if (!items.length) return
+    if (!items.length || isConverted) return
     if (!window.confirm(`Remove all ${items.length} products from this analysis?`)) return
     await supabase.from('order_analysis_items').delete().eq('analysis_id', open.id)
     setItems([])
@@ -689,19 +699,43 @@ export default function OrderAnalysis() {
     }
     if (!records.length) { toast.error('Nothing new selected'); return }
     setSaving(true)
-    const { error } = await insertStrip('order_analysis_items', records)
+    const { data: made, error } = await insertStrip('order_analysis_items', records, true)
+    if (error) { setSaving(false); toast.error('Failed: ' + error.message); return }
+    const ok = await addToOrder(made)
     setSaving(false)
-    if (error) { toast.error('Failed: ' + error.message); return }
     setPickModal(null)
     loadItems(open.id)
-    toast.success(`Added ${records.length} product${records.length > 1 ? 's' : ''}`)
+    if (ok) toast.success(`Added ${records.length} product${records.length > 1 ? 's' : ''}${isConverted ? ` — on ${open.batch_no} too` : ''}`)
   }
 
   // ── Extra costs ─────────────────────────────────────────────────────────────
   const extras = open?.extra_costs || []
-  const setExtras = next => patchAnalysis({ extra_costs: next })
-  const addExtra = () => setExtras([...extras, { type: 'Shipping / Freight', label: '', amount: '' }])
-  const updateExtra = (idx, key, value) => setExtras(extras.map((c, i) => (i === idx ? { ...c, [key]: value } : c)))
+  // On a completed analysis each extra cost is one cost line on the batch order.
+  // A new one is given its line's id the moment it is added, so however many
+  // times it is saved it is always the same line. Saves are queued one after
+  // another so two can never race to create it.
+  const costQueue = React.useRef(Promise.resolve())
+  const setExtras = (next, prev = extras) => {
+    patchAnalysis({ extra_costs: next })
+    if (!isConverted) return
+    const a = open
+    costQueue.current = costQueue.current.then(() => pushCostsToOrder(a, prev, next)).catch(e => {
+      toast.error('The batch order was not changed — ' + (e?.message || e))
+      loadItems(a.id)
+    })
+  }
+  const addExtra = () => setExtras([...extras, isConverted
+    ? { type: 'Shipping / Freight', label: '', amount: '', supplier_id: batchCount > 1 ? (groups[0]?.supplierId || null) : null, po_id: newId() }
+    : { type: 'Shipping / Freight', label: '', amount: '' }])
+  // Typing in a completed analysis's cost is held on the page and saved when the
+  // box is left, rather than rewriting the order on every key.
+  const updateExtra = (idx, key, value) => {
+    const next = extras.map((c, i) => (i === idx ? { ...c, [key]: value } : c))
+    if (isConverted && (key === 'amount' || key === 'label')) {
+      setAnalyses(prev => prev.map(x => (x.id === open.id ? { ...x, extra_costs: next } : x)))
+    } else setExtras(next)
+  }
+  const commitExtras = () => { if (isConverted) setExtras(extras) }
   const removeExtra = idx => setExtras(extras.filter((_, i) => i !== idx))
 
   // ── Convert to a real batch order ───────────────────────────────────────────
@@ -767,6 +801,9 @@ export default function OrderAnalysis() {
         unit_cost: r.unitCost,
         image_url: r.image_url || null,
         notes: `From analysis "${open.name}" — planned sell ${mv(r.sell)} · margin ${pct(r.margin)}`,
+        // The analysis line this stands for, so later edits on either page
+        // reach the same line on the other (lib/orderSync).
+        analysis_item_id: r.id,
       }))
       // A cost tagged to this vendor goes here whole; a shared cost is split
       // between the orders by their share of the goods.
@@ -798,6 +835,9 @@ export default function OrderAnalysis() {
     }
     await supabase.from('order_analyses').update(patch).eq('id', open.id)
     setAnalyses(prev => prev.map(a => (a.id === open.id ? { ...a, ...patch } : a)))
+    // From here on the analysis and its orders are kept the same; this first
+    // pull ties each extra cost to the cost line it became.
+    await loadItems(open.id)
     setSaving(false)
     toast.success(`${batchNos.length} batch order${batchNos.length > 1 ? 's' : ''} created — ${batchNos.join(', ')}`)
   }
@@ -1105,6 +1145,11 @@ export default function OrderAnalysis() {
   // ---------- Detail view ----------
   if (open) {
     const converted = open.status === 'converted'
+    const sync = syncInfo[open.id] || {}
+    // A completed analysis can be edited — and writes through to its batch
+    // order — while that order is pending or ordered. Received, cancelled or
+    // deleted, it is read-only here (sell prices excepted: they are planning).
+    const locked = converted && !sync.editable
     const target = num(open.target_margin) || 40
     const batchRate = num(open.usd_rate) || (getSettings().usdRate || 15.42)
     const alreadyIn = new Set(items.map(i => i.supplier_product_id || i.product_id).filter(Boolean))
@@ -1236,10 +1281,16 @@ export default function OrderAnalysis() {
           <Card style={{ marginBottom: 18, background: '#f2faf5', border: '1px solid #cfe8db', display: 'flex', alignItems: 'center', gap: 10 }}>
             <CheckCircle size={17} color="#1D9E75" />
             <span style={{ fontSize: 13, color: '#2c7a54' }}>
-              <b>Completed.</b> This analysis became batch order{(open.batch_no || '').includes(',') ? 's' : ''} <b>{open.batch_no}</b>. Track and receive {(open.batch_no || '').includes(',') ? 'them' : 'it'} from the Batch Orders page — editing here no longer changes the order.
-              {ordered?.missing && <> <b>That order has since been deleted</b>, so the figures below are only the plan.</>}
-              {ordered && !ordered.missing && Math.abs(ordered.landed - totals.landed) >= 1 && (
-                <> The order now totals <b>{mv(ordered.landed)}</b> — {mv0(Math.abs(ordered.landed - totals.landed))} {ordered.landed < totals.landed ? 'less' : 'more'} than the {mv0(totals.landed)} planned below. The Batch Orders page has the order's real figures.</>
+              <b>Completed.</b> This analysis became batch order{batchCount > 1 ? 's' : ''} <b>{open.batch_no}</b>, and the two are kept the same.{' '}
+              {sync.missing
+                ? <><b>That order has since been deleted</b>, so the figures below are only the plan.</>
+                : sync.editable
+                  ? <>A change to products, quantities, unit costs or extra costs made here shows on the Batch Orders page, and one made there shows here.</>
+                  : <>The order has been received or cancelled, so change it on the Batch Orders page — it shows here too.</>}
+              {!sync.missing && (
+                <> <button onClick={() => window.dispatchEvent(new CustomEvent('bnj-navigate', { detail: 'purchase-orders' }))}
+                  style={{ background: 'none', border: 'none', padding: 0, color: '#1D9E75', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit', textDecoration: 'underline' }}>
+                  Open Batch Orders</button></>
               )}
             </span>
           </Card>
@@ -1295,31 +1346,34 @@ export default function OrderAnalysis() {
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#0d1b2a' }}>Extra costs</div>
                 <div style={{ fontSize: 11.5, color: '#aaa', marginTop: 2 }}>Shipping, duty and fees — tag one to a vendor, or leave it shared across every order</div>
               </div>
-              <Button size="sm" variant="ghost" onClick={addExtra}><Plus size={13} /> Add</Button>
+              {!locked && <Button size="sm" variant="ghost" onClick={addExtra}><Plus size={13} /> Add</Button>}
             </div>
             {extras.length === 0 && <div style={{ fontSize: 12.5, color: '#bbb', padding: '8px 0' }}>No extra costs yet — landed cost equals the supplier price.</div>}
             {extras.map((c, idx) => (
               <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
-                <select value={c.type} onChange={e => updateExtra(idx, 'type', e.target.value)}
+                <select value={c.type} disabled={locked} onChange={e => updateExtra(idx, 'type', e.target.value)}
                   style={{ flex: '1 1 130px', padding: '8px 10px', border: '1px solid #e0e0e0', borderRadius: 8, fontSize: 12.5, fontFamily: 'inherit', background: '#fff' }}>
                   {COST_TYPES.map(t => <option key={t}>{t}</option>)}
                 </select>
                 {c.type === 'Other' && (
-                  <input value={c.label || ''} onChange={e => updateExtra(idx, 'label', e.target.value)} placeholder="What is it?"
+                  <input value={c.label || ''} disabled={locked} onChange={e => updateExtra(idx, 'label', e.target.value)} onBlur={commitExtras} placeholder="What is it?"
                     style={{ flex: '1 1 110px', padding: '8px 10px', border: '1px solid #e0e0e0', borderRadius: 8, fontSize: 12.5, fontFamily: 'inherit' }} />
                 )}
-                <select value={c.supplier_id || ''} onChange={e => updateExtra(idx, 'supplier_id', e.target.value || null)}
+                <select value={c.supplier_id || ''} disabled={locked} onChange={e => updateExtra(idx, 'supplier_id', e.target.value || null)}
                   title="Which order does this cost belong to?"
                   style={{ flex: '1 1 130px', padding: '8px 10px', border: '1px solid #e0e0e0', borderRadius: 8, fontSize: 12.5, fontFamily: 'inherit', background: '#fff', color: c.supplier_id ? '#0d1b2a' : '#999' }}>
-                  <option value="">Shared — all orders</option>
+                  {/* Once ordered, a cost is a line on one order; with several orders it has to say which. */}
+                  <option value="" disabled={converted && batchCount > 1}>Shared — all orders</option>
                   {groups.map(g => <option key={g.key} value={g.supplierId || ''} disabled={!g.supplierId}>{g.label}</option>)}
                 </select>
-                <input type="number" value={c.amount} onChange={e => updateExtra(idx, 'amount', e.target.value)} placeholder="MVR"
+                <input type="number" value={c.amount} disabled={locked} onChange={e => updateExtra(idx, 'amount', e.target.value)} onBlur={commitExtras} placeholder="MVR"
                   style={{ width: 100, padding: '8px 10px', border: '1px solid #e0e0e0', borderRadius: 8, fontSize: 12.5, fontFamily: 'inherit' }} />
-                <button onClick={() => removeExtra(idx)} title="Remove"
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 5, display: 'flex' }}>
-                  <X size={15} color="#c0392b" />
-                </button>
+                {!locked && (
+                  <button onClick={() => removeExtra(idx)} title="Remove"
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 5, display: 'flex' }}>
+                    <X size={15} color="#c0392b" />
+                  </button>
+                )}
               </div>
             ))}
             {extras.length > 0 && (
@@ -1377,14 +1431,14 @@ export default function OrderAnalysis() {
             )}
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Button size="sm" variant="ghost" onClick={() => openPicker('catalog')}><BookOpen size={13} /> From supplier catalog</Button>
-            <Button size="sm" variant="ghost" onClick={() => openPicker('inventory')}><Package size={13} /> From inventory</Button>
-            {items.length > 0 && <Button size="sm" variant="danger" onClick={clearItems}><Trash2 size={13} /> Clear all</Button>}
+            {!locked && <Button size="sm" variant="ghost" onClick={() => openPicker('catalog')}><BookOpen size={13} /> From supplier catalog</Button>}
+            {!locked && <Button size="sm" variant="ghost" onClick={() => openPicker('inventory')}><Package size={13} /> From inventory</Button>}
+            {items.length > 0 && !converted && <Button size="sm" variant="danger" onClick={clearItems}><Trash2 size={13} /> Clear all</Button>}
           </div>
         </div>
 
         {/* Selection bar — appears once anything is ticked */}
-        {selected.size > 0 && !converted && (
+        {selected.size > 0 && !locked && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', background: '#FFF8E1', border: '1px solid #FAEEDA', borderRadius: 12, marginBottom: 12, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 13, fontWeight: 700, color: '#854F0B' }}>{selected.size} selected</span>
             <Button size="sm" variant="danger" onClick={() => removeIds([...selected])}>
@@ -1441,7 +1495,7 @@ export default function OrderAnalysis() {
               <table className="data-table oa-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ background: '#fff' }}>
-                    {!converted && (
+                    {!locked && (
                       <th style={{ width: 34, paddingLeft: 14, borderBottom: '1px solid #f2f2f2' }}>
                         <input type="checkbox" className="oa-check" title={`Select every product from ${g.label}`}
                           checked={g.rows.every(r => selected.has(r.id))}
@@ -1473,7 +1527,7 @@ export default function OrderAnalysis() {
                         // lose their divider so the set holds together.
                         ...(inFamily && !firstOfFamily ? { borderTop: 'none' } : null),
                       }}>
-                        {!converted && (
+                        {!locked && (
                           <td style={{ ...cell, textAlign: 'center', paddingLeft: 14, ...(inFamily && !firstOfFamily ? { borderTop: 'none' } : null) }}>
                             <input type="checkbox" className="oa-check" checked={ticked} onChange={() => toggleSelect(r.id)} />
                           </td>
@@ -1512,18 +1566,18 @@ export default function OrderAnalysis() {
                           </div>
                         </td>
                         <td style={cell}>
-                          <input type="number" className="oa-in oa-in-qty" value={r.qty} disabled={converted} style={editStyle}
+                          <input type="number" className="oa-in oa-in-qty" value={r.qty} disabled={locked} style={editStyle}
                             onChange={e => updateItem(r.id, { qty: e.target.value })} onBlur={() => saveItem(r.id)} />
                         </td>
                         <td style={cell}>
-                          <input type="number" className="oa-in" value={r.unit_cost} disabled={converted} style={editStyle}
+                          <input type="number" className="oa-in" value={r.unit_cost} disabled={locked} style={editStyle}
                             onChange={e => updateItem(r.id, { unit_cost: e.target.value })} onBlur={() => saveItem(r.id)} />
                         </td>
                         <td style={{ ...cell, color: '#666' }} title={`Supplier ${mv(r.unitCost)} + ${mv(r.allocated / (r.qty || 1))} share of extra costs`}>
                           {mv(r.landedUnit)}
                         </td>
                         <td style={cell}>
-                          <input type="number" className="oa-in" value={r.sell_price} disabled={converted} style={editStyle}
+                          <input type="number" className="oa-in" value={r.sell_price} style={editStyle}
                             onChange={e => updateItem(r.id, { sell_price: e.target.value })} onBlur={() => saveItem(r.id)} />
                         </td>
                         <td style={{ ...cell, color: r.profitUnit >= 0 ? '#1D9E75' : '#E24B4A', fontWeight: 600 }}>{mv(r.profitUnit)}</td>
@@ -1553,10 +1607,12 @@ export default function OrderAnalysis() {
                           )}
                         </td>
                         <td style={{ ...cell, textAlign: 'right' }}>
-                          <button onClick={() => removeItem(r)} title="Remove from analysis"
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 5, display: 'flex' }}>
-                            <Trash2 size={15} color="#c0392b" />
-                          </button>
+                          {!locked && (
+                            <button onClick={() => removeItem(r)} title={converted ? `Remove from this analysis and from ${open.batch_no}` : 'Remove from analysis'}
+                              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 5, display: 'flex' }}>
+                              <Trash2 size={15} color="#c0392b" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     )
@@ -1564,7 +1620,7 @@ export default function OrderAnalysis() {
                 </tbody>
                 <tfoot>
                   <tr style={{ background: '#fbfaf8', fontWeight: 700 }}>
-                    {!converted && <td style={{ borderTop: '2px solid #f0ece6' }} />}
+                    {!locked && <td style={{ borderTop: '2px solid #f0ece6' }} />}
                     <td style={{ borderTop: '2px solid #f0ece6' }}>{g.label} total</td>
                     <td style={{ textAlign: 'right', borderTop: '2px solid #f0ece6' }}>{g.totals.qty}</td>
                     <td colSpan={2} style={{ textAlign: 'right', borderTop: '2px solid #f0ece6', color: '#aaa', fontWeight: 500 }}>
@@ -1794,7 +1850,7 @@ export default function OrderAnalysis() {
         <div key={label} style={{ marginBottom: 26 }}>
           <div style={{ fontSize: 11, fontWeight: 700, color: '#ccc', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: 10 }}>{label}</div>
           <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 14 }}>
-            {list.map(a => <AnalysisCard key={a.id} a={a} onOpen={() => setOpenId(a.id)} onDelete={() => deleteAnalysis(a)} />)}
+            {list.map(a => <AnalysisCard key={a.id} a={a} missing={!!syncInfo[a.id]?.missing} onOpen={() => setOpenId(a.id)} onDelete={() => deleteAnalysis(a)} />)}
           </div>
         </div>
       ))}
@@ -1829,7 +1885,7 @@ export default function OrderAnalysis() {
 }
 
 // ── Summary card in the list view ─────────────────────────────────────────────
-function AnalysisCard({ a, onOpen, onDelete }) {
+function AnalysisCard({ a, missing, onOpen, onDelete }) {
   const [stats, setStats] = useState(null)
   useEffect(() => {
     let live = true
@@ -1840,7 +1896,8 @@ function AnalysisCard({ a, onOpen, onDelete }) {
       const rows = data || []
       // Draft lines mirror the catalog at THIS batch's dollar rate — the exact same
       // derivation the open view uses — so the card and the detail always agree.
-      // Converted analyses keep the prices they were ordered at.
+      // Converted analyses were brought in line with their batch order before
+      // the list was shown (lib/orderSync), so their lines are the order's.
       let costOf = null
       if (a.status !== 'converted') {
         const ids = [...new Set(rows.map(r => r.supplier_product_id).filter(Boolean))]
@@ -1866,20 +1923,12 @@ function AnalysisCard({ a, onOpen, onDelete }) {
       const goods = rows.reduce((s, r) => s + num(r.qty) * unitOf(r), 0)
       const revenue = rows.reduce((s, r) => s + num(r.qty) * num(r.sell_price), 0)
       const landed = goods + extras
-      // A completed analysis shows its batch order as it is now, not the plan
-      // it started from — otherwise this card and the Batch Orders card show
-      // different costs for the same order. The plan stays underneath.
-      const actual = a.status === 'converted' ? await loadOrderActuals(a, rows).catch(() => null) : null
-      if (!live) return
-      setStats({ lines: rows.length, landed, revenue, profit: revenue - landed, margin: revenue > 0 ? ((revenue - landed) / revenue) * 100 : 0, actual })
+      setStats({ lines: rows.length, landed, revenue, profit: revenue - landed, margin: revenue > 0 ? ((revenue - landed) / revenue) * 100 : 0 })
     })()
     return () => { live = false }
   }, [a.id, a.extra_costs, a.usd_rate, a.status, a.batch_id])
 
   const converted = a.status === 'converted'
-  // What the figures on the card are: the live order once there is one.
-  const shown = stats && stats.actual && !stats.actual.missing ? stats.actual : stats
-  const drifted = shown && shown !== stats && Math.abs(shown.landed - stats.landed) >= 1
   return (
     <div onClick={onOpen} style={{ background: '#fff', border: '1px solid #eee', borderRadius: 14, padding: '18px 20px', cursor: 'pointer', transition: 'box-shadow .15s, transform .15s' }}
       onMouseEnter={e => { e.currentTarget.style.boxShadow = '0 6px 20px rgba(0,0,0,0.07)'; e.currentTarget.style.transform = 'translateY(-2px)' }}
@@ -1899,31 +1948,25 @@ function AnalysisCard({ a, onOpen, onDelete }) {
       {stats && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, padding: '10px 0', borderTop: '1px solid #f5f5f5' }}>
           {[
-            ['Products', shown.lines],
-            ['Cost', mv0(shown.landed)],
-            ['Profit', mv0(shown.profit)],
+            ['Products', stats.lines],
+            ['Cost', mv0(stats.landed)],
+            ['Profit', mv0(stats.profit)],
           ].map(([l, v]) => (
             <div key={l}>
               <div style={{ fontSize: 10, color: '#ccc', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 700 }}>{l}</div>
-              <div style={{ fontSize: 13.5, fontWeight: 700, color: l === 'Profit' ? (shown.profit >= 0 ? '#1D9E75' : '#E24B4A') : '#0d1b2a', marginTop: 2 }}>{v}</div>
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: l === 'Profit' ? (stats.profit >= 0 ? '#1D9E75' : '#E24B4A') : '#0d1b2a', marginTop: 2 }}>{v}</div>
             </div>
           ))}
         </div>
       )}
 
-      {converted && stats?.actual?.missing && (
+      {converted && missing && (
         <div style={{ fontSize: 11, color: '#e6940a', fontWeight: 600, marginTop: 2 }}>Batch order deleted — these are the planned figures</div>
-      )}
-      {drifted && (
-        <div title="The batch order was changed after this analysis created it. The card shows the order as it is now."
-          style={{ fontSize: 11, color: '#aaa', marginTop: 2 }}>
-          Planned {mv0(stats.landed)} · order changed since
-        </div>
       )}
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 }}>
-        <span style={{ fontSize: 11.5, color: shown && shown.margin >= num(a.target_margin || 40) ? '#1D9E75' : '#e6940a', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
-          {shown ? <>{shown.margin >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />} {pct(shown.margin)} margin</> : ' '}
+        <span style={{ fontSize: 11.5, color: stats && stats.margin >= num(a.target_margin || 40) ? '#1D9E75' : '#e6940a', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+          {stats ? <>{stats.margin >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />} {pct(stats.margin)} margin</> : ' '}
         </span>
         <button onClick={e => { e.stopPropagation(); onDelete() }} title="Delete analysis"
           style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, display: 'flex' }}>

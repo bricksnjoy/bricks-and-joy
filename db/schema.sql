@@ -749,6 +749,9 @@ alter table suppliers         add column if not exists is_overseas boolean defau
 alter table loans             add column if not exists lenders jsonb default '[]'::jsonb;
 alter table products          add column if not exists variant_group text;
 alter table products          add column if not exists variant_label text;
+-- Which order-analysis line a batch order line stands for, so an edit on either
+-- page reaches the same line on the other. See src/lib/orderSync.js.
+alter table purchase_orders   add column if not exists analysis_item_id uuid;
 
 -- Columns that were added straight to the live database over the years and
 -- never written down anywhere. The move off Supabase found them by comparing
