@@ -992,7 +992,7 @@ export default function PurchaseOrders() {
     const qtyOf = new Map(picked.map(x => [x.product, x.qty]))
     const labels = buildLabels(picked.map(x => x.product), p => qtyOf.get(p))
     if (missing.length) toast.error(`${missing.length} product${missing.length > 1 ? 's' : ''} left out — no barcode in Inventory: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}`)
-    printHtml(labelSheetHtml({ labels, logoUrl: window.location.origin + '/brand/logo.png', title: `Labels — ${g.anchor.batch_no || 'batch'}` }), { closeAfter: false })
+    printHtml(labelSheetHtml({ labels, title: `Labels — ${g.anchor.batch_no || 'batch'}` }), { closeAfter: false })
   }
 
   // Render a single batch order as a clean card

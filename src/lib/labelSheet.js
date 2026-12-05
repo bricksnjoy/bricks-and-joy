@@ -53,7 +53,7 @@ const FB_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#
 // The sheets of labels, ready to print. Both the "print everything" and the
 // "print what I selected" buttons come through here, so the two cannot drift
 // apart and leave one of them printing off-register.
-export function labelSheetHtml({ labels, logoUrl, title }) {
+export function labelSheetHtml({ labels, title }) {
   const one = l => {
     const p = labelPrice(l.price)
     // A name saved with a stray line break or trailing space still prints tidily.
@@ -65,7 +65,6 @@ export function labelSheetHtml({ labels, logoUrl, title }) {
           <div class="nm">${escapeHtml(name)}</div>
           <div class="pr"><span class="cur">MVR</span><span class="amt">${p.whole}</span>${p.cents ? `<span class="dec">${p.cents}</span>` : ''}</div>
         </div>
-        <img class="lg" src="${logoUrl}" alt="" onerror="this.style.display='none'" />
       </div>
       <div class="bottom">
         <div class="bcg">
@@ -108,7 +107,7 @@ export function labelSheetHtml({ labels, logoUrl, title }) {
                display: flex; flex-direction: column; padding: 4px 7px 3px; gap: 2px;
                overflow: hidden; break-inside: avoid; page-break-inside: avoid; }
 
-      /* Name and price on the left, logo on the right. */
+      /* Name and price across the top. */
       .top { height: 44px; margin-top: 4px; display: flex; justify-content: space-between;
              align-items: flex-start; gap: 6px; }
       .info { flex: 1 1 auto; padding-left: 4px; min-width: 0; display: flex;
@@ -122,7 +121,6 @@ export function labelSheetHtml({ labels, logoUrl, title }) {
              font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
       .dec { font-family: 'Space Grotesk', 'Poppins', Arial, sans-serif; font-size: 9px;
              font-weight: 700; line-height: 1; margin-top: 2px; }
-      .lg { height: 26px; width: auto; margin-right: 6px; flex-shrink: 0; }
 
       /* Barcode, its number, and the shop's handles along the bottom. */
       .bottom { margin-top: auto; margin-bottom: 2px; height: 53px; display: flex;
