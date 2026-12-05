@@ -891,3 +891,35 @@ begin
      where id = p_product_id
      returning products.stock_qty, products.name, products.low_stock_threshold;
 end $$;
+
+-- Product names, tidied once: four misspellings that reached the labels, and
+-- names saved with a stray space or line break at either end (or a line break
+-- in the middle). Matched as whole words, case ignored; re-running the file
+-- changes nothing once they are fixed. Orders keep the name they were sold
+-- under — only the products and the supplier catalog are corrected.
+update products set name = btrim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
+         name, '\s*[\r\n]+\s*', ' ', 'g'),
+         '\mporche\M', 'Porsche', 'gi'),
+         '\mpangale\M', 'Panigale', 'gi'),
+         '\mrb20\M', 'RB20', 'gi'),
+         '\moracle\s+red\s*bull\s+racing\M', 'Oracle Red Bull Racing', 'gi'), E' \t\r\n')
+ where name ~* '\m(porche|pangale|rb20|oracle\s+red\s*bull\s+racing)\M|[\r\n]|^\s|\s$'
+   and name is distinct from btrim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
+         name, '\s*[\r\n]+\s*', ' ', 'g'),
+         '\mporche\M', 'Porsche', 'gi'),
+         '\mpangale\M', 'Panigale', 'gi'),
+         '\mrb20\M', 'RB20', 'gi'),
+         '\moracle\s+red\s*bull\s+racing\M', 'Oracle Red Bull Racing', 'gi'), E' \t\r\n');
+update supplier_products set product_name = btrim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
+         product_name, '\s*[\r\n]+\s*', ' ', 'g'),
+         '\mporche\M', 'Porsche', 'gi'),
+         '\mpangale\M', 'Panigale', 'gi'),
+         '\mrb20\M', 'RB20', 'gi'),
+         '\moracle\s+red\s*bull\s+racing\M', 'Oracle Red Bull Racing', 'gi'), E' \t\r\n')
+ where product_name ~* '\m(porche|pangale|rb20|oracle\s+red\s*bull\s+racing)\M|[\r\n]|^\s|\s$'
+   and product_name is distinct from btrim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
+         product_name, '\s*[\r\n]+\s*', ' ', 'g'),
+         '\mporche\M', 'Porsche', 'gi'),
+         '\mpangale\M', 'Panigale', 'gi'),
+         '\mrb20\M', 'RB20', 'gi'),
+         '\moracle\s+red\s*bull\s+racing\M', 'Oracle Red Bull Racing', 'gi'), E' \t\r\n');
