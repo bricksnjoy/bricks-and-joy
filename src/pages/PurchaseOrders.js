@@ -10,8 +10,7 @@ import { restockPredictions } from '../lib/insights'
 import { SlipNote, RescanButton, useSlipScan } from '../components/SlipScan'
 import { adjustStock } from '../lib/stock'
 import { reserveBatchNumbers } from '../lib/batchNo'
-import { buildLabels, labelSheetHtml } from '../lib/labelSheet'
-import { printHtml } from '../lib/printWindow'
+import { buildLabels, printLabelSheet } from '../lib/labelSheet'
 import { syncAnalysisForBatch, deleteOrderLines, batchIdsOf } from '../lib/orderSync'
 
 const AVATAR_COLORS = ['#7F77DD', '#1D9E75', '#FFA500', '#378ADD', '#E24B4A', '#0F6E56']
@@ -992,7 +991,7 @@ export default function PurchaseOrders() {
     const qtyOf = new Map(picked.map(x => [x.product, x.qty]))
     const labels = buildLabels(picked.map(x => x.product), p => qtyOf.get(p))
     if (missing.length) toast.error(`${missing.length} product${missing.length > 1 ? 's' : ''} left out — no barcode in Inventory: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}`)
-    printHtml(labelSheetHtml({ labels, logoUrl: window.location.origin + '/brand/logo.png', title: `Labels — ${g.anchor.batch_no || 'batch'}` }), { closeAfter: false })
+    printLabelSheet({ labels, title: `Labels — ${g.anchor.batch_no || 'batch'}` })
   }
 
   // Render a single batch order as a clean card

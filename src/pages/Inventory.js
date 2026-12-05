@@ -7,7 +7,7 @@ import { logAudit } from '../lib/audit'
 import { PageHeader, Card, Button, Input, Select, Table, Modal, Badge, StockBadge, Spinner, FormRow, useToast, Toasts, ImageTile } from '../components/UI'
 import { Plus, Trash2, Edit2, Upload, X, Package, Eye, Barcode, Download, Printer, Camera, LayoutGrid, List, MoreVertical, ShoppingBag, Percent, Minus, RotateCcw, Layers } from 'lucide-react'
 import JsBarcode from 'jsbarcode'
-import { labelBarcodeSvg, labelSheetHtml } from '../lib/labelSheet'
+import { labelBarcodeSvg, printLabelSheet } from '../lib/labelSheet'
 import QRCode from 'qrcode'
 import BarcodeScanner from '../components/BarcodeScanner'
 import { restockPredictions, costHistoryByProduct } from '../lib/insights'
@@ -418,7 +418,6 @@ export default function Inventory() {
 
   // Print all barcodes
   function printAllBarcodes() {
-    const logoUrl = window.location.origin + '/brand/logo.png'
     const labels = products.filter(p => p.barcode && !p.discontinued).flatMap(p => {
       try {
         const svg = labelBarcodeSvg(p.barcode)
@@ -428,7 +427,7 @@ export default function Inventory() {
     })
     // Stays open after the dialog, as it always has: a sheet of thirty is worth
     // reprinting without building it again.
-    printHtml(labelSheetHtml({ labels, logoUrl, title: "All Labels — Brick's & Joy" }), { closeAfter: false })
+    printLabelSheet({ labels, title: "All Labels — Brick's & Joy" })
   }
 
   function handleScanResult(code) {
@@ -468,7 +467,6 @@ export default function Inventory() {
   function bulkPrint() {
     const selProds = products.filter(p => selected.has(p.id) && p.barcode)
     if (!selProds.length) { toast.error('No selected products have barcodes'); return }
-    const logoUrl = window.location.origin + '/brand/logo.png'
     // One label per unit in stock (min 1 per product). The barcode is drawn once
     // per product and the copies share it — a product with fifty in stock was
     // otherwise rendering the same image fifty times.
@@ -479,7 +477,7 @@ export default function Inventory() {
         return Array.from({ length: qty }, () => ({ name: p.name, price: p.sell_price, barcode: p.barcode, svg }))
       } catch { return [] }
     })
-    printHtml(labelSheetHtml({ labels, logoUrl, title: 'Labels' }), { closeAfter: false })
+    printLabelSheet({ labels, title: 'Labels' })
   }
 
   const restock = restockPredictions(products, orders)
