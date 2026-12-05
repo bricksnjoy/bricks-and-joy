@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import { getSettings } from '../lib/settings'
+import { reserveBatchNumbers } from '../lib/batchNo'
 
 // What the supplier must do once payment lands, and who carries the loss when it
 // goes wrong — spelled out on the order sheet so there is nothing to argue about
@@ -188,6 +189,69 @@ function analyse(items, extraCosts, targetMargin, velocityFor, vendorOf) {
   return { rows, groups, totals: sum(rows) }
 }
 
+// ── What a completed analysis was actually ordered as ─────────────────────────
+// A converted analysis is the plan, frozen the moment it became a batch order.
+// The order itself can still change afterwards on the Batch Orders page —
+// quantities edited, a cost added or removed — and the analysis card and the
+// batch order card would then show different costs with nothing to say why.
+//
+// This reads the order as it stands now, found by its batch id (never by the
+// PO number, which is only a label), and adds it up exactly the way the Batch
+// Orders page does. The sell side comes from the plan: each ordered line at the
+// sell price it was planned at, or the product's own price for a line added to
+// the order later. Answers null when there is nothing to look up, and
+// { missing: true } when the order has been deleted.
+async function loadOrderActuals(a, items) {
+  const ids = String(a?.batch_id || '').split(',').map(s => s.trim()).filter(Boolean)
+  if (!ids.length) return null
+  const { data, error } = await supabase.from('purchase_orders')
+    .select('qty, unit_cost, total_cost, cost_type, product_id, product_name').in('batch_id', ids)
+  if (error) return null
+  const lines = data || []
+  if (!lines.length) return { missing: true }
+
+  // The same sum as the Batch Orders card: the stored line total, which the
+  // database rounds to the laari.
+  const lineCost = l => (l.total_cost != null && l.total_cost !== '' ? num(l.total_cost) : num(l.qty) * num(l.unit_cost))
+  const productLines = lines.filter(l => l.cost_type !== 'extra')
+  const goods = productLines.reduce((s, l) => s + lineCost(l), 0)
+  const extras = lines.filter(l => l.cost_type === 'extra').reduce((s, l) => s + lineCost(l), 0)
+
+  // Planned sell prices, queued per product so that two lines sharing a name
+  // (two sizes, say) each take their own price; the last one is reused.
+  const nameKey = n => String(n || '').trim().toLowerCase()
+  const byId = new Map(), byName = new Map()
+  const push = (map, k, v) => { if (!map.has(k)) map.set(k, []); map.get(k).push(v) }
+  ;(items || []).forEach(i => {
+    if (i.product_id) push(byId, i.product_id, num(i.sell_price))
+    push(byName, nameKey(i.product_name), num(i.sell_price))
+  })
+  const take = q => (q && q.length ? (q.length > 1 ? q.shift() : q[0]) : undefined)
+
+  let revenue = 0
+  const unmatched = []
+  productLines.forEach(l => {
+    const sell = (l.product_id ? take(byId.get(l.product_id)) : undefined) ?? take(byName.get(nameKey(l.product_name)))
+    if (sell !== undefined) revenue += num(l.qty) * sell
+    else unmatched.push(l)
+  })
+  const missingIds = [...new Set(unmatched.map(l => l.product_id).filter(Boolean))]
+  if (missingIds.length) {
+    const { data: ps } = await supabase.from('products').select('id, sell_price').in('id', missingIds)
+    const sellOf = new Map((ps || []).map(p => [p.id, num(p.sell_price)]))
+    unmatched.forEach(l => { revenue += num(l.qty) * (sellOf.get(l.product_id) || 0) })
+  }
+
+  const landed = goods + extras
+  return {
+    lines: productLines.length,
+    qty: productLines.reduce((s, l) => s + num(l.qty), 0),
+    goods, extras, landed, revenue,
+    profit: revenue - landed,
+    margin: revenue > 0 ? ((revenue - landed) / revenue) * 100 : 0,
+  }
+}
+
 const VERDICT = {
   good:     { color: 'green', label: 'Good margin' },
   thin:     { color: 'amber', label: 'Below target' },
@@ -241,6 +305,16 @@ export default function OrderAnalysis() {
     if (openId) { localStorage.setItem('bnj_open_analysis', openId); loadItems(openId) }
     else { localStorage.removeItem('bnj_open_analysis'); setItems([]) }
   }, [openId])
+
+  // A completed analysis shows the plan; this is what its batch order holds
+  // now, so the page can say when the two have drifted apart.
+  const [ordered, setOrdered] = useState(null)
+  useEffect(() => {
+    if (!open || open.status !== 'converted') { setOrdered(null); return }
+    let live = true
+    loadOrderActuals(open, items).then(r => { if (live) setOrdered(r) }, () => {})
+    return () => { live = false }
+  }, [open?.id, open?.status, open?.batch_id, items])
 
   async function load() {
     setLoading(true)
@@ -648,20 +722,41 @@ export default function OrderAnalysis() {
     if (!window.confirm(msg)) return
 
     setSaving(true)
-    // Next human-readable batch number, matching the Batch Orders page
-    const { data: existing } = await supabase.from('purchase_orders').select('batch_no')
-    let max = 1000
-    ;(existing || []).forEach(p => { const m = /(\d+)/.exec(p.batch_no || ''); if (m) max = Math.max(max, parseInt(m[1], 10)) })
+    // One new batch number per vendor, never one a deleted order once had.
+    let numbers
+    try { numbers = await reserveBatchNumbers(groups.length) } catch (e) { setSaving(false); toast.error('Could not get a batch number: ' + (e?.message || e)); return }
     const orderDate = localToday()
     const paidCosts = extras.filter(c => num(c.amount) > 0)
+
+    // Which costs are shared, worked out exactly the way analyse() does, so the
+    // orders add up to the total the analysis showed and the confirm box quoted.
+    // A cost tagged to a vendor who has no products here any more is still real
+    // money, and analyse() spreads it across everything; it used to be dropped
+    // here instead, so the batch orders came out cheaper than the analysis.
+    const presentVendors = new Set(groups.map(g => g.supplierId).filter(Boolean))
+    const isShared = c => !c.supplier_id || !presentVendors.has(c.supplier_id)
+
+    // Each order's slice of every shared cost, rounded to the laari, with the
+    // last order taking whatever rounding left over so the slices sum exactly.
+    const sliceOf = new Map() // cost index -> [amount per group]
+    paidCosts.forEach((c, ci) => {
+      if (!isShared(c)) return
+      const total = num(c.amount)
+      let given = 0
+      sliceOf.set(ci, groups.map((g, gi) => {
+        if (gi === groups.length - 1) return +(total - given).toFixed(2)
+        const part = +(total * (totals.goods > 0 ? g.totals.goods / totals.goods : 1 / groups.length)).toFixed(2)
+        given += part
+        return part
+      }))
+    })
 
     // Each vendor becomes its own batch order — separate batch number, separate
     // invoice, arrives on its own.
     const batchIds = [], batchNos = []
-    for (const g of groups) {
+    for (const [gi, g] of groups.entries()) {
       const batchId = (window.crypto?.randomUUID?.() || `b${Date.now()}${Math.random().toString(36).slice(2, 8)}`)
-      max += 1
-      const batchNo = `PO-${max}`
+      const batchNo = numbers[gi]
       const stamp = { supplier_id: g.supplierId || null, supplier_name: g.label === 'No vendor' ? '' : g.label, status: 'pending', order_date: orderDate, batch_id: batchId, batch_no: batchNo }
 
       const records = g.rows.map(r => ({
@@ -676,11 +771,10 @@ export default function OrderAnalysis() {
       // A cost tagged to this vendor goes here whole; a shared cost is split
       // between the orders by their share of the goods.
       const costRecords = paidCosts
-        .filter(c => !c.supplier_id || c.supplier_id === g.supplierId)
-        .map(c => {
-          const shared = !c.supplier_id
-          const share = shared && totals.goods > 0 ? g.totals.goods / totals.goods : 1
-          const amount = num(c.amount) * (shared ? share : 1)
+        .map((c, ci) => {
+          const shared = isShared(c)
+          if (!shared && c.supplier_id !== g.supplierId) return null
+          const amount = shared ? sliceOf.get(ci)[gi] : num(c.amount)
           if (amount <= 0) return null
           return {
             ...stamp,
@@ -1143,6 +1237,10 @@ export default function OrderAnalysis() {
             <CheckCircle size={17} color="#1D9E75" />
             <span style={{ fontSize: 13, color: '#2c7a54' }}>
               <b>Completed.</b> This analysis became batch order{(open.batch_no || '').includes(',') ? 's' : ''} <b>{open.batch_no}</b>. Track and receive {(open.batch_no || '').includes(',') ? 'them' : 'it'} from the Batch Orders page — editing here no longer changes the order.
+              {ordered?.missing && <> <b>That order has since been deleted</b>, so the figures below are only the plan.</>}
+              {ordered && !ordered.missing && Math.abs(ordered.landed - totals.landed) >= 1 && (
+                <> The order now totals <b>{mv(ordered.landed)}</b> — {mv0(Math.abs(ordered.landed - totals.landed))} {ordered.landed < totals.landed ? 'less' : 'more'} than the {mv0(totals.landed)} planned below. The Batch Orders page has the order's real figures.</>
+              )}
             </span>
           </Card>
         )}
@@ -1737,7 +1835,7 @@ function AnalysisCard({ a, onOpen, onDelete }) {
     let live = true
     ;(async () => {
       const { data } = await supabase.from('order_analysis_items')
-        .select('qty, unit_cost, sell_price, supplier_product_id').eq('analysis_id', a.id)
+        .select('qty, unit_cost, sell_price, supplier_product_id, product_id, product_name').eq('analysis_id', a.id)
       if (!live) return
       const rows = data || []
       // Draft lines mirror the catalog at THIS batch's dollar rate — the exact same
@@ -1768,12 +1866,20 @@ function AnalysisCard({ a, onOpen, onDelete }) {
       const goods = rows.reduce((s, r) => s + num(r.qty) * unitOf(r), 0)
       const revenue = rows.reduce((s, r) => s + num(r.qty) * num(r.sell_price), 0)
       const landed = goods + extras
-      setStats({ lines: rows.length, landed, revenue, profit: revenue - landed, margin: revenue > 0 ? ((revenue - landed) / revenue) * 100 : 0 })
+      // A completed analysis shows its batch order as it is now, not the plan
+      // it started from — otherwise this card and the Batch Orders card show
+      // different costs for the same order. The plan stays underneath.
+      const actual = a.status === 'converted' ? await loadOrderActuals(a, rows).catch(() => null) : null
+      if (!live) return
+      setStats({ lines: rows.length, landed, revenue, profit: revenue - landed, margin: revenue > 0 ? ((revenue - landed) / revenue) * 100 : 0, actual })
     })()
     return () => { live = false }
-  }, [a.id, a.extra_costs, a.usd_rate, a.status])
+  }, [a.id, a.extra_costs, a.usd_rate, a.status, a.batch_id])
 
   const converted = a.status === 'converted'
+  // What the figures on the card are: the live order once there is one.
+  const shown = stats && stats.actual && !stats.actual.missing ? stats.actual : stats
+  const drifted = shown && shown !== stats && Math.abs(shown.landed - stats.landed) >= 1
   return (
     <div onClick={onOpen} style={{ background: '#fff', border: '1px solid #eee', borderRadius: 14, padding: '18px 20px', cursor: 'pointer', transition: 'box-shadow .15s, transform .15s' }}
       onMouseEnter={e => { e.currentTarget.style.boxShadow = '0 6px 20px rgba(0,0,0,0.07)'; e.currentTarget.style.transform = 'translateY(-2px)' }}
@@ -1793,21 +1899,31 @@ function AnalysisCard({ a, onOpen, onDelete }) {
       {stats && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, padding: '10px 0', borderTop: '1px solid #f5f5f5' }}>
           {[
-            ['Products', stats.lines],
-            ['Cost', mv0(stats.landed)],
-            ['Profit', mv0(stats.profit)],
+            ['Products', shown.lines],
+            ['Cost', mv0(shown.landed)],
+            ['Profit', mv0(shown.profit)],
           ].map(([l, v]) => (
             <div key={l}>
               <div style={{ fontSize: 10, color: '#ccc', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 700 }}>{l}</div>
-              <div style={{ fontSize: 13.5, fontWeight: 700, color: l === 'Profit' ? (stats.profit >= 0 ? '#1D9E75' : '#E24B4A') : '#0d1b2a', marginTop: 2 }}>{v}</div>
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: l === 'Profit' ? (shown.profit >= 0 ? '#1D9E75' : '#E24B4A') : '#0d1b2a', marginTop: 2 }}>{v}</div>
             </div>
           ))}
         </div>
       )}
 
+      {converted && stats?.actual?.missing && (
+        <div style={{ fontSize: 11, color: '#e6940a', fontWeight: 600, marginTop: 2 }}>Batch order deleted — these are the planned figures</div>
+      )}
+      {drifted && (
+        <div title="The batch order was changed after this analysis created it. The card shows the order as it is now."
+          style={{ fontSize: 11, color: '#aaa', marginTop: 2 }}>
+          Planned {mv0(stats.landed)} · order changed since
+        </div>
+      )}
+
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 }}>
-        <span style={{ fontSize: 11.5, color: stats && stats.margin >= num(a.target_margin || 40) ? '#1D9E75' : '#e6940a', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
-          {stats ? <>{stats.margin >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />} {pct(stats.margin)} margin</> : ' '}
+        <span style={{ fontSize: 11.5, color: shown && shown.margin >= num(a.target_margin || 40) ? '#1D9E75' : '#e6940a', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+          {shown ? <>{shown.margin >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />} {pct(shown.margin)} margin</> : ' '}
         </span>
         <button onClick={e => { e.stopPropagation(); onDelete() }} title="Delete analysis"
           style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, display: 'flex' }}>
