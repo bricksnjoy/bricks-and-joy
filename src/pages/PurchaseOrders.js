@@ -5,11 +5,13 @@ import { localToday, toLocalISO } from '../lib/dates'
 import { logAudit } from '../lib/audit'
 import { blockedByLock } from '../lib/periodLock'
 import { PageHeader, Card, Button, Input, Select, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
-import { Plus, Trash2, Package, Truck, X, Info, AlertTriangle, CreditCard, Wallet, Paperclip, Eye, Pencil, LayoutGrid, List, ChevronDown, Calculator } from 'lucide-react'
+import { Plus, Trash2, Package, Truck, X, Info, AlertTriangle, CreditCard, Wallet, Paperclip, Eye, Pencil, LayoutGrid, List, ChevronDown, Calculator, Printer } from 'lucide-react'
 import { restockPredictions } from '../lib/insights'
 import { SlipNote, RescanButton, useSlipScan } from '../components/SlipScan'
 import { adjustStock } from '../lib/stock'
 import { reserveBatchNumbers } from '../lib/batchNo'
+import { buildLabels, labelSheetHtml } from '../lib/labelSheet'
+import { printHtml } from '../lib/printWindow'
 import { syncAnalysisForBatch, deleteOrderLines, batchIdsOf } from '../lib/orderSync'
 
 const AVATAR_COLORS = ['#7F77DD', '#1D9E75', '#FFA500', '#378ADD', '#E24B4A', '#0F6E56']
@@ -975,6 +977,24 @@ export default function PurchaseOrders() {
     })
   })()
 
+  // Barcode labels for one batch: one label per unit ordered, on the same A4
+  // sheet of 30 as Inventory → Print all. Each line is matched to its inventory
+  // product (by link, else by name) for the barcode and today's sell price.
+  function printBatchLabels(g) {
+    const byName = new Map(products.map(p => [String(p.name || '').trim().toLowerCase(), p]))
+    const picked = [], missing = []
+    g.rows.filter(r => r.cost_type !== 'extra').forEach(r => {
+      const p = products.find(x => x.id === r.product_id) || byName.get(String(r.product_name || '').trim().toLowerCase())
+      if (p && p.barcode) picked.push({ product: p, qty: r.qty })
+      else missing.push(r.product_name)
+    })
+    if (!picked.length) { toast.error('None of these products has a barcode in Inventory yet'); return }
+    const qtyOf = new Map(picked.map(x => [x.product, x.qty]))
+    const labels = buildLabels(picked.map(x => x.product), p => qtyOf.get(p))
+    if (missing.length) toast.error(`${missing.length} product${missing.length > 1 ? 's' : ''} left out — no barcode in Inventory: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}`)
+    printHtml(labelSheetHtml({ labels, logoUrl: window.location.origin + '/brand/logo.png', title: `Labels — ${g.anchor.batch_no || 'batch'}` }), { closeAfter: false })
+  }
+
   // Render a single batch order as a clean card
   function renderBatchCard(g) {
     const { anchor, rows } = g
@@ -1057,6 +1077,10 @@ export default function PurchaseOrders() {
             </button>
           )}
           <div style={{ flex: 1 }} />
+          <button onClick={() => printBatchLabels(g)} title="Print a barcode label for every item in this batch"
+            style={{ background: '#fff', border: '1px solid #e0e0e0', borderRadius: 8, cursor: 'pointer', padding: '6px 11px', display: 'flex', alignItems: 'center', gap: 5, color: '#666', fontSize: 11, fontWeight: 600, fontFamily: 'inherit' }}>
+            <Printer size={13} /> Labels
+          </button>
           <button onClick={() => openEditGroup(g)} title="Edit order"
             style={{ background: '#fff', border: '1px solid #e0e0e0', borderRadius: 8, cursor: 'pointer', padding: '6px 11px', display: 'flex', alignItems: 'center', gap: 5, color: '#666', fontSize: 11, fontWeight: 600, fontFamily: 'inherit' }}>
             <Pencil size={13} /> Edit

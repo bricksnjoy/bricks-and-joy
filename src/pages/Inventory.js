@@ -7,6 +7,7 @@ import { logAudit } from '../lib/audit'
 import { PageHeader, Card, Button, Input, Select, Table, Modal, Badge, StockBadge, Spinner, FormRow, useToast, Toasts, ImageTile } from '../components/UI'
 import { Plus, Trash2, Edit2, Upload, X, Package, Eye, Barcode, Download, Printer, Camera, LayoutGrid, List, MoreVertical, ShoppingBag, Percent, Minus, RotateCcw, Layers } from 'lucide-react'
 import JsBarcode from 'jsbarcode'
+import { labelBarcodeSvg, labelSheetHtml } from '../lib/labelSheet'
 import QRCode from 'qrcode'
 import BarcodeScanner from '../components/BarcodeScanner'
 import { restockPredictions, costHistoryByProduct } from '../lib/insights'
@@ -39,111 +40,6 @@ function genBarcode(name, id) {
   const hash = (name + (id || Date.now())).split('').reduce((a, c) => ((a << 5) - a + c.charCodeAt(0)) | 0, 0)
   const num = Math.abs(hash).toString().padStart(9, '0').slice(0, 9)
   return prefix + num
-}
-
-// ── Printing onto label sheets ────────────────────────────────────────────────
-// The shop buys the common A4 sheet of 30: three across, ten down, each label
-// 70 × 29.7mm. Three of those fill 210mm and ten fill 297mm exactly, so the
-// labels are die-cut right to the paper's edge with no margin and no gutter —
-// which is why the page margin has to be zero and every size below is in
-// millimetres. A layout in pixels drifts a little further out of register with
-// each row until the bottom labels print across the perforation.
-const LABEL_W = '70mm'
-const LABEL_H = '29.7mm'
-
-// Wide and short, with no margin of its own. On a label this shallow every
-// millimetre the image keeps for whitespace is one the bars do not get, and it
-// is width a scanner reads — height only decides how much of the beam can find
-// it.
-const LABEL_BARCODE_OPTS = {
-  format: 'CODE128', width: 2, height: 45,
-  displayValue: true, fontSize: 13, textMargin: 1, margin: 0,
-}
-
-function labelBarcodeSvg(value) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  document.body.appendChild(svg)
-  try {
-    JsBarcode(svg, value, LABEL_BARCODE_OPTS)
-    return new XMLSerializer().serializeToString(svg)
-  } finally {
-    document.body.removeChild(svg)
-  }
-}
-
-const escapeHtml = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
-
-// One sheet of labels, ready to print. Both the "print everything" and the
-// "print what I selected" buttons come through here, so the two cannot drift
-// apart and leave one of them printing off-register.
-function labelSheetHtml({ labels, logoUrl, title }) {
-  const sheets = Math.ceil(labels.length / 30)
-  const one = l => `
-    <div class="label">
-      <img class="lg" src="${logoUrl}" alt="" onerror="this.style.display='none'" />
-      <div class="bc"><img src="data:image/svg+xml;base64,${btoa(l.svg)}" alt="" /></div>
-      <div class="nm">${escapeHtml(l.name)}</div>
-      <div class="pr">MVR ${Number(l.price || 0).toFixed(2)}</div>
-    </div>`
-  return `<html><head><title>${escapeHtml(title)}</title>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
-    <style>
-      * { margin: 0; padding: 0; box-sizing: border-box; }
-      @page { size: A4; margin: 0; }
-      body { font-family: 'Poppins', Arial, sans-serif; background: #f0f0f0; }
-
-      .note { padding: 10mm; font-size: 13px; color: #444; }
-      .note b { color: #0d1b2a; }
-
-      /* Fixed millimetre track, not fractions: a label that stretches to fill
-         the page is a label that no longer lines up with the die cuts. */
-      .grid { display: grid; grid-template-columns: repeat(3, ${LABEL_W});
-              grid-auto-rows: ${LABEL_H}; width: 210mm; margin: 0 auto; background: #fff; }
-
-      .label { width: ${LABEL_W}; height: ${LABEL_H}; position: relative; overflow: hidden;
-               padding: 1mm 2mm 1.2mm; display: flex; flex-direction: column;
-               align-items: center; justify-content: flex-start;
-               break-inside: avoid; page-break-inside: avoid; }
-
-      /* Bottom right, and out of the flow so the corner it sits in costs the
-         barcode no height. The width cap is what keeps it off the price: the
-         price is centred, so at 8pt the longest one reaches about 44mm across
-         a 70mm label, and 20mm hard against the right edge starts at 48mm. */
-      .lg { position: absolute; bottom: 1.4mm; right: 2mm; height: 6mm; width: auto;
-            max-width: 20mm; object-fit: contain; }
-
-      /* Starts near the top now that the logo has left that corner, and takes
-         the height the logo used to cost it. */
-      .bc { margin-top: 1.2mm; line-height: 0; }
-      /* Width drives the size and the height is left to follow, so the bars are
-         never squeezed out of their proportions — a stretched barcode is a
-         barcode a scanner argues with. max-height keeps a short code from
-         growing past the label. */
-      .bc img { width: 62mm; height: auto; max-height: 17mm; display: block; }
-
-      .nm { font-size: 6pt; font-weight: 600; color: #0d1b2a; margin-top: 0.6mm;
-            max-width: 66mm; white-space: nowrap; overflow: hidden;
-            text-overflow: ellipsis; text-align: center; }
-      .pr { font-size: 8pt; font-weight: 700; color: #0d1b2a; margin-top: 0.4mm; }
-
-      @media screen {
-        .grid { box-shadow: 0 4px 24px rgba(0,0,0,0.12); }
-        /* Guides for a test print — they are on screen only, never on paper */
-        .label { outline: 0.2mm dashed #ddd; outline-offset: -0.2mm; }
-      }
-      @media print {
-        body { background: none; }
-        .note { display: none; }
-        .grid { box-shadow: none; }
-      }
-    </style></head><body>
-    <div class="note">
-      <b>${labels.length}</b> label${labels.length === 1 ? '' : 's'} · <b>${sheets}</b> sheet${sheets === 1 ? '' : 's'} of 30.
-      Print at <b>100% / actual size</b> with margins set to <b>none</b> — any scaling moves the labels off the die cuts.
-      The dashed guides are on screen only.
-    </div>
-    <div class="grid">${labels.map(one).join('')}</div>
-    </body></html>`
 }
 
 export default function Inventory() {
@@ -292,7 +188,7 @@ export default function Inventory() {
     const barcode = form.barcode || genBarcode(form.name, form.id || Date.now())
     // Strip nested relation data + edit-only helper that Supabase rejects on update
     const { suppliers: _s, supplier_name: _sn, _origStock, ...cleanForm } = form
-    const payload = { ...cleanForm, barcode, variant_group: form.variant_group?.trim() || null, variant_label: form.variant_label?.trim() || null, pieces: form.pieces === '' || form.pieces == null ? null : parseInt(form.pieces) || null, stock_qty: parseInt(form.stock_qty) || 0, cost_price: parseFloat(form.cost_price) || 0, sell_price: parseFloat(form.sell_price) || 0, sale_price: (form.sale_price === '' || form.sale_price == null) ? null : (parseFloat(form.sale_price) || null), low_stock_threshold: (form.low_stock_threshold === '' || form.low_stock_threshold == null || isNaN(parseInt(form.low_stock_threshold))) ? 10 : parseInt(form.low_stock_threshold), photo_url: (Array.isArray(form.images) && form.images.length ? form.images[0] : (form.photo_url || null)), images: Array.isArray(form.images) ? form.images : [] }
+    const payload = { ...cleanForm, name: String(form.name || '').replace(/\s*[\r\n]+\s*/g, ' ').trim(), barcode, variant_group: form.variant_group?.trim() || null, variant_label: form.variant_label?.trim() || null, pieces: form.pieces === '' || form.pieces == null ? null : parseInt(form.pieces) || null, stock_qty: parseInt(form.stock_qty) || 0, cost_price: parseFloat(form.cost_price) || 0, sell_price: parseFloat(form.sell_price) || 0, sale_price: (form.sale_price === '' || form.sale_price == null) ? null : (parseFloat(form.sale_price) || null), low_stock_threshold: (form.low_stock_threshold === '' || form.low_stock_threshold == null || isNaN(parseInt(form.low_stock_threshold))) ? 10 : parseInt(form.low_stock_threshold), photo_url: (Array.isArray(form.images) && form.images.length ? form.images[0] : (form.photo_url || null)), images: Array.isArray(form.images) ? form.images : [] }
     // On edit, don't overwrite stock if the user didn't change it — avoids clobbering
     // stock changes made by orders while the edit modal was open.
     if (modal === 'edit' && _origStock != null && (parseInt(form.stock_qty) || 0) === (Number(_origStock) || 0)) delete payload.stock_qty
@@ -522,7 +418,7 @@ export default function Inventory() {
 
   // Print all barcodes
   function printAllBarcodes() {
-    const logoUrl = window.location.origin + '/logo-full.png'
+    const logoUrl = window.location.origin + '/brand/logo.png'
     const labels = products.filter(p => p.barcode && !p.discontinued).flatMap(p => {
       try {
         const svg = labelBarcodeSvg(p.barcode)
@@ -572,7 +468,7 @@ export default function Inventory() {
   function bulkPrint() {
     const selProds = products.filter(p => selected.has(p.id) && p.barcode)
     if (!selProds.length) { toast.error('No selected products have barcodes'); return }
-    const logoUrl = window.location.origin + '/logo-full.png'
+    const logoUrl = window.location.origin + '/brand/logo.png'
     // One label per unit in stock (min 1 per product). The barcode is drawn once
     // per product and the copies share it — a product with fifty in stock was
     // otherwise rendering the same image fifty times.
