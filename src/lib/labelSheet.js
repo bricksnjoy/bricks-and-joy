@@ -1,4 +1,5 @@
 import JsBarcode from 'jsbarcode'
+import { printHtml } from './printWindow'
 
 // ── Printing onto label sheets ────────────────────────────────────────────────
 // The shop buys the common A4 sheet of 30: three across, ten down, each label
@@ -82,7 +83,7 @@ export function labelSheetHtml({ labels, title }) {
   for (let i = 0; i < Math.max(labels.length, 1); i += LABELS_PER_SHEET) {
     const chunk = labels.slice(i, i + LABELS_PER_SHEET)
     const empty = '<div class="label empty"></div>'.repeat(LABELS_PER_SHEET - chunk.length)
-    sheets.push(`<div class="sheet">${chunk.map(one).join('')}${empty}</div>`)
+    sheets.push(`<div class="sheet"><div class="grid">${chunk.map(one).join('')}${empty}</div></div>`)
   }
   return `<html><head><title>${escapeHtml(title)}</title>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
@@ -93,14 +94,28 @@ export function labelSheetHtml({ labels, title }) {
       body { font-family: 'Poppins', Arial, sans-serif; color: #111;
              -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
-      .note { padding: 10mm; font-size: 13px; color: #444; }
+      .note { padding: 8mm 10mm 4mm; font-size: 13px; color: #444; max-width: 210mm; margin: 0 auto; }
       .note b { color: #0d1b2a; }
+      .adj { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 10px;
+             padding: 10px 12px; background: #fff; border: 1px solid #ddd; border-radius: 8px; }
+      .adj label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #333; }
+      .adj input { width: 64px; padding: 4px 6px; border: 1px solid #ccc; border-radius: 6px; font: inherit; }
+      .adj button { padding: 6px 12px; border: 1px solid #0d1b2a; border-radius: 6px; background: #0d1b2a;
+                    color: #fff; font: inherit; font-size: 12px; cursor: pointer; }
+      .adj button.ghost { background: #fff; color: #0d1b2a; }
 
-      /* One A4 page: 3 columns × 10 rows of fixed millimetre tracks, no gaps. */
-      .sheet { width: 210mm; height: 297mm; overflow: hidden; background: #fff;
-               display: grid; grid-template-columns: repeat(3, ${LABEL_W});
-               grid-template-rows: repeat(10, ${LABEL_H});
+      /* One A4 page. Clipped a hair inside 297 mm: a box of exactly the paper's
+         height can round over it, and then every sheet spills a sliver onto a
+         blank extra page and the rest drift off the die cuts. */
+      .sheet { width: 210mm; height: 296.5mm; overflow: hidden; background: #fff; position: relative;
                break-after: page; page-break-after: always; }
+      /* 3 columns × 10 rows of fixed millimetre tracks, no gaps. The printer
+         adjustment (shift and size, set in the bar above the preview) moves the
+         grid, never the page, so it cannot push anything onto another sheet. */
+      .grid { display: grid; grid-template-columns: repeat(3, ${LABEL_W});
+              grid-template-rows: repeat(10, ${LABEL_H}); width: 210mm; height: 297mm;
+              transform-origin: 0 0;
+              transform: translate(var(--dx, 0mm), var(--dy, 0mm)) scale(var(--sc, 1)); }
       .sheet:last-child { break-after: auto; page-break-after: auto; }
 
       .label { width: ${LABEL_W}; height: ${LABEL_H}; background: #fff; color: #111;
@@ -152,6 +167,19 @@ export function labelSheetHtml({ labels, title }) {
       <b>${labels.length}</b> label${labels.length === 1 ? '' : 's'} · <b>${sheets.length}</b> sheet${sheets.length === 1 ? '' : 's'} of 30 (3 across × 10 down).
       Print on <b>A4</b> at <b>100% / actual size</b> with margins set to <b>none</b> — any scaling moves the labels off the die cuts.
       The dashed cut lines are on screen only.
+      <div class="adj">
+        <b style="font-size:12px">Printer adjustment</b>
+        <label>Move right <input type="number" step="0.5" data-k="dx"> mm</label>
+        <label>Move down <input type="number" step="0.5" data-k="dy"> mm</label>
+        <label>Size <input type="number" step="0.5" data-k="sc"> %</label>
+        <button type="button" data-act="print">Print</button>
+        <button type="button" class="ghost" data-act="reset">Reset</button>
+        <div style="flex-basis:100%;font-size:11px;color:#666">
+          If the print lands off the label cuts, measure how far and enter it here (use minus to move left / up).
+          If labels come out smaller than the cuts, your printer is shrinking the page: set its option to
+          “Actual size” / “100%”, or raise Size until they match. Saved on this computer.
+        </div>
+      </div>
     </div>
     ${sheets.join('')}
     </body></html>`
@@ -168,4 +196,49 @@ export function buildLabels(products, qtyOf) {
       return Array.from({ length: qty }, () => ({ name: p.name, price: p.sell_price, barcode: p.barcode, svg }))
     } catch { return [] }
   })
+}
+
+
+// Per-printer adjustment, kept on this computer. Printers differ: many cannot
+// print to the very edge of the page and shift or shrink it a little, which is
+// enough to walk a 10-row sheet off its die cuts by the bottom row.
+const ADJ_KEY = 'bnj_label_adjust'
+const readAdjust = () => {
+  try {
+    const a = JSON.parse(localStorage.getItem(ADJ_KEY) || '{}')
+    return { dx: Number(a.dx) || 0, dy: Number(a.dy) || 0, sc: Number(a.sc) || 100 }
+  } catch { return { dx: 0, dy: 0, sc: 100 } }
+}
+
+/**
+ * Open the label sheet and print it, with the printer adjustment applied and
+ * its controls wired up. The controls are wired from here, not by a script in
+ * the document, because the Content-Security-Policy blocks inline scripts.
+ */
+export function printLabelSheet({ labels, title }) {
+  const win = printHtml(labelSheetHtml({ labels, title }), { closeAfter: false })
+  if (!win) return null
+  const doc = win.document
+  const apply = a => {
+    const st = doc.documentElement.style
+    st.setProperty('--dx', `${a.dx}mm`)
+    st.setProperty('--dy', `${a.dy}mm`)
+    st.setProperty('--sc', String(Math.min(Math.max(a.sc, 80), 120) / 100))
+  }
+  const fill = a => doc.querySelectorAll('.adj input').forEach(i => { i.value = a[i.dataset.k] })
+  let adj = readAdjust()
+  apply(adj); fill(adj)
+  doc.querySelectorAll('.adj input').forEach(i => i.addEventListener('input', () => {
+    const v = parseFloat(i.value)
+    adj = { ...adj, [i.dataset.k]: Number.isFinite(v) ? v : (i.dataset.k === 'sc' ? 100 : 0) }
+    apply(adj)
+    try { localStorage.setItem(ADJ_KEY, JSON.stringify(adj)) } catch { /* private mode */ }
+  }))
+  const act = name => doc.querySelector(`.adj [data-act="${name}"]`)
+  act('print')?.addEventListener('click', () => { win.focus(); win.print() })
+  act('reset')?.addEventListener('click', () => {
+    adj = { dx: 0, dy: 0, sc: 100 }; apply(adj); fill(adj)
+    try { localStorage.removeItem(ADJ_KEY) } catch { /* private mode */ }
+  })
+  return win
 }
