@@ -9,6 +9,7 @@ import { Plus, Trash2, Package, Truck, X, Info, AlertTriangle, CreditCard, Walle
 import { restockPredictions } from '../lib/insights'
 import { SlipNote, RescanButton, useSlipScan } from '../components/SlipScan'
 import { adjustStock } from '../lib/stock'
+import { reserveBatchNumbers } from '../lib/batchNo'
 
 const AVATAR_COLORS = ['#7F77DD', '#1D9E75', '#FFA500', '#378ADD', '#E24B4A', '#0F6E56']
 function avatarColor(name = '') {
@@ -123,16 +124,6 @@ export default function PurchaseOrders() {
       res = await supabase.from(table).insert(payload)
     }
     return res
-  }
-
-  // Next human-readable batch number, e.g. PO-1001 (one per batch)
-  function nextBatchNo() {
-    let max = 1000
-    pos.forEach(p => {
-      const m = /(\d+)/.exec(p.batch_no || '')
-      if (m) max = Math.max(max, parseInt(m[1], 10))
-    })
-    return `PO-${max + 1}`
   }
 
   // One-time backfill: stamp batch numbers onto older orders/payments that
@@ -267,7 +258,9 @@ export default function PurchaseOrders() {
     setSaving(true)
 
     const batchId = (window.crypto?.randomUUID?.() || `b${Date.now()}${Math.random().toString(36).slice(2, 8)}`)
-    const batchNo = nextBatchNo()
+    // Never a number a deleted order once had — see lib/batchNo.
+    let batchNo
+    try { [batchNo] = await reserveBatchNumbers(1) } catch (e) { toast.error('Could not get a batch number: ' + (e?.message || e)); setSaving(false); return }
 
     const records = validItems.map(item => ({
       supplier_id: batchForm.supplier_id || null,
