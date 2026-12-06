@@ -51,6 +51,15 @@ function labelPrice(v) {
 const IG_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4.2"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>'
 const FB_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#111"/><path fill="#fff" d="M13.4 19.6v-6.3h2.1l.32-2.45H13.4V9.28c0-.71.2-1.19 1.22-1.19h1.3V5.9a17 17 0 0 0-1.9-.1c-1.88 0-3.17 1.15-3.17 3.26v1.8H8.73v2.45h2.12v6.3z"/></svg>'
 
+// The calibration test sheet: three lines where label cuts should fall, for
+// measuring with a ruler. A = top of row 2 (29.7mm), B = bottom of row 9
+// (267.3mm), C = between columns 1 and 2 (70mm). Rows 1 and 10 and the
+// outer edge are where printers cannot reach, so the lines sit inside.
+const TEST_MARKS = `
+  <div class="tm tm-h" style="top:29.7mm"><span>A — should be 29.7 mm from the top edge of the paper</span></div>
+  <div class="tm tm-h" style="top:267.3mm"><span>B — should be 267.3 mm from the top edge of the paper</span></div>
+  <div class="tm tm-v" style="left:70mm"><span>C — should be 70 mm from the left edge</span></div>`
+
 // The sheets of labels, ready to print. Both the "print everything" and the
 // "print what I selected" buttons come through here, so the two cannot drift
 // apart and leave one of them printing off-register.
@@ -94,7 +103,7 @@ export function labelSheetHtml({ labels, title, skipEdgeRows = false }) {
     const chunk = labels.slice(i, i + perSheet)
     const cells = EMPTY.repeat(lead) + chunk.map((l, j) => one(l, lead + j)).join('') +
       EMPTY.repeat(LABELS_PER_SHEET - lead - chunk.length)
-    sheets.push(`<div class="sheet"><div class="grid">${cells}</div></div>`)
+    sheets.push(`<div class="sheet"><div class="grid">${cells}${i === 0 ? TEST_MARKS : ''}</div></div>`)
   }
   return `<html><head><title>${escapeHtml(title)}</title>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
@@ -114,6 +123,9 @@ export function labelSheetHtml({ labels, title, skipEdgeRows = false }) {
       .adj button { padding: 6px 12px; border: 1px solid #0d1b2a; border-radius: 6px; background: #0d1b2a;
                     color: #fff; font: inherit; font-size: 12px; cursor: pointer; }
       .adj button.ghost { background: #fff; color: #0d1b2a; }
+      .cal { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+             padding-top: 10px; border-top: 1px dashed #ddd; font-size: 12px; color: #333; }
+      .calmsg { font-size: 12px; font-weight: 600; color: #0a7a3d; }
 
       /* One A4 page. Clipped a hair inside 297 mm: a box of exactly the paper's
          height can round over it, and then every sheet spills a sliver onto a
@@ -123,7 +135,7 @@ export function labelSheetHtml({ labels, title, skipEdgeRows = false }) {
       /* 3 columns × 10 rows of fixed millimetre tracks, no gaps. The printer
          adjustment (shift and size, set in the bar above the preview) moves the
          grid, never the page, so it cannot push anything onto another sheet. */
-      .grid { display: grid; grid-template-columns: repeat(3, ${LABEL_W});
+      .grid { position: relative; display: grid; grid-template-columns: repeat(3, ${LABEL_W});
               grid-template-rows: repeat(10, ${LABEL_H}); width: 210mm; height: 297mm;
               transform-origin: 0 0;
               transform: translate(var(--dx, 0mm), var(--dy, 0mm)) scale(var(--sc, 1)); }
@@ -175,6 +187,17 @@ export function labelSheetHtml({ labels, title, skipEdgeRows = false }) {
         /* Cut lines for checking a test print — on screen only, never on paper */
         .label { outline: 1px dashed #C8C8C8; outline-offset: -0.5px; }
       }
+      /* Test sheet: off unless the "Print test sheet" button is printing. */
+      .tm { display: none; }
+      html.test .tm { display: block; position: absolute; background: #000; }
+      html.test .tm-h { left: 0; width: 210mm; height: 0.3mm; margin-top: -0.15mm; }
+      html.test .tm-v { top: 29.7mm; height: 237.6mm; width: 0.3mm; margin-left: -0.15mm; }
+      html.test .tm span { position: absolute; font-size: 10px; font-weight: 700; white-space: nowrap; color: #000; }
+      html.test .tm-h span { left: 80mm; top: 1.5mm; }
+      html.test .tm-v span { left: 2mm; top: 110mm; }
+      html.test .label > * { visibility: hidden; }
+      html.test .sheet ~ .sheet { display: none; }
+
       @media print {
         html, body { background: none; }
         .note { display: none; }
@@ -194,6 +217,16 @@ export function labelSheetHtml({ labels, title, skipEdgeRows = false }) {
         <label><input type="checkbox" data-k="edges" style="width:auto"> Leave top and bottom rows empty</label>
         <button type="button" data-act="print">Print</button>
         <button type="button" class="ghost" data-act="reset">Reset</button>
+        <div class="cal">
+          <b style="font-size:12px">Calibrate</b>
+          <button type="button" class="ghost" data-act="test">1. Print test sheet</button>
+          <span>2. Measure with a ruler:</span>
+          <label>paper top → line A <input type="number" step="0.5" data-cal="T"> mm</label>
+          <label>paper top → line B <input type="number" step="0.5" data-cal="B"> mm</label>
+          <label>paper left → line C <input type="number" step="0.5" data-cal="L"> mm</label>
+          <button type="button" data-act="cal">3. Apply</button>
+          <span class="calmsg"></span>
+        </div>
         <div style="flex-basis:100%;font-size:11px;color:#666">
           If the print lands off the label cuts, measure how far and enter it here (use minus to move left / up).
           If labels come out smaller than the cuts, your printer is shrinking the page: set its option to
@@ -250,7 +283,7 @@ export function printLabelSheet({ labels, title }) {
       st.setProperty('--dy', `${adj.dy}mm`)
       st.setProperty('--sc', String(Math.min(Math.max(adj.sc, 80), 120) / 100))
     }
-    const inputs = doc.querySelectorAll('.adj input')
+    const inputs = doc.querySelectorAll('.adj input[data-k]')
     inputs.forEach(i => { if (i.type === 'checkbox') i.checked = adj.edges; else i.value = adj[i.dataset.k] })
     apply()
     inputs.forEach(i => i.addEventListener(i.type === 'checkbox' ? 'change' : 'input', () => {
@@ -264,6 +297,36 @@ export function printLabelSheet({ labels, title }) {
     }))
     const act = name => doc.querySelector(`.adj [data-act="${name}"]`)
     act('print')?.addEventListener('click', () => { win.focus(); win.print() })
+    // Test sheet: print just the measuring lines on page one.
+    act('test')?.addEventListener('click', () => {
+      const root = doc.documentElement
+      root.classList.add('test')
+      win.addEventListener('afterprint', () => root.classList.remove('test'), { once: true })
+      win.focus(); win.print()
+      setTimeout(() => root.classList.remove('test'), 1000)
+    })
+    // From the three measurements, work out how this printer scales and shifts
+    // the page, and set the adjustment that undoes it. Measured with the
+    // current adjustment already applied, so the new one builds on it.
+    act('cal')?.addEventListener('click', () => {
+      const val = k => parseFloat(doc.querySelector(`[data-cal="${k}"]`)?.value)
+      const T = val('T'), B = val('B'), L = val('L')
+      const msg = doc.querySelector('.calmsg')
+      if (!(T > 5 && T < 60 && B > T + 150 && B < 297)) {
+        msg.style.color = '#b42318'; msg.textContent = 'Enter line A (about 20–40 mm) and line B (about 250–280 mm).'; return
+      }
+      const scOld = adj.sc / 100
+      const A = (B - T) / (267.3 - 29.7)          // how much the printer + current Size scale it
+      const off = T - A * 29.7                   // where the grid's top edge lands
+      const next = { ...adj, sc: +(adj.sc / A).toFixed(2), dy: +(adj.dy - off * scOld / A).toFixed(2) }
+      if (L > 30 && L < 110) next.dx = +(adj.dx - (L - A * 70) * scOld / A).toFixed(2)
+      if (next.sc < 80 || next.sc > 120) {
+        msg.style.color = '#b42318'; msg.textContent = 'Those numbers mean a size change over 20% — check the measurements, or set the printer to Actual size.'; return
+      }
+      adj = next; saveAdjust(adj); apply()
+      inputs.forEach(i => { if (i.type !== 'checkbox') i.value = adj[i.dataset.k] })
+      msg.style.color = '#0a7a3d'; msg.textContent = `Applied: size ${adj.sc}%, down ${adj.dy} mm, right ${adj.dx} mm. Print another test sheet to check.`
+    })
     act('reset')?.addEventListener('click', () => {
       adj = { dx: 0, dy: 0, sc: 100, edges: true }; saveAdjust(adj); rebuild()
     })
