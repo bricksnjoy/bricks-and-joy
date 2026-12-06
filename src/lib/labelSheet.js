@@ -54,7 +54,7 @@ const FB_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#
 // The sheets of labels, ready to print. Both the "print everything" and the
 // "print what I selected" buttons come through here, so the two cannot drift
 // apart and leave one of them printing off-register.
-export function labelSheetHtml({ labels, title, skipBottomRow = false }) {
+export function labelSheetHtml({ labels, title, skipEdgeRows = false }) {
   // Where a label sits on the sheet, so the ones along the paper's edges can
   // keep their text clear of the strip a printer cannot reach (about 3mm on top
   // and at the sides on most desktop printers).
@@ -82,15 +82,19 @@ export function labelSheetHtml({ labels, title, skipBottomRow = false }) {
   }
   // Thirty to a sheet, 3 across × 10 down; slots after the last label stay
   // empty, so a part sheet still lands on the die cuts and the rest can be
-  // used later. Many inkjets cannot print the bottom ~17mm of a page at all,
-  // which cuts the tenth row in half; for those the bottom row is left empty
-  // and each sheet takes 27.
-  const perSheet = skipBottomRow ? LABELS_PER_SHEET - 3 : LABELS_PER_SHEET
+  // used later. Many inkjets cannot print the top few mm or the bottom ~17mm
+  // of a page, which clips the first row and cuts the tenth in half; so by
+  // default the top and bottom rows are left empty and labels fill rows 2–9,
+  // 24 to a sheet.
+  const EMPTY = '<div class="label empty"></div>'
+  const lead = skipEdgeRows ? 3 : 0
+  const perSheet = LABELS_PER_SHEET - (skipEdgeRows ? 6 : 0)
   const sheets = []
   for (let i = 0; i < Math.max(labels.length, 1); i += perSheet) {
     const chunk = labels.slice(i, i + perSheet)
-    const empty = '<div class="label empty"></div>'.repeat(LABELS_PER_SHEET - chunk.length)
-    sheets.push(`<div class="sheet"><div class="grid">${chunk.map(one).join('')}${empty}</div></div>`)
+    const cells = EMPTY.repeat(lead) + chunk.map((l, j) => one(l, lead + j)).join('') +
+      EMPTY.repeat(LABELS_PER_SHEET - lead - chunk.length)
+    sheets.push(`<div class="sheet"><div class="grid">${cells}</div></div>`)
   }
   return `<html><head><title>${escapeHtml(title)}</title>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
@@ -179,7 +183,7 @@ export function labelSheetHtml({ labels, title, skipBottomRow = false }) {
       }
     </style></head><body>
     <div class="note">
-      <b>${labels.length}</b> label${labels.length === 1 ? '' : 's'} · <b>${sheets.length}</b> sheet${sheets.length === 1 ? '' : 's'} of ${perSheet} (3 across × ${skipBottomRow ? '9 down, bottom row left empty' : '10 down'}).
+      <b>${labels.length}</b> label${labels.length === 1 ? '' : 's'} · <b>${sheets.length}</b> sheet${sheets.length === 1 ? '' : 's'} of ${perSheet} (3 across × ${skipEdgeRows ? '8 down, rows 2–9; top and bottom rows left empty' : '10 down'}).
       Print on <b>A4</b> at <b>100% / actual size</b> with margins set to <b>none</b> — any scaling moves the labels off the die cuts.
       The dashed cut lines are on screen only.
       <div class="adj">
@@ -187,14 +191,14 @@ export function labelSheetHtml({ labels, title, skipBottomRow = false }) {
         <label>Move right <input type="number" step="0.5" data-k="dx"> mm</label>
         <label>Move down <input type="number" step="0.5" data-k="dy"> mm</label>
         <label>Size <input type="number" step="0.5" data-k="sc"> %</label>
-        <label><input type="checkbox" data-k="skip" style="width:auto"> Leave bottom row empty</label>
+        <label><input type="checkbox" data-k="edges" style="width:auto"> Leave top and bottom rows empty</label>
         <button type="button" data-act="print">Print</button>
         <button type="button" class="ghost" data-act="reset">Reset</button>
         <div style="flex-basis:100%;font-size:11px;color:#666">
           If the print lands off the label cuts, measure how far and enter it here (use minus to move left / up).
           If labels come out smaller than the cuts, your printer is shrinking the page: set its option to
-          “Actual size” / “100%”, or raise Size until they match. If the bottom row comes out cut in half, your
-          printer cannot reach the bottom of the page — keep “Leave bottom row empty” ticked. Saved on this computer.
+          “Actual size” / “100%”, or raise Size until they match. Most printers cannot print the very top and
+          bottom of the page, so keep “Leave top and bottom rows empty” ticked unless yours prints edge to edge. Saved on this computer.
         </div>
       </div>
     </div>
@@ -223,8 +227,8 @@ const ADJ_KEY = 'bnj_label_adjust'
 const readAdjust = () => {
   try {
     const a = JSON.parse(localStorage.getItem(ADJ_KEY) || '{}')
-    return { dx: Number(a.dx) || 0, dy: Number(a.dy) || 0, sc: Number(a.sc) || 100, skip: a.skip !== false }
-  } catch { return { dx: 0, dy: 0, sc: 100, skip: true } }
+    return { dx: Number(a.dx) || 0, dy: Number(a.dy) || 0, sc: Number(a.sc) || 100, edges: a.edges !== false }
+  } catch { return { dx: 0, dy: 0, sc: 100, edges: true } }
 }
 const saveAdjust = a => { try { localStorage.setItem(ADJ_KEY, JSON.stringify(a)) } catch { /* private mode */ } }
 
@@ -235,7 +239,7 @@ const saveAdjust = a => { try { localStorage.setItem(ADJ_KEY, JSON.stringify(a))
  */
 export function printLabelSheet({ labels, title }) {
   let adj = readAdjust()
-  const win = printHtml(labelSheetHtml({ labels, title, skipBottomRow: adj.skip }), { closeAfter: false })
+  const win = printHtml(labelSheetHtml({ labels, title, skipEdgeRows: adj.edges }), { closeAfter: false })
   if (!win) return null
 
   const wire = () => {
@@ -247,12 +251,12 @@ export function printLabelSheet({ labels, title }) {
       st.setProperty('--sc', String(Math.min(Math.max(adj.sc, 80), 120) / 100))
     }
     const inputs = doc.querySelectorAll('.adj input')
-    inputs.forEach(i => { if (i.type === 'checkbox') i.checked = adj.skip; else i.value = adj[i.dataset.k] })
+    inputs.forEach(i => { if (i.type === 'checkbox') i.checked = adj.edges; else i.value = adj[i.dataset.k] })
     apply()
     inputs.forEach(i => i.addEventListener(i.type === 'checkbox' ? 'change' : 'input', () => {
       if (i.type === 'checkbox') {
         // Changes how many labels go on a sheet, so the sheets are laid out again.
-        adj = { ...adj, skip: i.checked }; saveAdjust(adj); rebuild(); return
+        adj = { ...adj, edges: i.checked }; saveAdjust(adj); rebuild(); return
       }
       const v = parseFloat(i.value)
       adj = { ...adj, [i.dataset.k]: Number.isFinite(v) ? v : (i.dataset.k === 'sc' ? 100 : 0) }
@@ -261,12 +265,12 @@ export function printLabelSheet({ labels, title }) {
     const act = name => doc.querySelector(`.adj [data-act="${name}"]`)
     act('print')?.addEventListener('click', () => { win.focus(); win.print() })
     act('reset')?.addEventListener('click', () => {
-      adj = { dx: 0, dy: 0, sc: 100, skip: true }; saveAdjust(adj); rebuild()
+      adj = { dx: 0, dy: 0, sc: 100, edges: true }; saveAdjust(adj); rebuild()
     })
   }
   const rebuild = () => {
     const doc = win.document
-    doc.open(); doc.write(labelSheetHtml({ labels, title, skipBottomRow: adj.skip })); doc.close()
+    doc.open(); doc.write(labelSheetHtml({ labels, title, skipEdgeRows: adj.edges })); doc.close()
     wire()
   }
   wire()
