@@ -749,6 +749,8 @@ alter table suppliers         add column if not exists is_overseas boolean defau
 alter table loans             add column if not exists lenders jsonb default '[]'::jsonb;
 alter table products          add column if not exists variant_group text;
 alter table products          add column if not exists variant_label text;
+-- Where the units are kept: [{ place, qty }]. Staff-only — shop_products leaves it out.
+alter table products          add column if not exists locations jsonb default '[]'::jsonb;
 -- Which order-analysis line a batch order line stands for, so an edit on either
 -- page reaches the same line on the other. See src/lib/orderSync.js.
 alter table purchase_orders   add column if not exists analysis_item_id uuid;

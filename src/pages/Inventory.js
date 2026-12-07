@@ -14,6 +14,8 @@ import { restockPredictions, costHistoryByProduct } from '../lib/insights'
 import { groupAdjacent, familyRuns, sizeOf, splitName } from '../lib/variants'
 import { loadCategories, ensureCategory, BUILT_IN } from '../lib/categories'
 import { adjustStock } from '../lib/stock'
+import { loadLocations, cleanSplit, DEFAULT_LOCATIONS } from '../lib/stockLocations'
+import ProductLocations from '../components/ProductLocations'
 
 // Custom line-art icons matching the toy/store brand
 const BrickIcon = ({ size = 14, color = '#FFA500' }) => (
@@ -32,7 +34,7 @@ const CakeIcon = ({ size = 14, color = '#378ADD' }) => (
 )
 
 const AGE_RANGES = ['0–2','3–5','6–8','9–12','12+','All ages']
-const EMPTY = { name:'', category:'Building & Blocks', age_range:'3–5', brand:'', sku:'', barcode:'', pieces:'', stock_qty:0, low_stock_threshold:10, cost_price:0, sell_price:0, description:'', sizes:'', weight:'', dimensions:'', tags:'', photo_url:'', discontinued:false, variant_group:'', variant_label:'', featured:false, badge:'', sale_price:'', video_url:'', battery:'', materials:'', safety_warnings:'', images:[] }
+const EMPTY = { name:'', category:'Building & Blocks', age_range:'3–5', brand:'', sku:'', barcode:'', pieces:'', stock_qty:0, low_stock_threshold:10, cost_price:0, sell_price:0, description:'', sizes:'', weight:'', dimensions:'', tags:'', photo_url:'', discontinued:false, variant_group:'', variant_label:'', featured:false, badge:'', sale_price:'', video_url:'', battery:'', materials:'', safety_warnings:'', images:[], locations:[] }
 
 // Generate a unique barcode number
 function genBarcode(name, id) {
@@ -65,6 +67,8 @@ export default function Inventory() {
   const [saving, setSaving] = useState(false)
   const [search, setSearch] = useState('')
   const [filterCat, setFilterCat] = useState('all')
+  const [filterPlace, setFilterPlace] = useState('all')
+  const [places, setPlaces] = useState(DEFAULT_LOCATIONS)   // where stock can be kept
   const [uploading, setUploading] = useState(false)
   const [barcodeType, setBarcodeType] = useState('barcode') // 'barcode' | 'qr'
   const [labelQty, setLabelQty] = useState(1)
@@ -75,7 +79,7 @@ export default function Inventory() {
   const scannerRef = useRef(null)
   const toast = useToast()
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { load(); loadLocations().then(setPlaces) }, [])
 
   useEffect(() => {
     if (barcodeModal && barcodeRef.current) {
@@ -130,7 +134,7 @@ export default function Inventory() {
     setForm({ ...EMPTY, barcode: bc })
     setModal('add') 
   }
-  function openEdit(p) { setForm({ ...EMPTY, ...p, sizes: p.sizes || '', tags: p.tags || '', variant_group: p.variant_group || '', variant_label: p.variant_label || '', images: Array.isArray(p.images) && p.images.length ? p.images : (p.photo_url ? [p.photo_url] : []), _origStock: p.stock_qty }); setModal('edit') }
+  function openEdit(p) { setForm({ ...EMPTY, ...p, sizes: p.sizes || '', tags: p.tags || '', variant_group: p.variant_group || '', variant_label: p.variant_label || '', images: Array.isArray(p.images) && p.images.length ? p.images : (p.photo_url ? [p.photo_url] : []), locations: Array.isArray(p.locations) ? p.locations : [], _origStock: p.stock_qty }); setModal('edit') }
   function openView(p) { setViewModal(p) }
   function startScanner() { setScanModal(true); setScanResult(null) }
   function openBarcode(p) {
@@ -188,7 +192,7 @@ export default function Inventory() {
     const barcode = form.barcode || genBarcode(form.name, form.id || Date.now())
     // Strip nested relation data + edit-only helper that Supabase rejects on update
     const { suppliers: _s, supplier_name: _sn, _origStock, ...cleanForm } = form
-    const payload = { ...cleanForm, name: String(form.name || '').replace(/\s*[\r\n]+\s*/g, ' ').trim(), barcode, variant_group: form.variant_group?.trim() || null, variant_label: form.variant_label?.trim() || null, pieces: form.pieces === '' || form.pieces == null ? null : parseInt(form.pieces) || null, stock_qty: parseInt(form.stock_qty) || 0, cost_price: parseFloat(form.cost_price) || 0, sell_price: parseFloat(form.sell_price) || 0, sale_price: (form.sale_price === '' || form.sale_price == null) ? null : (parseFloat(form.sale_price) || null), low_stock_threshold: (form.low_stock_threshold === '' || form.low_stock_threshold == null || isNaN(parseInt(form.low_stock_threshold))) ? 10 : parseInt(form.low_stock_threshold), photo_url: (Array.isArray(form.images) && form.images.length ? form.images[0] : (form.photo_url || null)), images: Array.isArray(form.images) ? form.images : [] }
+    const payload = { ...cleanForm, name: String(form.name || '').replace(/\s*[\r\n]+\s*/g, ' ').trim(), barcode, variant_group: form.variant_group?.trim() || null, variant_label: form.variant_label?.trim() || null, pieces: form.pieces === '' || form.pieces == null ? null : parseInt(form.pieces) || null, stock_qty: parseInt(form.stock_qty) || 0, cost_price: parseFloat(form.cost_price) || 0, sell_price: parseFloat(form.sell_price) || 0, sale_price: (form.sale_price === '' || form.sale_price == null) ? null : (parseFloat(form.sale_price) || null), low_stock_threshold: (form.low_stock_threshold === '' || form.low_stock_threshold == null || isNaN(parseInt(form.low_stock_threshold))) ? 10 : parseInt(form.low_stock_threshold), photo_url: (Array.isArray(form.images) && form.images.length ? form.images[0] : (form.photo_url || null)), images: Array.isArray(form.images) ? form.images : [], locations: cleanSplit(form.locations) }
     // On edit, don't overwrite stock if the user didn't change it — avoids clobbering
     // stock changes made by orders while the edit modal was open.
     if (modal === 'edit' && _origStock != null && (parseInt(form.stock_qty) || 0) === (Number(_origStock) || 0)) delete payload.stock_qty
@@ -502,8 +506,10 @@ export default function Inventory() {
   const filtered = useMemo(() => {
     const q = search.toLowerCase()
     return products.filter(p => {
-      const ms = p.name.toLowerCase().includes(q) || (p.brand || '').toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q) || (p.barcode || '').includes(search)
-      const mc = filterCat === 'all' || p.category === filterCat
+      const where = cleanSplit(p.locations)
+      const ms = p.name.toLowerCase().includes(q) || (p.brand || '').toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q) || (p.barcode || '').includes(search) || where.some(r => r.place.toLowerCase().includes(q))
+      const mc = (filterCat === 'all' || p.category === filterCat)
+        && (filterPlace === 'all' || (filterPlace === 'none' ? !where.length : where.some(r => r.place === filterPlace)))
       let ms2 = true
       if (stockFilter === 'active') ms2 = !p.discontinued
       else if (stockFilter === 'retired') ms2 = p.discontinued
@@ -511,7 +517,7 @@ export default function Inventory() {
       else if (stockFilter === 'cleared') ms2 = !p.discontinued && p.stock_qty <= 0
       return ms && mc && ms2
     })
-  }, [products, search, filterCat, stockFilter])
+  }, [products, search, filterCat, filterPlace, stockFilter])
   // Sizes of one product are shown together — separate records, but one thing to
   // stock, so seeing "4 Large, 9 Small" side by side is what makes them useful.
   const shown = useMemo(() => groupAdjacent(filtered), [filtered])
@@ -553,6 +559,10 @@ export default function Inventory() {
     { key: 'stock_qty', label: 'Stock', render: r => <strong>{r.stock_qty}</strong> },
     { key: 'sell_price', label: 'Price', render: r => `MVR ${Number(r.sell_price).toFixed(2)}` },
     { key: 'margin', label: 'Margin', render: r => { const m = r.sell_price > 0 ? Math.round((r.sell_price - r.cost_price) / r.sell_price * 100) : 0; return <span style={{ color: m >= 40 ? '#2e7d32' : m >= 20 ? '#f57f17' : '#c62828', fontWeight: 600 }}>{m}%</span> }},
+    { key: 'locations', label: 'Kept at', render: r => {
+        const where = cleanSplit(r.locations)
+        return where.length ? <span style={{ fontSize: 12, color: '#555' }}>{where.map(w => `${w.place} ×${w.qty}`).join(' · ')}</span> : <span style={{ color: '#ccc' }}>—</span>
+      } },
     { key: 'status', label: 'Stock', render: r => <StockBadge qty={r.stock_qty} threshold={r.low_stock_threshold} /> },
     { key: 'discontinued', label: 'Active', render: r => (
       <div onClick={() => toggleDiscontinued(r)} title={r.discontinued ? 'Click to mark active' : 'Click to discontinue'}
@@ -661,6 +671,12 @@ export default function Inventory() {
             style={{ padding: '9px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', cursor: 'pointer' }}>
             <option value="all">All categories</option>
             {categories.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <select value={filterPlace} onChange={e => setFilterPlace(e.target.value)} title="Where it's kept"
+            style={{ padding: '9px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', cursor: 'pointer', maxWidth: 220 }}>
+            <option value="all">All locations</option>
+            {[...new Set([...places, ...products.flatMap(p => cleanSplit(p.locations).map(r => r.place))])].map(pl => <option key={pl} value={pl}>{pl}</option>)}
+            <option value="none">No location set</option>
           </select>
           <div style={{ display: 'flex', gap: 0, border: '1px solid #ddd', borderRadius: 8, overflow: 'hidden', marginLeft: 'auto' }}>
             <button onClick={() => changeView('grid')} title="Grid view"
@@ -832,6 +848,15 @@ export default function Inventory() {
                 <span style={{ fontSize: 15, fontWeight: 700, color: vmMargin >= 40 ? '#1D9E75' : vmMargin >= 20 ? '#f57f17' : '#E24B4A' }}>{vmMargin}% margin</span>
               </div>
 
+              {cleanSplit(vm.locations).length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 18px' }}>
+                  {cleanSplit(vm.locations).map(r => (
+                    <span key={r.place} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#f3f6fb', border: '1px solid #e3e9f2', color: '#33465c', padding: '5px 11px', borderRadius: 99, fontSize: 12.5 }}>
+                      📍 {r.place} <b>×{r.qty}</b>
+                    </span>
+                  ))}
+                </div>
+              )}
               {vm.description && <p style={{ fontSize: 16, color: '#555', lineHeight: 1.6, margin: '0 0 20px' }}>{vm.description}</p>}
 
               <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 20 }}>
@@ -1057,6 +1082,8 @@ export default function Inventory() {
             <Input label="Stock qty" type="number" value={form.stock_qty} onChange={f('stock_qty')} />
             <Input label="Low stock alert at" type="number" value={form.low_stock_threshold} onChange={f('low_stock_threshold')} />
           </FormRow>
+          <ProductLocations rows={form.locations} onChange={rows => setForm(p => ({ ...p, locations: rows }))}
+            stock={form.stock_qty} places={places} onPlaces={setPlaces} toast={toast} />
           <FormRow>
             <Input label="Cost price (MVR)" type="number" step="0.01" value={form.cost_price} onChange={f('cost_price')} />
             <Input label="Sell price (MVR)" type="number" step="0.01" value={form.sell_price} onChange={f('sell_price')} />
