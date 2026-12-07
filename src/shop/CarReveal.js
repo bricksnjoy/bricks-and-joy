@@ -18,10 +18,12 @@ import React, { useEffect, useRef, useState } from 'react'
 // centre, x and y move it by a fraction of the box.
 
 export const HERO_BACKGROUNDS = [
-  { v: 'track', label: 'Race track' },
-  { v: 'garage', label: 'Red-lit garage' },
+  { v: 'speed', label: 'Light streaks' },
+  { v: 'waves', label: 'Red waves' },
   { v: 'tunnel', label: 'Wind tunnel' },
   { v: 'studio', label: 'Night studio' },
+  { v: 'track', label: 'Race track photo' },
+  { v: 'garage', label: 'Red-lit garage' },
 ]
 
 const DWELL = 9000           // how long a car stays when nobody touches it
@@ -66,9 +68,9 @@ function radiusOf(p, now) {
 }
 
 // ── Backdrops ────────────────────────────────────────────────────────────────
-// Drawn backdrops run at ~30 frames a second, only while showing, and hold
-// still for people who ask their system for less motion.
-function useLoop(ref, on, draw) {
+// Drawn backdrops run only while showing, and hold still for people who ask
+// their system for less motion.
+function useLoop(ref, on, draw, fps = 60) {
   useEffect(() => {
     if (!on) return
     const still = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -76,7 +78,7 @@ function useLoop(ref, on, draw) {
     let raf, lastT = 0
     const tick = now => {
       raf = requestAnimationFrame(tick)
-      if (now - lastT < 31) return
+      if (now - lastT < 1000 / fps - 3) return
       lastT = now
       const c = ref.current; if (!c || document.hidden) return
       const w = c.clientWidth, h = c.clientHeight; if (!w || !h) return
@@ -89,15 +91,105 @@ function useLoop(ref, on, draw) {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [on, ref, draw])
+  }, [on, ref, draw, fps])
 }
 
-// Where the car sits, so the airflow can bend around it
+// Where the car sits (matches --car-w and --floor in the CSS), so the
+// backdrops can work around it
 function carBox(w, h) {
-  const cw = w <= 600 ? w * 0.86 : w <= 900 ? w * 0.88 : Math.min(1560, w * 0.84)
+  const cw = w <= 600 ? w * 0.8 : w <= 900 ? w * 0.82 : Math.min(1340, w * 0.72)
   const ch = cw * 0.2667
   const floor = (w <= 900 ? 0.6 : 0.68) * h
-  return { cx: w / 2, cy: floor - ch * 0.42, cw, ch }
+  return { cx: w / 2, cy: floor - ch * 0.42, cw, ch, floor }
+}
+
+// Light streaks (McLaren): papaya, white and blue lights racing past, tall
+// lights flicking by in the distance, and road markings rushing under the car
+const STREAKS = Array.from({ length: 96 }, (_, i) => {
+  const z = rand(i + 200)                         // 0 far away … 1 close
+  return {
+    y: rand(i + 300), z, ph: rand(i + 700),
+    len: 50 + z * 360 + rand(i + 400) * 180,
+    sp: 0.12 + z * 0.9,                           // screen widths a second
+    lw: 0.5 + z * 2,
+    a: 0.06 + z * 0.42,
+    c: rand(i + 500) < 0.7 ? '255,128,0' : rand(i + 600) < 0.6 ? '255,236,220' : '71,199,252',
+  }
+})
+function drawSpeed(ctx, w, h, t) {
+  ctx.clearRect(0, 0, w, h)
+  const { floor } = carBox(w, h)
+  ctx.lineCap = 'round'
+  for (let i = 0; i < 8; i++) {
+    const span = w * 1.4, x = w * 1.2 - ((rand(i + 900) * span + t * 0.22 * w) % span)
+    const g = ctx.createLinearGradient(0, h * 0.08, 0, floor)
+    g.addColorStop(0, 'rgba(255,128,0,0)'); g.addColorStop(0.55, 'rgba(255,128,0,0.09)'); g.addColorStop(1, 'rgba(255,128,0,0.02)')
+    ctx.fillStyle = g; ctx.fillRect(x, h * 0.08, 1.5 + rand(i + 950) * 3, floor - h * 0.08)
+  }
+  for (const s of STREAKS) {
+    const y = h * 0.1 + s.y * (floor - h * 0.12)
+    const span = w + s.len * 2
+    const x = w + s.len - ((s.ph * span + t * s.sp * w) % span)
+    const g = ctx.createLinearGradient(x, 0, x + s.len, 0)
+    g.addColorStop(0, `rgba(${s.c},${s.a})`); g.addColorStop(1, `rgba(${s.c},0)`)
+    ctx.strokeStyle = g; ctx.lineWidth = s.lw
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + s.len, y); ctx.stroke()
+  }
+  const rows = 10
+  for (let r = 0; r < rows; r++) {
+    const k = r / (rows - 1)
+    const y = floor + 2 + (h - floor) * Math.pow(k, 1.7)
+    ctx.strokeStyle = `rgba(255,128,0,${0.03 + k * 0.07})`; ctx.lineWidth = 1
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke()
+    const dash = 30 + k * 170
+    ctx.setLineDash([dash, dash * 1.5]); ctx.lineDashOffset = t * (0.3 + k * 1.6) * w
+    ctx.strokeStyle = `rgba(255,190,130,${0.05 + k * 0.2})`; ctx.lineWidth = 0.8 + k * 2.4
+    ctx.beginPath(); ctx.moveTo(0, y + 1); ctx.lineTo(w, y + 1); ctx.stroke()
+    ctx.setLineDash([])
+  }
+}
+
+// Red waves (Daytona): two ribbons of fine lines rolling behind the car, and
+// a grid floor gliding towards you
+function drawWaves(ctx, w, h, t) {
+  ctx.clearRect(0, 0, w, h)
+  const { cy, ch, floor } = carBox(w, h)
+  const mid = cy - ch * 0.2
+  const N = 44, step = Math.max(8, w / 160)
+  for (let rb = 0; rb < 2; rb++) {
+    for (let i = 0; i < N; i++) {
+      const k = i / (N - 1)
+      ctx.beginPath()
+      for (let x = -step; x <= w + step; x += step) {
+        const u = x / w
+        const env = 0.5 + 0.5 * Math.sin(u * Math.PI)
+        const y = mid + (rb ? h * 0.07 : -h * 0.05)
+          + Math.sin(u * (4.2 + rb * 1.7) + t * (0.45 + rb * 0.15) + k * (1.4 + rb * 0.9) + rb * 2.1) * h * 0.1 * env
+          + Math.sin(u * 2.1 - t * 0.22 + k * 0.7) * h * 0.04
+          + (k - 0.5) * h * (0.11 + 0.05 * Math.sin(t * 0.35 + u * 3 + rb))
+        if (x === -step) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+      }
+      const a = (rb ? 0.12 : 0.2) * (0.3 + 0.7 * Math.sin(k * Math.PI))
+      ctx.strokeStyle = rb ? `rgba(255,150,120,${a})` : `rgba(255,44,60,${a})`
+      ctx.lineWidth = rb ? 0.8 : 1
+      ctx.stroke()
+    }
+  }
+  // the floor: lines running to a point on the horizon, rows sliding forward
+  ctx.lineWidth = 1
+  const vx = w / 2, cols = 26
+  for (let j = 0; j <= cols; j++) {
+    const f = j / cols - 0.5
+    ctx.strokeStyle = `rgba(255,50,64,${0.05 + 0.12 * (1 - Math.abs(f) * 1.6)})`
+    ctx.beginPath(); ctx.moveTo(vx + f * w * 0.9, floor); ctx.lineTo(vx + f * w * 3.2, h); ctx.stroke()
+  }
+  const rows = 9, slide = (t * 0.35) % 1
+  for (let r = 0; r < rows; r++) {
+    const z = (r + slide) / rows
+    const y = floor + (h - floor) * z * z
+    ctx.strokeStyle = `rgba(255,60,74,${0.04 + z * 0.22})`
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke()
+  }
 }
 
 // Wind tunnel: threads of smoke streaming past the car, bending over and
@@ -153,16 +245,18 @@ function drawStudio(ctx, w, h, t) {
   }
 }
 
-function Drawn({ on, draw }) {
+function Drawn({ on, draw, fps }) {
   const ref = useRef(null)
-  useLoop(ref, on, draw)
+  useLoop(ref, on, draw, fps)
   return <canvas className="cr-drawn" ref={ref} aria-hidden="true" />
 }
 
 function Backdrop({ bg, on }) {
   const cls = 'cr-bg' + (on ? ' on' : '')
+  if (bg === 'speed') return <div className={cls + ' cr-speed'}><i className="cr-glow" /><Drawn on={on} draw={drawSpeed} /><i className="cr-floor" /></div>
+  if (bg === 'waves') return <div className={cls + ' cr-waves'}><i className="cr-glow" /><Drawn on={on} draw={drawWaves} /><i className="cr-floor" /></div>
   if (bg === 'tunnel') return <div className={cls + ' cr-tunnel'}><i className="cr-glow" /><Drawn on={on} draw={drawTunnel} /><i className="cr-floor" /></div>
-  if (bg === 'studio') return <div className={cls + ' cr-studio'}><Drawn on={on} draw={drawStudio} /><i className="cr-spot" /><i className="cr-floor" /></div>
+  if (bg === 'studio') return <div className={cls + ' cr-studio'}><Drawn on={on} draw={drawStudio} fps={30} /><i className="cr-spot" /><i className="cr-floor" /></div>
   if (!bg || bg === 'garage') return <div className={cls + ' cr-garage'}><i className="cr-sweep" /><i className="cr-neon" /><i className="cr-floor" /><i className="cr-haze" /></div>
   const src = bg === 'track' ? '/hero/track.webp?v=3' : bg
   return (
@@ -423,17 +517,12 @@ export default function CarReveal({ cars, onOpen, title, subtitle, links = [] })
         <div className="cr-hint">{touchy ? 'Touch the car to see the real one' : 'Hover over the car to see the real one'}</div>
       )}
 
-      {count > 1 && (
-        <div className="cr-dots">
-          {list.map((c, i) => <button key={i} aria-label={c.name} className={i === idx % count ? 'on' : ''} onClick={() => step(i - (idx % count))} />)}
-        </div>
-      )}
     </section>
   )
 }
 
 export const CAR_REVEAL_CSS = `
-  .cr-stage{ --car-w:min(1560px, 84vw); --floor:68%; position:relative; overflow:hidden; height:100vh; height:100svh; min-height:600px; max-height:1100px; background:#07080b; color:#fff; isolation:isolate; }
+  .cr-stage{ --car-w:min(1340px, 72vw); --floor:68%; position:relative; overflow:hidden; height:100vh; height:100svh; min-height:600px; max-height:1100px; background:#07080b; color:#fff; isolation:isolate; }
   .cr-stage.cr-empty{ height:auto; min-height:420px; background:linear-gradient(135deg,#FFA500,#ff7a00); display:flex; align-items:flex-end; justify-content:center; }
 
   /* backdrops: one per car, crossfading, each moving slowly */
@@ -477,6 +566,16 @@ export const CAR_REVEAL_CSS = `
   @keyframes crPulse{ 0%,100%{ transform:scale(1); opacity:.8; } 50%{ transform:scale(1.12); opacity:1; } }
   .cr-tunnel .cr-floor{ border-top-color:rgba(255,120,120,.2); }
 
+  /* light streaks: anthracite with a papaya glow behind the car */
+  .cr-speed{ background:linear-gradient(180deg, #07080b 0%, #0d0f14 55%, #08090c 100%); }
+  .cr-speed .cr-glow{ inset:-10%; background:radial-gradient(ellipse 42% 26% at 50% 58%, rgba(255,128,0,.18), transparent 70%), radial-gradient(ellipse 30% 18% at 70% 40%, rgba(71,199,252,.07), transparent 70%); animation:crPulse 8s ease-in-out infinite; }
+  .cr-speed .cr-floor{ border-top-color:rgba(255,128,0,.35); background:linear-gradient(180deg, rgba(255,128,0,.10) 0, transparent 30%, rgba(0,0,0,.4) 100%); animation:none; }
+
+  /* red waves: deep crimson, ribbons of light */
+  .cr-waves{ background:radial-gradient(ellipse 80% 60% at 50% 40%, #22070b 0%, #10060a 55%, #060508 100%); }
+  .cr-waves .cr-glow{ inset:-10%; background:radial-gradient(ellipse 40% 30% at 50% 45%, rgba(255,30,45,.16), transparent 70%); animation:crPulse 10s ease-in-out infinite; }
+  .cr-waves .cr-floor{ border-top-color:rgba(255,60,74,.4); background:linear-gradient(180deg, rgba(255,40,55,.12) 0, transparent 30%, rgba(0,0,0,.45) 100%); animation:none; }
+
   /* night studio: a soft spotlight and drifting lights */
   .cr-studio{ background:linear-gradient(180deg, #0b0d16 0%, #090a10 60%, #0c0c10 100%); }
   .cr-studio .cr-spot{ inset:-10% -20%; background:radial-gradient(ellipse 30% 46% at 50% 20%, rgba(255,214,160,.16), transparent 70%); animation:crSweep 18s ease-in-out infinite alternate; }
@@ -516,18 +615,14 @@ export const CAR_REVEAL_CSS = `
   .cr-links button{ background:none; border:none; padding:2px 0; color:#fff; font:inherit; font-size:14px; font-weight:600; cursor:pointer; border-bottom:1px solid rgba(255,255,255,.7); transition:border-color .2s, color .2s; }
   .cr-links button:hover{ color:#FFB733; border-bottom-color:#FFB733; }
   .cr-hint{ position:absolute; z-index:2; left:50%; top:calc(var(--floor) - var(--car-w) * 0.2667); translate:-50% -100%; font-size:12px; font-weight:600; color:rgba(255,255,255,.75); padding:6px 14px; border-radius:99px; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.16); backdrop-filter:blur(8px); white-space:nowrap; pointer-events:none; animation:crFade .8s 1.2s ease both; }
-  .cr-dots{ position:absolute; z-index:2; right:clamp(20px, 3vw, 48px); bottom:clamp(36px, 7vh, 72px); display:flex; gap:8px; }
-  .cr-dots button{ width:8px; height:8px; border-radius:99px; border:none; padding:0; background:rgba(255,255,255,.35); cursor:pointer; transition:width .4s, background .4s; }
-  .cr-dots button.on{ width:26px; background:#FFA500; }
 
   @media(max-width:900px){
-    .cr-stage{ --car-w:88vw; --floor:60%; }
-    .cr-dots{ right:50%; translate:50% 0; bottom:18px; }
+    .cr-stage{ --car-w:82vw; --floor:60%; }
     .cr-caption{ bottom:46px; }
   }
   @media(max-width:600px){
-    .cr-stage{ --car-w:86vw; min-height:560px; max-height:820px; }
-    .cr-arrow{ width:7vw; height:64px; }
+    .cr-stage{ --car-w:80vw; min-height:560px; max-height:820px; }
+    .cr-arrow{ width:9vw; height:64px; }
     .cr-arrow.back{ left:0; }
     .cr-arrow.fwd{ right:0; }
     .cr-arrow svg{ width:10px; height:34px; }

@@ -56,21 +56,23 @@ export const DEFAULT_SETTINGS = {
   // The homepage hero: each real car turns into its LEGO version. Edited in the
   // back office → Website → Homepage cars. bg: 'track', 'garage' or an image URL.
   hero_cars: [
-    { name: 'McLaren MCL38 · F1 2024', real: '/hero/mclaren-real.webp?v=3', lego: '/hero/mclaren-lego.webp?v=3', bg: 'track', product_id: '' },
-    { name: 'Ferrari Daytona SP3', real: '/hero/daytona-real.webp?v=3', lego: '/hero/daytona-lego.webp?v=3', bg: 'garage', product_id: '' },
-    { name: 'Ferrari SF-24 · F1 2024', real: '/hero/sf24-real.webp?v=3', lego: '/hero/sf24-lego.webp?v=3', bg: 'tunnel', product_id: '' },
+    { name: 'McLaren MCL38 · F1 2024', real: '/hero/mclaren-real.webp?v=4', lego: '/hero/mclaren-lego.webp?v=4', bg: 'speed', product_id: '' },
+    { name: 'Ferrari Daytona SP3', real: '/hero/daytona-real.webp?v=4', lego: '/hero/daytona-lego.webp?v=4', bg: 'waves', product_id: '' },
+    { name: 'Ferrari SF-24 · F1 2024', real: '/hero/sf24-real.webp?v=4', lego: '/hero/sf24-lego.webp?v=4', bg: 'tunnel', product_id: '' },
   ],
 }
 // Built-in hero pictures are re-made now and then: point saved copies of them
 // at the latest version so browsers don't keep showing the old ones. And the
 // built-in SF-24 first shipped on the same garage as the Daytona; give it its
 // own backdrop unless someone picked a different one since.
-const HERO_PICS_V = 3
+const HERO_PICS_V = 4
 const latestPic = u => (typeof u === 'string' ? u.replace(/^(\/hero\/[\w-]+\.webp)(\?v=\d+)?$/, `$1?v=${HERO_PICS_V}`) : u)
 const heroCarFix = c => {
   if (!c) return c
   const out = { ...c, real: latestPic(c.real), lego: latestPic(c.lego) }
-  if (out.bg === 'garage' && /^\/hero\/sf24-lego\.webp/.test(out.lego || '')) out.bg = 'tunnel'
+  // built-in cars keep the backdrop they ship with unless someone chose another
+  const built = (name, from, to) => { if (out.bg === from && new RegExp(`^/hero/${name}-lego\\.webp`).test(out.lego || '')) out.bg = to }
+  built('sf24', 'garage', 'tunnel'); built('mclaren', 'track', 'speed'); built('daytona', 'garage', 'waves')
   return out
 }
 export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars.map(heroCarFix) : DEFAULT_SETTINGS.hero_cars) })
