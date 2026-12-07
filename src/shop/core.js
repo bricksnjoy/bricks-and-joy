@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import {
   ShoppingBag, ShoppingCart, Search, User, Menu, X, Star, Package, Plus, Minus, Trash2, Lock, Heart
 } from 'lucide-react'
-import { CAR_REVEAL_CSS } from './CarReveal'
+import { CAR_REVEAL_CSS, OLD_BACKGROUNDS } from './CarReveal'
 
 // ── Brand / config ────────────────────────────────────────────────────────────
 export const BRAND = "Brick's & Joy"
@@ -54,25 +54,25 @@ export const DEFAULT_SETTINGS = {
   whatsapp: WHATSAPP,
   free_delivery_over: 0,
   // The homepage hero: each real car turns into its LEGO version. Edited in the
-  // back office → Website → Homepage cars. bg: 'track', 'garage' or an image URL.
+  // back office → Website → Homepage cars. bg: one of HERO_BACKGROUNDS or an image URL.
   hero_cars: [
-    { name: 'McLaren MCL38 · F1 2024', real: '/hero/mclaren-real.webp?v=4', lego: '/hero/mclaren-lego.webp?v=4', bg: 'speed', product_id: '' },
-    { name: 'Ferrari Daytona SP3', real: '/hero/daytona-real.webp?v=4', lego: '/hero/daytona-lego.webp?v=4', bg: 'waves', product_id: '' },
-    { name: 'Ferrari SF-24 · F1 2024', real: '/hero/sf24-real.webp?v=4', lego: '/hero/sf24-lego.webp?v=4', bg: 'tunnel', product_id: '' },
+    { name: 'McLaren MCL38 · F1 2024', real: '/hero/mclaren-real.webp?v=5', lego: '/hero/mclaren-lego.webp?v=5', bg: 'silk', product_id: '' },
+    { name: 'Ferrari Daytona SP3', real: '/hero/daytona-real.webp?v=5', lego: '/hero/daytona-lego.webp?v=5', bg: 'waves', product_id: '' },
+    { name: 'Ferrari SF-24 · F1 2024', real: '/hero/sf24-real.webp?v=5', lego: '/hero/sf24-lego.webp?v=5', bg: 'aurora', product_id: '' },
   ],
 }
 // Built-in hero pictures are re-made now and then: point saved copies of them
-// at the latest version so browsers don't keep showing the old ones. And the
-// built-in SF-24 first shipped on the same garage as the Daytona; give it its
-// own backdrop unless someone picked a different one since.
-const HERO_PICS_V = 4
+// at the latest version so browsers don't keep showing the old ones. Built-in
+// cars move to the backdrop they ship with now unless someone picked another,
+// and backdrops that were replaced become their successors.
+const HERO_PICS_V = 5
 const latestPic = u => (typeof u === 'string' ? u.replace(/^(\/hero\/[\w-]+\.webp)(\?v=\d+)?$/, `$1?v=${HERO_PICS_V}`) : u)
 const heroCarFix = c => {
   if (!c) return c
   const out = { ...c, real: latestPic(c.real), lego: latestPic(c.lego) }
-  // built-in cars keep the backdrop they ship with unless someone chose another
   const built = (name, from, to) => { if (out.bg === from && new RegExp(`^/hero/${name}-lego\\.webp`).test(out.lego || '')) out.bg = to }
-  built('sf24', 'garage', 'tunnel'); built('mclaren', 'track', 'speed'); built('daytona', 'garage', 'waves')
+  built('sf24', 'garage', 'aurora'); built('mclaren', 'track', 'silk'); built('daytona', 'garage', 'waves')
+  out.bg = OLD_BACKGROUNDS[out.bg] || out.bg
   return out
 }
 export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars.map(heroCarFix) : DEFAULT_SETTINGS.hero_cars) })
@@ -277,7 +277,7 @@ export function Header() {
         {/* center: logo → home */}
         <button className="sh-logo-btn" onClick={() => go('/')} title={BRAND}>
           {logoOk
-            ? <img className="sh-logo-img" src={over ? '/logo-white.svg' : '/logo-black.svg'} alt={BRAND} onError={() => setLogoOk(false)} />
+            ? <Logo className="sh-logo-img" onError={() => setLogoOk(false)} />
             : <span className="sh-logo"><span className="dot"><ShoppingBag size={17} color="#fff" /></span><span>{BRAND}</span></span>}
         </button>
 
@@ -318,6 +318,18 @@ export function Header() {
   )
 }
 
+// The wordmark: on one line on wide screens, stacked on phones (same width
+// the header switches to the menu button)
+export const LOGO_STACK_MEDIA = '(max-width: 820px)'
+export function Logo({ className, onClick, onError, style }) {
+  return (
+    <picture className="sh-logo-pic">
+      <source media={LOGO_STACK_MEDIA} srcSet="/logo-stacked.svg" />
+      <img className={className} src="/logo-line.svg" alt={BRAND} onClick={onClick} onError={onError} style={style} />
+    </picture>
+  )
+}
+
 export function Footer() {
   const { navigate, settings } = useShop()
   const instagram = settings?.instagram || INSTAGRAM
@@ -325,7 +337,7 @@ export function Footer() {
     <footer className="sh-footer">
       <div className="sh-footer-in">
         <div>
-          <img className="sh-footer-logo" src="/logo-white.svg" alt={BRAND} onClick={() => navigate('/')} />
+          <Logo className="sh-footer-logo" onClick={() => navigate('/')} />
           <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13, lineHeight: 1.6, margin: 0, maxWidth: 300 }}>
             Toys, building sets & gifts that spark joy — delivered across the Maldives.
           </p>
@@ -463,10 +475,12 @@ export function ShopStyles() {
     .sh-right{ display:flex; align-items:center; gap:2px; justify-self:end; }
     .sh-burger{ display:none; background:none; border:none; cursor:pointer; color:#0d1b2a; padding:2px; }
     .sh-logo-btn{ background:none; border:none; cursor:pointer; padding:0; justify-self:center; display:flex; align-items:center; }
-    .sh-logo-img{ height:30px; width:auto; display:block; }
+    .sh-logo-pic{ display:block; line-height:0; }
+    .sh-logo-img{ height:34px; width:auto; display:block; }
     .sh-searchrow{ border-top:1px solid #f0ebe3; background:#fff; padding:12px 22px; display:flex; justify-content:center; animation:shFade .15s ease; }
     .sh-searchrow .sh-search{ width:100%; max-width:640px; flex:none; }
-    @media(max-width:560px){ .sh-logo-img{ height:21px; } }
+    @media(max-width:820px){ .sh-logo-img{ height:46px; } }
+    @media(max-width:560px){ .sh-logo-img{ height:42px; } }
     .sh-logo{ display:flex; align-items:center; gap:9px; font-weight:800; font-size:18px; letter-spacing:-0.4px; cursor:pointer; flex-shrink:0; }
     .sh-logo .dot{ width:30px; height:30px; border-radius:9px; background:linear-gradient(135deg,#FFA500,#ff8c00); display:flex; align-items:center; justify-content:center; box-shadow:0 4px 10px rgba(255,165,0,0.3); }
     .sh-nav{ display:flex; gap:4px; }
@@ -741,9 +755,11 @@ export function ShopStyles() {
 
     /* auth (sign up / log in) */
     .sh-authpage{ background:#fff; }
-    .sh-footer-logo{ height:26px; width:auto; display:block; margin-bottom:14px; cursor:pointer; }
+    .sh-footer-logo{ height:32px; width:auto; display:block; margin-bottom:14px; cursor:pointer; }
+    @media(max-width:820px){ .sh-footer-logo{ height:64px; } }
     .sh-auth{ max-width:420px; margin:44px auto; padding:0 22px 60px; text-align:center; }
-    .sh-auth > img{ height:30px; width:auto; margin:0 auto 22px; display:block; }
+    .sh-auth-logo{ height:34px; width:auto; margin:0 auto 22px; display:block; cursor:pointer; }
+    @media(max-width:820px){ .sh-auth-logo{ height:64px; } }
     .sh-auth h1{ font-size:23px; font-weight:900; letter-spacing:-0.4px; margin:0 0 8px; }
     .sh-auth .sub{ color:#77706a; font-size:14px; line-height:1.5; margin:0 0 22px; }
     .sh-auth .sh-field{ text-align:left; }
@@ -764,7 +780,8 @@ export function ShopStyles() {
     .sh-checkoutpage{ background:#fff; }
     .co{ min-height:100vh; background:#fff; color:#111; }
     .co-top{ border-bottom:1px solid #ececec; padding:20px 0; display:flex; justify-content:center; }
-    .co-top img{ height:26px; width:auto; cursor:pointer; }
+    .co-top img{ height:30px; width:auto; cursor:pointer; }
+    @media(max-width:820px){ .co-top img{ height:50px; } }
     .co-body{ display:grid; grid-template-columns:1fr 1fr; align-items:stretch; min-height:calc(100vh - 75px); }
     /* left = form, pinned toward the centre gutter */
     .co-left{ display:flex; justify-content:flex-end; }

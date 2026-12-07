@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import {
   BANK, money, num, genInvoice, dropMissingCol, onSale, effPrice,
-  useShop, ProductImage, ProductCard, Stars, VideoEmbed, QtyStepper, Field, feeOrFree
+  useShop, ProductImage, ProductCard, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo
 } from './core'
 import {
   ArrowLeft, CheckCircle2, Gift, Truck, ShieldCheck, BatteryCharging, Boxes,
@@ -765,7 +765,7 @@ The Brick's & Joy team`,
     <div className="co">
       <div className="co-top">
         {logoOk
-          ? <img src="/logo-black.svg" alt="Brick's & Joy" onClick={() => navigate('/')} onError={() => setLogoOk(false)} />
+          ? <Logo onClick={() => navigate('/')} onError={() => setLogoOk(false)} />
           : <span onClick={() => navigate('/')} style={{ fontWeight: 900, fontSize: 20, letterSpacing: '-0.4px', cursor: 'pointer' }}>Brick's & Joy</span>}
       </div>
       <div className="co-body">
@@ -1136,7 +1136,7 @@ export function AccountPage() {
     const signup = mode === 'signup'
     return (
       <div className="sh-auth">
-        <img src="/logo-black.svg" alt="Brick's & Joy" onClick={() => navigate('/')} style={{ cursor: 'pointer' }} onError={e => { e.target.style.display = 'none' }} />
+        <Logo className="sh-auth-logo" onClick={() => navigate('/')} onError={e => { e.target.style.display = 'none' }} />
         <h1>{signup ? 'Create your account' : 'Welcome back'}</h1>
         <p className="sub">{signup ? 'One account to check out faster, save your details, and leave reviews.' : 'Log in to check out faster, save your picks & track your orders.'}</p>
 

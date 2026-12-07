@@ -134,7 +134,7 @@ export default function HeroCarsEditor({ cars, onChange, toast }) {
         </div>
       ))}
       <button type="button" style={{ ...small, color: '#b8740a', fontWeight: 700 }}
-        onClick={() => onChange([...list, { name: '', real: '', lego: '', bg: 'speed', product_id: '' }])}>
+        onClick={() => onChange([...list, { name: '', real: '', lego: '', bg: 'silk', product_id: '' }])}>
         <Plus size={13} /> Add a car
       </button>
       <div style={{ fontSize: 11.5, color: '#b8ab97', marginTop: 8 }}>A car only shows once it has both pictures. Remember to press Save.</div>

@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { ShoppingBag } from 'lucide-react'
 import {
   BRAND, previewAllowed, num, effPrice, DEFAULT_SETTINGS, mergeSettings,
-  ShopContext, Header, Footer, ShopStyles, CartDrawer, readCart, writeCart, readWish, writeWish,
+  ShopContext, Header, Footer, ShopStyles, CartDrawer, readCart, writeCart, readWish, writeWish, Logo,
 } from './core'
 import { Home, ByAge, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, AccountPage, Wishlist } from './pages'
 
@@ -106,10 +106,10 @@ export default function Shop() {
   if (gated) {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center', fontFamily: "'Poppins',sans-serif", background: 'linear-gradient(160deg,#FFA500,#ff7a00)' }}>
-        <style>{`@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800;900&display=swap');@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}`}</style>
+        <style>{`@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800;900&display=swap');@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}.cs-logo{width:min(380px,82vw);height:auto;display:block;margin:0 auto}@media(max-width:820px){.cs-logo{width:min(250px,64vw)}}`}</style>
         <div style={{ color: '#fff', maxWidth: 460 }}>
           <div style={{ fontSize: 60, marginBottom: 10, animation: 'bob 2s ease-in-out infinite' }}>🧸</div>
-          <h1 style={{ margin: '0 0 18px', lineHeight: 0 }}><img src="/logo-white.svg" alt={BRAND} style={{ width: 'min(340px, 80vw)', height: 'auto' }} /></h1>
+          <h1 style={{ margin: '0 0 18px', lineHeight: 0 }}><Logo className="cs-logo" /></h1>
           <p style={{ fontSize: 17, fontWeight: 600, margin: '0 0 6px' }}>Our online shop is opening soon ✨</p>
           <p style={{ fontSize: 14.5, opacity: 0.92, lineHeight: 1.6, margin: 0 }}>
             We're putting the finishing touches on something joyful. In the meantime, find us on Instagram to shop our toys, sets & gifts.

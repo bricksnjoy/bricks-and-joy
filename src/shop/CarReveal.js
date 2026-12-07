@@ -18,9 +18,9 @@ import React, { useEffect, useRef, useState } from 'react'
 // centre, x and y move it by a fraction of the box.
 
 export const HERO_BACKGROUNDS = [
-  { v: 'speed', label: 'Light streaks' },
+  { v: 'silk', label: 'Papaya silk' },
   { v: 'waves', label: 'Red waves' },
-  { v: 'tunnel', label: 'Wind tunnel' },
+  { v: 'aurora', label: 'Scarlet aurora' },
   { v: 'studio', label: 'Night studio' },
   { v: 'track', label: 'Race track photo' },
   { v: 'garage', label: 'Red-lit garage' },
@@ -103,50 +103,48 @@ function carBox(w, h) {
   return { cx: w / 2, cy: floor - ch * 0.42, cw, ch, floor }
 }
 
-// Light streaks (McLaren): papaya, white and blue lights racing past, tall
-// lights flicking by in the distance, and road markings rushing under the car
-const STREAKS = Array.from({ length: 96 }, (_, i) => {
-  const z = rand(i + 200)                         // 0 far away … 1 close
-  return {
-    y: rand(i + 300), z, ph: rand(i + 700),
-    len: 50 + z * 360 + rand(i + 400) * 180,
-    sp: 0.12 + z * 0.9,                           // screen widths a second
-    lw: 0.5 + z * 2,
-    a: 0.06 + z * 0.42,
-    c: rand(i + 500) < 0.7 ? '255,128,0' : rand(i + 600) < 0.6 ? '255,236,220' : '71,199,252',
-  }
-})
-function drawSpeed(ctx, w, h, t) {
+// Papaya silk (McLaren): three ribbons of fine lines swaying slowly and
+// twisting like silk, with a band of light gliding along each one
+const SILK = [
+  { y: -0.15, amp: 0.10, f: 5.2, sp: 0.26, n: 36, tw: 0.14, c: '255,128,0', a: 0.24, lt: 0.045 },
+  { y: 0.03, amp: 0.075, f: 7.0, sp: -0.19, n: 28, tw: 0.1, c: '255,176,96', a: 0.15, lt: 0.035 },
+  { y: -0.30, amp: 0.06, f: 3.6, sp: 0.15, n: 20, tw: 0.08, c: '71,199,252', a: 0.11, lt: 0.03 },
+]
+const STOPS = 16
+function drawSilk(ctx, w, h, t) {
   ctx.clearRect(0, 0, w, h)
-  const { floor } = carBox(w, h)
-  ctx.lineCap = 'round'
-  for (let i = 0; i < 8; i++) {
-    const span = w * 1.4, x = w * 1.2 - ((rand(i + 900) * span + t * 0.22 * w) % span)
-    const g = ctx.createLinearGradient(0, h * 0.08, 0, floor)
-    g.addColorStop(0, 'rgba(255,128,0,0)'); g.addColorStop(0.55, 'rgba(255,128,0,0.09)'); g.addColorStop(1, 'rgba(255,128,0,0.02)')
-    ctx.fillStyle = g; ctx.fillRect(x, h * 0.08, 1.5 + rand(i + 950) * 3, floor - h * 0.08)
-  }
-  for (const s of STREAKS) {
-    const y = h * 0.1 + s.y * (floor - h * 0.12)
-    const span = w + s.len * 2
-    const x = w + s.len - ((s.ph * span + t * s.sp * w) % span)
-    const g = ctx.createLinearGradient(x, 0, x + s.len, 0)
-    g.addColorStop(0, `rgba(${s.c},${s.a})`); g.addColorStop(1, `rgba(${s.c},0)`)
-    ctx.strokeStyle = g; ctx.lineWidth = s.lw
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + s.len, y); ctx.stroke()
-  }
-  const rows = 10
-  for (let r = 0; r < rows; r++) {
-    const k = r / (rows - 1)
-    const y = floor + 2 + (h - floor) * Math.pow(k, 1.7)
-    ctx.strokeStyle = `rgba(255,128,0,${0.03 + k * 0.07})`; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke()
-    const dash = 30 + k * 170
-    ctx.setLineDash([dash, dash * 1.5]); ctx.lineDashOffset = t * (0.3 + k * 1.6) * w
-    ctx.strokeStyle = `rgba(255,190,130,${0.05 + k * 0.2})`; ctx.lineWidth = 0.8 + k * 2.4
-    ctx.beginPath(); ctx.moveTo(0, y + 1); ctx.lineTo(w, y + 1); ctx.stroke()
-    ctx.setLineDash([])
-  }
+  const { cy, ch } = carBox(w, h)
+  const mid = cy - ch * 0.15
+  const step = Math.max(8, w / 150)
+  ctx.globalCompositeOperation = 'lighter'
+  SILK.forEach((R, r) => {
+    const at = ((t * R.lt + r * 0.37) % 1.5) - 0.25          // where the light is, across the screen
+    for (let i = 0; i < R.n; i++) {
+      const k = i / (R.n - 1)
+      const a0 = R.a * (0.25 + 0.75 * Math.sin(k * Math.PI))
+      const g = ctx.createLinearGradient(0, 0, w, 0)
+      for (let j = 0; j <= STOPS; j++) {
+        const u = j / STOPS
+        const edge = Math.min(1, u * 5, (1 - u) * 5)
+        g.addColorStop(u, `rgba(${R.c},${(a0 * (0.35 + 0.65 * edge) * (1 + 2.4 * Math.exp(-Math.pow((u - at) / 0.1, 2)))).toFixed(3)})`)
+      }
+      ctx.strokeStyle = g
+      ctx.lineWidth = r === 0 ? 1.1 : 0.9
+      ctx.beginPath()
+      for (let x = -step; x <= w + step; x += step) {
+        const u = x / w
+        const env = 0.55 + 0.45 * Math.sin(u * Math.PI)
+        const twist = Math.sin(u * 2.3 + t * 0.12 + r * 1.7)       // the ribbon narrows and turns over
+        const y = mid + R.y * h
+          + Math.sin(u * R.f + t * R.sp + k * 0.8 + r * 2) * h * R.amp * env
+          + Math.sin(u * 1.4 - t * 0.09 + r) * h * 0.035
+          + (k - 0.5) * h * R.tw * twist
+        if (x === -step) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+      }
+      ctx.stroke()
+    }
+  })
+  ctx.globalCompositeOperation = 'source-over'
 }
 
 // Red waves (Daytona): two ribbons of fine lines rolling behind the car, and
@@ -192,37 +190,63 @@ function drawWaves(ctx, w, h, t) {
   }
 }
 
-// Wind tunnel: threads of smoke streaming past the car, bending over and
-// under it
-const STREAMS = Array.from({ length: 30 }, (_, i) => ({
-  y: 0.1 + 0.8 * (i / 29) + (rand(i) - 0.5) * 0.02,
-  a: 0.05 + rand(i + 7) * 0.13,
-  sp: 0.55 + rand(i + 3) * 0.7,
-  dash: 60 + rand(i + 11) * 220,
-  ph: rand(i + 5) * 900,
-  lw: 0.6 + rand(i + 13) * 1.1,
-}))
-function drawTunnel(ctx, w, h, t) {
+// Scarlet aurora (Ferrari F1): soft bands of red and gold light swaying
+// slowly, each glowing around a fine bright thread, a glow travelling along it
+const AURORA = [
+  { y: -0.28, amp: 0.08, f: 4.4, sp: 0.2, c: '255,36,24', a: 1, crest: '255,120,90' },
+  { y: -0.12, amp: 0.1, f: 6.0, sp: -0.15, c: '235,16,40', a: 0.85, crest: '255,90,96' },
+  { y: -0.42, amp: 0.05, f: 3.2, sp: 0.12, c: '255,150,40', a: 0.5, crest: '255,210,110' },
+  { y: 0.04, amp: 0.06, f: 5.0, sp: 0.17, c: '210,16,32', a: 0.7, crest: '255,70,70' },
+]
+const GLOW = [[0.2, 0.022], [0.11, 0.035], [0.05, 0.05], [0.018, 0.08]]   // band width (share of height), strength
+function drawAurora(ctx, w, h, t) {
   ctx.clearRect(0, 0, w, h)
-  const { cx, cy, cw, ch } = carBox(w, h)
-  ctx.lineCap = 'round'
-  for (const s of STREAMS) {
-    const y0 = s.y * h
-    const off = (y0 - cy) / (ch * 1.1)
-    const lift = Math.sign(off || 1) * Math.max(0, 1 - Math.abs(off)) * ch * 0.62
+  const { cy, ch } = carBox(w, h)
+  const mid = cy - ch * 0.1
+  const step = Math.max(10, w / 120)
+  const n = Math.ceil(w / step) + 3
+  const ys = new Float32Array(n)
+  const path = (dy = () => 0) => {
     ctx.beginPath()
-    for (let x = -30; x <= w + 30; x += 12) {
-      const g = Math.exp(-Math.pow((x - cx) / (cw * 0.46), 2))
-      const y = y0 + lift * g + Math.sin(x * 0.0035 + t * 0.5 * s.sp + s.ph) * h * 0.007
-      if (x === -30) ctx.moveTo(x, y); else ctx.lineTo(x, y)
-    }
-    ctx.setLineDash([s.dash, s.dash * 1.7])
-    ctx.lineDashOffset = t * 140 * s.sp + s.ph          // dashes flow from right to left
-    ctx.strokeStyle = `rgba(255,214,214,${s.a})`
-    ctx.lineWidth = s.lw
-    ctx.stroke()
+    for (let i = 0; i < n; i++) { const x = (i - 1) * step, y = ys[i] + dy(i); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
   }
-  ctx.setLineDash([])
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+  AURORA.forEach((R, r) => {
+    for (let i = 0; i < n; i++) {
+      const u = (i - 1) * step / w
+      const env = 0.6 + 0.4 * Math.sin(u * Math.PI)
+      ys[i] = mid + R.y * h
+        + Math.sin(u * R.f + t * R.sp + r * 1.9) * h * R.amp * env
+        + Math.sin(u * 1.7 - t * 0.08 + r * 2.6) * h * 0.04
+    }
+    // the soft band: wide faint strokes under narrower brighter ones
+    const pulse = 0.8 + 0.2 * Math.sin(t * 0.3 + r * 1.3)
+    for (const [bw, k] of GLOW) {
+      const g = ctx.createLinearGradient(0, 0, w, 0)
+      g.addColorStop(0, `rgba(${R.c},0)`); g.addColorStop(0.18, `rgba(${R.c},${k * R.a * pulse})`)
+      g.addColorStop(0.82, `rgba(${R.c},${k * R.a * pulse})`); g.addColorStop(1, `rgba(${R.c},0)`)
+      ctx.strokeStyle = g; ctx.lineWidth = h * bw
+      path(); ctx.stroke()
+    }
+    // fine threads along the crest, brightest where the glow is passing
+    const at = ((t * 0.04 + r * 0.29) % 1.5) - 0.25
+    const lg = ctx.createLinearGradient(0, 0, w, 0)
+    for (let j = 0; j <= STOPS; j++) {
+      const u = j / STOPS
+      const edge = Math.min(1, u * 5, (1 - u) * 5)
+      lg.addColorStop(u, `rgba(${R.crest},${((0.12 + 0.55 * Math.exp(-Math.pow((u - at) / 0.12, 2))) * edge * R.a).toFixed(3)})`)
+    }
+    ctx.strokeStyle = lg
+    for (let k = 0; k < 4; k++) {
+      ctx.lineWidth = k ? 0.6 : 1.2
+      ctx.globalAlpha = 1 - k * 0.22
+      path(i => (k - 1.5) * h * 0.01 * (1 + 0.5 * Math.sin(i * 0.15 + t * 0.2 + k)))
+      ctx.stroke()
+    }
+    ctx.globalAlpha = 1
+  })
+  ctx.globalCompositeOperation = 'source-over'
 }
 
 // Night studio: soft out-of-focus lights drifting upward
@@ -251,11 +275,15 @@ function Drawn({ on, draw, fps }) {
   return <canvas className="cr-drawn" ref={ref} aria-hidden="true" />
 }
 
+// backdrops that were replaced, and what they became
+export const OLD_BACKGROUNDS = { speed: 'silk', tunnel: 'aurora' }
+
 function Backdrop({ bg, on }) {
   const cls = 'cr-bg' + (on ? ' on' : '')
-  if (bg === 'speed') return <div className={cls + ' cr-speed'}><i className="cr-glow" /><Drawn on={on} draw={drawSpeed} /><i className="cr-floor" /></div>
+  bg = OLD_BACKGROUNDS[bg] || bg
+  if (bg === 'silk') return <div className={cls + ' cr-silk'}><i className="cr-glow" /><Drawn on={on} draw={drawSilk} fps={45} /><i className="cr-floor" /></div>
   if (bg === 'waves') return <div className={cls + ' cr-waves'}><i className="cr-glow" /><Drawn on={on} draw={drawWaves} /><i className="cr-floor" /></div>
-  if (bg === 'tunnel') return <div className={cls + ' cr-tunnel'}><i className="cr-glow" /><Drawn on={on} draw={drawTunnel} /><i className="cr-floor" /></div>
+  if (bg === 'aurora') return <div className={cls + ' cr-aurora'}><i className="cr-glow" /><Drawn on={on} draw={drawAurora} fps={45} /><i className="cr-floor" /></div>
   if (bg === 'studio') return <div className={cls + ' cr-studio'}><Drawn on={on} draw={drawStudio} fps={30} /><i className="cr-spot" /><i className="cr-floor" /></div>
   if (!bg || bg === 'garage') return <div className={cls + ' cr-garage'}><i className="cr-sweep" /><i className="cr-neon" /><i className="cr-floor" /><i className="cr-haze" /></div>
   const src = bg === 'track' ? '/hero/track.webp?v=3' : bg
@@ -560,16 +588,17 @@ export const CAR_REVEAL_CSS = `
       background-size:100% 100%, 40% 100%; border-top:1px solid rgba(255,70,80,.28); animation:crShimmer 14s ease-in-out infinite alternate; }
   @keyframes crShimmer{ from{ background-position:0 0, -40% 0; } to{ background-position:0 0, 140% 0; } }
 
-  /* wind tunnel: smoke threads streaming past, a slow red glow */
-  .cr-tunnel{ background:radial-gradient(ellipse 70% 55% at 50% 45%, #2a0a0e 0%, #12070a 55%, #070608 100%); }
-  .cr-tunnel .cr-glow{ inset:-20%; background:radial-gradient(ellipse 34% 30% at 50% 50%, rgba(255,40,50,.20), transparent 70%); animation:crPulse 9s ease-in-out infinite; }
   @keyframes crPulse{ 0%,100%{ transform:scale(1); opacity:.8; } 50%{ transform:scale(1.12); opacity:1; } }
-  .cr-tunnel .cr-floor{ border-top-color:rgba(255,120,120,.2); }
 
-  /* light streaks: anthracite with a papaya glow behind the car */
-  .cr-speed{ background:linear-gradient(180deg, #07080b 0%, #0d0f14 55%, #08090c 100%); }
-  .cr-speed .cr-glow{ inset:-10%; background:radial-gradient(ellipse 42% 26% at 50% 58%, rgba(255,128,0,.18), transparent 70%), radial-gradient(ellipse 30% 18% at 70% 40%, rgba(71,199,252,.07), transparent 70%); animation:crPulse 8s ease-in-out infinite; }
-  .cr-speed .cr-floor{ border-top-color:rgba(255,128,0,.35); background:linear-gradient(180deg, rgba(255,128,0,.10) 0, transparent 30%, rgba(0,0,0,.4) 100%); animation:none; }
+  /* scarlet aurora: near black, red light breathing behind the curtains */
+  .cr-aurora{ background:radial-gradient(ellipse 80% 60% at 50% 38%, #1c0608 0%, #0d0507 55%, #050405 100%); }
+  .cr-aurora .cr-glow{ inset:-20%; background:radial-gradient(ellipse 36% 26% at 50% 44%, rgba(255,36,30,.18), transparent 70%), radial-gradient(ellipse 24% 16% at 30% 30%, rgba(255,160,60,.06), transparent 70%); animation:crPulse 12s ease-in-out infinite; }
+  .cr-aurora .cr-floor{ border-top-color:rgba(255,80,70,.32); background:linear-gradient(180deg, rgba(255,40,30,.12) 0, transparent 34%, rgba(0,0,0,.5) 100%); }
+
+  /* papaya silk: anthracite with a warm glow behind the car */
+  .cr-silk{ background:radial-gradient(ellipse 80% 60% at 50% 40%, #15100c 0%, #0b0a0b 55%, #060607 100%); }
+  .cr-silk .cr-glow{ inset:-10%; background:radial-gradient(ellipse 42% 26% at 50% 50%, rgba(255,128,0,.16), transparent 70%), radial-gradient(ellipse 30% 18% at 72% 34%, rgba(71,199,252,.06), transparent 70%); animation:crPulse 12s ease-in-out infinite; }
+  .cr-silk .cr-floor{ border-top-color:rgba(255,128,0,.35); background:linear-gradient(180deg, rgba(255,128,0,.10) 0, transparent 30%, rgba(0,0,0,.45) 100%); }
 
   /* red waves: deep crimson, ribbons of light */
   .cr-waves{ background:radial-gradient(ellipse 80% 60% at 50% 40%, #22070b 0%, #10060a 55%, #060508 100%); }
