@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useState } from 'react'
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 import {
   ShoppingBag, ShoppingCart, Search, User, Menu, X, Star, Package, Plus, Minus, Trash2, Lock, Heart
 } from 'lucide-react'
+import { CAR_REVEAL_CSS } from './CarReveal'
 
 // ── Brand / config ────────────────────────────────────────────────────────────
 export const BRAND = "Brick's & Joy"
@@ -52,8 +53,15 @@ export const DEFAULT_SETTINGS = {
   instagram: INSTAGRAM,
   whatsapp: WHATSAPP,
   free_delivery_over: 0,
+  // The homepage hero: each real car turns into its LEGO version. Edited in the
+  // back office → Website → Homepage cars. bg: 'track', 'garage' or an image URL.
+  hero_cars: [
+    { name: 'McLaren MCL38 · F1 2024', real: '/hero/mclaren-real.webp', lego: '/hero/mclaren-lego.webp', bg: 'track', product_id: '' },
+    { name: 'Ferrari Daytona SP3', real: '/hero/daytona-real.webp', lego: '/hero/daytona-lego.webp', bg: 'garage', product_id: '' },
+    { name: 'Ferrari SF-24 · F1 2024', real: '/hero/sf24-real.webp', lego: '/hero/sf24-lego.webp', bg: 'garage', product_id: '' },
+  ],
 }
-export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos) })
+export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars : DEFAULT_SETTINGS.hero_cars) })
 
 // Sale-price helpers
 export const onSale = p => p && num(p.sale_price) > 0 && num(p.sale_price) < num(p.sell_price)
@@ -218,11 +226,29 @@ export function Header() {
   const [menu, setMenu] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [logoOk, setLogoOk] = useState(true)
+  // On the home page the header sits over the hero, see-through, until the
+  // page is scrolled; its height is published so the hero can slide under it.
+  const [scrolled, setScrolled] = useState(false)
+  const head = useRef(null)
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 40)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+  useEffect(() => {
+    const el = head.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => document.documentElement.style.setProperty('--sh-head-h', el.offsetHeight + 'px'))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const over = loc.path === '/' && !scrolled && !menu && !searchOpen
   const go = to => { setMenu(false); setSearchOpen(false); navigate(to) }
   const submit = () => { const t = term.trim(); go(t ? `/products?q=${encodeURIComponent(t)}` : '/products') }
   const links = [['/shop-by-age', 'Shop by Age'], ['/products', 'All Toys']]
   return (
-    <header className="sh-head">
+    <header ref={head} className={'sh-head' + (over ? ' over' : '')}>
       <div className="sh-head-grid">
         {/* left: nav (desktop) / burger (mobile) */}
         <div className="sh-left">
@@ -407,7 +433,7 @@ export function CartDrawer() {
 
 // ── styles ─────────────────────────────────────────────────────────────────────
 export function ShopStyles() {
-  return <style>{`
+  return <style>{CAR_REVEAL_CSS + `
     @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&display=swap');
     .sh * { box-sizing:border-box; }
     .sh { font-family:'Poppins',sans-serif; background:#faf7f2; min-height:100vh; color:#0d1b2a; display:flex; flex-direction:column; }

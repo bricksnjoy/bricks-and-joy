@@ -52,13 +52,17 @@ function randomId() {
   }
 }
 
-export async function uploadImage(file, { prefix = 'file', preset = PHOTO } = {}) {
+export async function uploadImage(file, { prefix = 'file', preset = PHOTO, keepAlpha = false } = {}) {
   const before = file.size
   let body = file
   let ext = (file.name?.split('.').pop() || 'jpg').toLowerCase()
   let contentType = file.type || undefined
 
-  if (isImage(file)) {
+  // A cutout must stay transparent; re-encoding to JPEG would fill it with black
+  if (keepAlpha) {
+    const t = (file.type || '').split('/')[1]
+    if (t) ext = t === 'jpeg' ? 'jpg' : t
+  } else if (isImage(file)) {
     try {
       const { blob } = await compressImage(file, preset)
       // Keep whichever is smaller — a picture already tiny can come back bigger

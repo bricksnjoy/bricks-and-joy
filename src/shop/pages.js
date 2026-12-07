@@ -13,6 +13,7 @@ import { netOf, sumNet } from '../lib/money'
 import { uploadImage, SLIP } from '../lib/uploadImage'
 import { readSlip } from '../lib/slipOcr'
 import { sendEmail } from '../lib/emailer'
+import CarReveal from './CarReveal'
 
 // Google "G" mark (inline so it works under the strict CSP)
 function GoogleG() {
@@ -62,17 +63,14 @@ export function Home() {
   const newest = useMemo(() => products.slice(0, 10), [products])
   const promos = (settings.promos || []).filter(Boolean).slice(0, 3)
   if (loading) return <Loading />
-  return (
+  return (<>
+    {/* Edge to edge, under the see-through header */}
+    <div className="sh-home-hero">
+      <CarReveal cars={settings.hero_cars} onOpen={id => navigate(`/product/${id}`)}
+        title={settings.hero_title} subtitle={settings.hero_subtitle}
+        links={[{ label: 'Shop all toys', onClick: () => navigate('/products') }, { label: 'Shop by age', onClick: () => navigate('/shop-by-age') }]} />
+    </div>
     <div className="sh-wrap">
-      <div className="sh-hero">
-        <div className="blob" /><div className="blob2" />
-        <h1>{settings.hero_title}</h1>
-        <p>{settings.hero_subtitle}</p>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button className="sh-btn sh-btn-w" onClick={() => navigate('/products')}>Shop all toys</button>
-          <button className="sh-btn sh-btn-d" onClick={() => navigate('/shop-by-age')}>Shop by age</button>
-        </div>
-      </div>
 
       {promos.length > 0 && (
         <div className="sh-promos">
@@ -95,7 +93,7 @@ export function Home() {
         ? <div className="sh-rack"><div className="sh-grid">{newest.map(p => <ProductCard key={p.id} p={p} />)}</div></div>
         : <div className="sh-empty"><Package size={40} color="#e5dcc9" /><div style={{ marginTop: 10, fontWeight: 600 }}>No products yet — check back soon!</div></div>}
     </div>
-  )
+  </>)
 }
 
 // ── Shop by Age ─────────────────────────────────────────────────────────────────

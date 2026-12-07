@@ -7,6 +7,7 @@ import {
   Settings2, Ticket, Plus, Trash2, Rocket, EyeOff, Star, MessageSquare
 } from 'lucide-react'
 import { localToday } from '../lib/dates'
+import HeroCarsEditor from '../components/HeroCarsEditor'
 
 const TABS = [
   { key: 'preview', label: 'Preview & links', icon: Eye },
@@ -181,6 +182,10 @@ export default function Storefront() {
             <div style={{ marginTop: 12 }}>
               <Input label="Announcement bar (top strip — leave blank to hide)" value={settings.announcement} onChange={e => set('announcement', e.target.value)} placeholder="e.g. Ramadan sale — 15% off everything!" />
             </div>
+          </Section>
+
+          <Section title="Homepage cars — real to LEGO">
+            <HeroCarsEditor cars={settings.hero_cars} onChange={v => set('hero_cars', v)} toast={toast} />
           </Section>
 
           <Section title="Promo badges (3 shown under the banner)">
