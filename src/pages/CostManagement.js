@@ -64,6 +64,7 @@ export default function CostManagement() {
   const [viewSlip, setViewSlip] = useState(null)
   const [filterCat, setFilterCat] = useState('all')
   const [filterMonth, setFilterMonth] = useState('all')
+  const [sortBy, setSortBy] = useState('recent')
   const [products, setProducts] = useState([])
   const [gaModal, setGaModal] = useState(false)
   const [gaRows, setGaRows] = useState([{ ...EMPTY_GA_ROW }])
@@ -215,6 +216,15 @@ export default function CostManagement() {
     const monthOk = filterMonth === 'all' || c.expense_date?.startsWith(filterMonth)
     return catOk && monthOk
   })
+  // Most recent: latest date first, and among one day's costs the last one
+  // entered on top. Recently added: in the order they were typed in.
+  const byCreated = (a, b) => (b.created_at || '').localeCompare(a.created_at || '')
+  filtered.sort({
+    recent: (a, b) => (b.expense_date || '').localeCompare(a.expense_date || '') || byCreated(a, b),
+    added: byCreated,
+    oldest: (a, b) => (a.expense_date || '').localeCompare(b.expense_date || '') || -byCreated(a, b),
+    amount: (a, b) => Number(b.amount || 0) - Number(a.amount || 0),
+  }[sortBy])
 
   const total = filtered.reduce((s, c) => s + Number(c.amount || 0), 0)
 
@@ -314,8 +324,15 @@ export default function CostManagement() {
               <option value="all">All months</option>
               {months.map(m => <option key={m} value={m}>{new Date(m + '-01').toLocaleDateString('en', { month: 'long', year: 'numeric' })}</option>)}
             </select>
-            {(filterCat !== 'all' || filterMonth !== 'all') && (
-              <Button variant="ghost" size="sm" onClick={() => { setFilterCat('all'); setFilterMonth('all') }}>Clear</Button>
+            <select value={sortBy} onChange={e => setSortBy(e.target.value)} title="Sort"
+              style={{ padding: '7px 12px', border: '1px solid #e0e0e0', borderRadius: 9, fontSize: 13, fontFamily: 'inherit', color: '#0d1b2a', background: '#fff', cursor: 'pointer', outline: 'none' }}>
+              <option value="recent">Most recent</option>
+              <option value="added">Recently added</option>
+              <option value="oldest">Oldest first</option>
+              <option value="amount">Highest amount</option>
+            </select>
+            {(filterCat !== 'all' || filterMonth !== 'all' || sortBy !== 'recent') && (
+              <Button variant="ghost" size="sm" onClick={() => { setFilterCat('all'); setFilterMonth('all'); setSortBy('recent') }}>Clear</Button>
             )}
           </div>
           {/* What each order cost to fulfil — its delivery, wrapping and the rest,
