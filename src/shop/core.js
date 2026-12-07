@@ -275,7 +275,7 @@ export function Header() {
         {/* center: logo → home */}
         <button className="sh-logo-btn" onClick={() => go('/')} title={BRAND}>
           {logoOk
-            ? <img className="sh-logo-img" src={over ? '/logo-hd-dark.png' : '/logo-hd.png'} alt={BRAND} onError={() => setLogoOk(false)} />
+            ? <img className="sh-logo-img" src={over ? '/logo-white.svg' : '/logo-black.svg'} alt={BRAND} onError={() => setLogoOk(false)} />
             : <span className="sh-logo"><span className="dot"><ShoppingBag size={17} color="#fff" /></span><span>{BRAND}</span></span>}
         </button>
 
@@ -323,9 +323,7 @@ export function Footer() {
     <footer className="sh-footer">
       <div className="sh-footer-in">
         <div>
-          <div className="sh-logo" style={{ color: '#fff', marginBottom: 10 }}>
-            <span className="dot"><ShoppingBag size={16} color="#fff" /></span><span>{BRAND}</span>
-          </div>
+          <img className="sh-footer-logo" src="/logo-white.svg" alt={BRAND} onClick={() => navigate('/')} />
           <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13, lineHeight: 1.6, margin: 0, maxWidth: 300 }}>
             Toys, building sets & gifts that spark joy — delivered across the Maldives.
           </p>
@@ -463,10 +461,10 @@ export function ShopStyles() {
     .sh-right{ display:flex; align-items:center; gap:2px; justify-self:end; }
     .sh-burger{ display:none; background:none; border:none; cursor:pointer; color:#0d1b2a; padding:2px; }
     .sh-logo-btn{ background:none; border:none; cursor:pointer; padding:0; justify-self:center; display:flex; align-items:center; }
-    .sh-logo-img{ height:58px; width:auto; display:block; }
+    .sh-logo-img{ height:30px; width:auto; display:block; }
     .sh-searchrow{ border-top:1px solid #f0ebe3; background:#fff; padding:12px 22px; display:flex; justify-content:center; animation:shFade .15s ease; }
     .sh-searchrow .sh-search{ width:100%; max-width:640px; flex:none; }
-    @media(max-width:560px){ .sh-logo-img{ height:42px; } }
+    @media(max-width:560px){ .sh-logo-img{ height:21px; } }
     .sh-logo{ display:flex; align-items:center; gap:9px; font-weight:800; font-size:18px; letter-spacing:-0.4px; cursor:pointer; flex-shrink:0; }
     .sh-logo .dot{ width:30px; height:30px; border-radius:9px; background:linear-gradient(135deg,#FFA500,#ff8c00); display:flex; align-items:center; justify-content:center; box-shadow:0 4px 10px rgba(255,165,0,0.3); }
     .sh-nav{ display:flex; gap:4px; }
@@ -741,8 +739,9 @@ export function ShopStyles() {
 
     /* auth (sign up / log in) */
     .sh-authpage{ background:#fff; }
+    .sh-footer-logo{ height:26px; width:auto; display:block; margin-bottom:14px; cursor:pointer; }
     .sh-auth{ max-width:420px; margin:44px auto; padding:0 22px 60px; text-align:center; }
-    .sh-auth > img{ height:52px; width:auto; margin:0 auto 18px; display:block; }
+    .sh-auth > img{ height:30px; width:auto; margin:0 auto 22px; display:block; }
     .sh-auth h1{ font-size:23px; font-weight:900; letter-spacing:-0.4px; margin:0 0 8px; }
     .sh-auth .sub{ color:#77706a; font-size:14px; line-height:1.5; margin:0 0 22px; }
     .sh-auth .sh-field{ text-align:left; }
@@ -763,7 +762,7 @@ export function ShopStyles() {
     .sh-checkoutpage{ background:#fff; }
     .co{ min-height:100vh; background:#fff; color:#111; }
     .co-top{ border-bottom:1px solid #ececec; padding:20px 0; display:flex; justify-content:center; }
-    .co-top img{ height:34px; width:auto; cursor:pointer; }
+    .co-top img{ height:26px; width:auto; cursor:pointer; }
     .co-body{ display:grid; grid-template-columns:1fr 1fr; align-items:stretch; min-height:calc(100vh - 75px); }
     /* left = form, pinned toward the centre gutter */
     .co-left{ display:flex; justify-content:flex-end; }

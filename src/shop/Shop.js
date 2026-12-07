@@ -109,7 +109,7 @@ export default function Shop() {
         <style>{`@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800;900&display=swap');@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}`}</style>
         <div style={{ color: '#fff', maxWidth: 460 }}>
           <div style={{ fontSize: 60, marginBottom: 10, animation: 'bob 2s ease-in-out infinite' }}>🧸</div>
-          <h1 style={{ fontSize: 34, fontWeight: 900, margin: '0 0 12px', letterSpacing: '-0.8px' }}>{BRAND}</h1>
+          <h1 style={{ margin: '0 0 18px', lineHeight: 0 }}><img src="/logo-white.svg" alt={BRAND} style={{ width: 'min(340px, 80vw)', height: 'auto' }} /></h1>
           <p style={{ fontSize: 17, fontWeight: 600, margin: '0 0 6px' }}>Our online shop is opening soon ✨</p>
           <p style={{ fontSize: 14.5, opacity: 0.92, lineHeight: 1.6, margin: 0 }}>
             We're putting the finishing touches on something joyful. In the meantime, find us on Instagram to shop our toys, sets & gifts.
