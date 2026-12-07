@@ -33,6 +33,38 @@ function Pic({ label, src, flip, busy, onPick, onFlip }) {
   )
 }
 
+// Lay the real car over the LEGO one, half see-through, and nudge it until the
+// wheels sit on top of each other — the hover reveal swaps one for the other in
+// place, so anything off shows as the car jumping.
+function LineUp({ car, onFit }) {
+  const fit = { s: 1, x: 0, y: 0, ...(car.fit || {}) }
+  const set = (k, v) => onFit({ ...fit, [k]: v })
+  const row = (label, k, min, max, step) => (
+    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#777' }}>
+      <span style={{ width: 54 }}>{label}</span>
+      <input type="range" min={min} max={max} step={step} value={fit[k]} onChange={e => set(k, parseFloat(e.target.value))} style={{ flex: 1 }} />
+      <span style={{ width: 42, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{k === 's' ? `${Math.round(fit[k] * 100)}%` : `${(fit[k] * 100).toFixed(1)}`}</span>
+    </label>
+  )
+  const img = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'center bottom' }
+  return (
+    <div style={{ marginTop: 12, display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+      <div style={{ position: 'relative', flex: '1 1 320px', aspectRatio: '2400 / 640', borderRadius: 10, background: 'radial-gradient(ellipse at 50% 0%, #3a0f14, #0b0709 70%)', overflow: 'hidden' }}>
+        <img src={car.lego} alt="" style={{ ...img, transform: car.flip_lego ? 'scaleX(-1)' : undefined }} />
+        <img src={car.real} alt="" style={{ ...img, opacity: 0.5, transformOrigin: '50% 100%',
+          transform: `translate(${fit.x * 100}%, ${fit.y * 100}%) scale(${fit.s})${car.flip_real ? ' scaleX(-1)' : ''}` }} />
+      </div>
+      <div style={{ flex: '1 1 220px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ fontSize: 11, color: '#999', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px' }}>Line the real car up with the LEGO one</div>
+        {row('Size', 's', 0.6, 1.4, 0.005)}
+        {row('Left/right', 'x', -0.25, 0.25, 0.002)}
+        {row('Up/down', 'y', -0.25, 0.25, 0.002)}
+        <button type="button" style={{ ...small, alignSelf: 'flex-start' }} onClick={() => onFit({ s: 1, x: 0, y: 0 })}>Reset</button>
+      </div>
+    </div>
+  )
+}
+
 export default function HeroCarsEditor({ cars, onChange, toast }) {
   const list = Array.isArray(cars) ? cars : []
   const [products, setProducts] = useState([])
@@ -85,6 +117,7 @@ export default function HeroCarsEditor({ cars, onChange, toast }) {
             <Pic label="Real car" src={c.real} flip={c.flip_real} busy={busy === `${i}:real`} onPick={f => pick(i, 'real', f)} onFlip={() => set(i, { flip_real: !c.flip_real })} />
             <Pic label="LEGO version" src={c.lego} flip={c.flip_lego} busy={busy === `${i}:lego`} onPick={f => pick(i, 'lego', f)} onFlip={() => set(i, { flip_lego: !c.flip_lego })} />
           </div>
+          {c.real && c.lego && <LineUp car={c} onFit={fit => set(i, { fit })} />}
           <div style={{ display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap', alignItems: 'center' }}>
             <label style={{ fontSize: 12, color: '#777' }}>Background</label>
             <select value={BGS.some(b => b.v === c.bg) ? c.bg : 'custom'} style={field}

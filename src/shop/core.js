@@ -56,9 +56,9 @@ export const DEFAULT_SETTINGS = {
   // The homepage hero: each real car turns into its LEGO version. Edited in the
   // back office → Website → Homepage cars. bg: 'track', 'garage' or an image URL.
   hero_cars: [
-    { name: 'McLaren MCL38 · F1 2024', real: '/hero/mclaren-real.webp', lego: '/hero/mclaren-lego.webp', bg: 'track', product_id: '' },
-    { name: 'Ferrari Daytona SP3', real: '/hero/daytona-real.webp', lego: '/hero/daytona-lego.webp', bg: 'garage', product_id: '' },
-    { name: 'Ferrari SF-24 · F1 2024', real: '/hero/sf24-real.webp', lego: '/hero/sf24-lego.webp', bg: 'garage', product_id: '' },
+    { name: 'McLaren MCL38 · F1 2024', real: '/hero/mclaren-real.webp?v=2', lego: '/hero/mclaren-lego.webp?v=2', bg: 'track', product_id: '' },
+    { name: 'Ferrari Daytona SP3', real: '/hero/daytona-real.webp?v=2', lego: '/hero/daytona-lego.webp?v=2', bg: 'garage', product_id: '' },
+    { name: 'Ferrari SF-24 · F1 2024', real: '/hero/sf24-real.webp?v=2', lego: '/hero/sf24-lego.webp?v=2', bg: 'garage', product_id: '' },
   ],
 }
 export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars : DEFAULT_SETTINGS.hero_cars) })
@@ -263,7 +263,7 @@ export function Header() {
         {/* center: logo → home */}
         <button className="sh-logo-btn" onClick={() => go('/')} title={BRAND}>
           {logoOk
-            ? <img className="sh-logo-img" src="/logo-full.png" alt={BRAND} onError={() => setLogoOk(false)} />
+            ? <img className="sh-logo-img" src={over ? '/logo-hd-dark.png' : '/logo-hd.png'} alt={BRAND} onError={() => setLogoOk(false)} />
             : <span className="sh-logo"><span className="dot"><ShoppingBag size={17} color="#fff" /></span><span>{BRAND}</span></span>}
         </button>
 
@@ -451,10 +451,10 @@ export function ShopStyles() {
     .sh-right{ display:flex; align-items:center; gap:2px; justify-self:end; }
     .sh-burger{ display:none; background:none; border:none; cursor:pointer; color:#0d1b2a; padding:2px; }
     .sh-logo-btn{ background:none; border:none; cursor:pointer; padding:0; justify-self:center; display:flex; align-items:center; }
-    .sh-logo-img{ height:48px; width:auto; display:block; }
+    .sh-logo-img{ height:58px; width:auto; display:block; }
     .sh-searchrow{ border-top:1px solid #f0ebe3; background:#fff; padding:12px 22px; display:flex; justify-content:center; animation:shFade .15s ease; }
     .sh-searchrow .sh-search{ width:100%; max-width:640px; flex:none; }
-    @media(max-width:560px){ .sh-logo-img{ height:36px; } }
+    @media(max-width:560px){ .sh-logo-img{ height:42px; } }
     .sh-logo{ display:flex; align-items:center; gap:9px; font-weight:800; font-size:18px; letter-spacing:-0.4px; cursor:pointer; flex-shrink:0; }
     .sh-logo .dot{ width:30px; height:30px; border-radius:9px; background:linear-gradient(135deg,#FFA500,#ff8c00); display:flex; align-items:center; justify-content:center; box-shadow:0 4px 10px rgba(255,165,0,0.3); }
     .sh-nav{ display:flex; gap:4px; }
