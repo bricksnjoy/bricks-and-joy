@@ -2,14 +2,12 @@ import React, { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { uploadImage } from '../lib/uploadImage'
 import { makeCutout } from '../lib/cutout'
+import { HERO_BACKGROUNDS } from '../shop/CarReveal'
 import { ArrowUp, ArrowDown, Trash2, Plus, Upload, FlipHorizontal } from 'lucide-react'
 
 // Back office → Website → Homepage cars. Each car is a real photo and the LEGO
-// version; the shop's hero sweeps a line across turning one into the other.
-const BGS = [
-  { v: 'track', label: 'Race track' },
-  { v: 'garage', label: 'Red-lit garage' },
-]
+// version; on the shop's hero, hovering the LEGO car shows the real one.
+const BGS = HERO_BACKGROUNDS
 const field = { padding: '8px 10px', border: '1px solid #e0e0e0', borderRadius: 9, fontSize: 13, fontFamily: 'inherit', background: '#fff', outline: 'none' }
 const small = { display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 10px', border: '1px solid #e0e0e0', borderRadius: 8, background: '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#555', fontFamily: 'inherit' }
 
