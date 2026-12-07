@@ -29,13 +29,49 @@ export function useSlipScan() {
     }
   }
 
+  // Several slips for one payment (e.g. a cost paid in two transfers): read
+  // each and hand back one combined result — amounts added up, references
+  // comma-joined (Reconciliation splits on commas and matches each), and the
+  // latest date.
+  async function scanAll(files, apply) {
+    const list = (files || []).filter(Boolean)
+    if (list.length <= 1) return scan(list[0], apply)
+    setOcr({ busy: true, progress: 0 })
+    try {
+      const reads = []
+      for (let i = 0; i < list.length; i++) {
+        const r = await readSlip(list[i], p => setOcr(o => (o ? { ...o, progress: (i + p) / list.length } : o)))
+        if (r && (r.amount != null || r.date || r.reference)) reads.push(r)
+      }
+      if (!reads.length) { setOcr({ busy: false, empty: true }); return null }
+      const amounts = reads.map(r => r.amount).filter(a => a != null && !isNaN(a))
+      const dates = reads.map(r => r.date).filter(Boolean).sort()
+      const refs = [...new Set(reads.map(r => r.reference).filter(Boolean))]
+      const found = {
+        amount: amounts.length ? Math.round(amounts.reduce((s, a) => s + Number(a), 0) * 100) / 100 : null,
+        date: dates.length ? dates[dates.length - 1] : null,
+        reference: refs.length ? refs.join(', ') : null,
+        counterparty: reads.find(r => r.counterparty)?.counterparty || null,
+        account: reads.find(r => r.account)?.account || null,
+        slipsRead: reads.length,
+        slipsTotal: list.length,
+      }
+      const before = apply(found) || null
+      setOcr({ busy: false, found, before })
+      return found
+    } catch (err) {
+      setOcr({ busy: false, error: err.message || String(err) })
+      return null
+    }
+  }
+
   // restore(before) puts the fields back the way they were
   function undo(restore) {
     if (ocr?.before) restore(ocr.before)
     setOcr(null)
   }
 
-  return { ocr, setOcr, scan, undo, clear: () => setOcr(null) }
+  return { ocr, setOcr, scan, scanAll, undo, clear: () => setOcr(null) }
 }
 
 // The bar that shows what was read, with a one-click Undo
@@ -62,7 +98,8 @@ export function SlipNote({ ocr, onUndo, onDismiss }) {
 
   const f = ocr.found || {}
   const bits = [
-    f.amount != null && ['Amount', money(f.amount)],
+    f.slipsTotal > 1 && ['Slips', `${f.slipsRead} of ${f.slipsTotal} read`],
+    f.amount != null && [f.slipsTotal > 1 ? 'Total' : 'Amount', money(f.amount)],
     f.date && ['Date', f.date + (f.time ? ` ${f.time}` : '')],
     f.reference && ['Reference', f.reference],
     f.counterparty && ['With', f.counterparty],

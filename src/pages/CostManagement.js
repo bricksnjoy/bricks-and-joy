@@ -45,6 +45,7 @@ const CAT_COLORS = {
   'Returns / Refunds': 'red', 'Software': 'blue', 'Document': 'purple', 'Other': 'gray',
 }
 
+const isImageSlip = x => !!x?.url && !/pdf/i.test(x.type || '') && !/\.pdf(\?|$)/i.test(x.url) && ((x.type || '').startsWith('image/') || /^https?:|^data:image/.test(x.url))
 const EMPTY = { description: '', category: 'Meta Ads', amount: '', currency: 'MVR', expense_date: localToday(), reference: '', slips: [], paid_from: 'bank' }
 
 // Categories that make sense for handing out physical products
@@ -103,13 +104,16 @@ export default function CostManagement() {
       .then(rs => rs.filter(r => r.url).map(r => ({ name: r.name, type: r.type, url: r.url })))
     setUploading(false)
     if (!out.length) { toast.error('Could not read the file'); return }
+    // Read every image slip on the cost — the ones attached before as well as
+    // these — so a cost paid in two transfers gets the full amount.
+    const earlier = (form.slips || []).filter(isImageSlip).map(x => x.url)
     setForm(p => ({ ...p, slips: [...(p.slips || []), ...out] }))
-    const image = files.find(x => (x.type || '').startsWith('image/'))
-    if (image) scanCostSlip(image)
+    const images = [...earlier, ...files.filter(x => (x.type || '').startsWith('image/'))]
+    if (images.length) scanCostSlip(images)
   }
 
-  function scanCostSlip(source) {
-    return slip.scan(source, found => {
+  function scanCostSlip(sources) {
+    return slip.scanAll(sources, found => {
       let before
       setForm(p => {
         before = { amount: p.amount, expense_date: p.expense_date, reference: p.reference }
@@ -419,10 +423,10 @@ export default function CostManagement() {
           <div style={{ marginBottom: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 7, flexWrap: 'wrap' }}>
               <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px' }}>Payment slip</label>
-              {(form.slips || []).some(x => (x.type || '').startsWith('image/') || /^https?:|^data:image/.test(x.url || '')) && (
-                <RescanButton busy={slip.ocr?.busy} onClick={() => {
-                  const x = (form.slips || []).find(y => (y.type || '').startsWith('image/') || /^https?:|^data:image/.test(y.url || ''))
-                  if (x?.url) scanCostSlip(x.url)
+              {(form.slips || []).some(isImageSlip) && (
+                <RescanButton busy={slip.ocr?.busy} label={(form.slips || []).filter(isImageSlip).length > 1 ? 'Read attached slips' : undefined} onClick={() => {
+                  const urls = (form.slips || []).filter(isImageSlip).map(x => x.url)
+                  if (urls.length) scanCostSlip(urls)
                 }} />
               )}
             </div>
