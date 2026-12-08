@@ -4,14 +4,16 @@ import { PageHeader, Card, Button, Input, Select, Spinner, useToast, Toasts, Bad
 import { DEFAULT_SETTINGS, mergeSettings } from '../shop/core'
 import {
   Globe, ExternalLink, Copy, Check, Eye, ShoppingBag, Baby, Grid3x3, ShoppingCart,
-  Settings2, Ticket, Plus, Trash2, Rocket, EyeOff, Star, MessageSquare
+  Settings2, Ticket, Plus, Trash2, Rocket, EyeOff, Star, MessageSquare, FileText
 } from 'lucide-react'
 import { localToday } from '../lib/dates'
 import HeroCarsEditor from '../components/HeroCarsEditor'
+import { POLICY_PAGES, DEFAULT_POLICIES } from '../shop/policies'
 
 const TABS = [
   { key: 'preview', label: 'Preview & links', icon: Eye },
   { key: 'settings', label: 'Content & settings', icon: Settings2 },
+  { key: 'policies', label: 'Policies & business', icon: FileText },
   { key: 'coupons', label: 'Coupons', icon: Ticket },
   { key: 'reviews', label: 'Reviews', icon: MessageSquare },
 ]
@@ -71,10 +73,8 @@ export default function Storefront() {
   }
 
   const set = (k, v) => setSettings(s => ({ ...s, [k]: v }))
-  const setPromo = (i, v) => setSettings(s => { const promos = [...(s.promos || [])]; promos[i] = v; return { ...s, promos } })
-  const setShip = (i, k, v) => setSettings(s => { const shipping = (s.shipping || []).map((r, idx) => idx === i ? { ...r, [k]: k === 'fee' ? v : v } : r); return { ...s, shipping } })
-  const addShip = () => setSettings(s => ({ ...s, shipping: [...(s.shipping || []), { label: '', fee: 0 }] }))
-  const rmShip = i => setSettings(s => ({ ...s, shipping: (s.shipping || []).filter((_, idx) => idx !== i) }))
+  const setIn = (group, k, v) => setSettings(s => ({ ...s, [group]: { ...(s[group] || {}), [k]: v } }))
+  const [polKey, setPolKey] = useState('terms')
 
   const copy = (text, key) => navigator.clipboard?.writeText(text).then(() => { setCopied(key); setTimeout(() => setCopied(''), 1600) }).catch(() => {})
   const preview = p => `${origin}${p}${p.includes('?') ? '&' : '?'}preview=on`
@@ -124,6 +124,7 @@ export default function Storefront() {
     { icon: Baby, label: 'Shop by Age', path: '/shop-by-age' },
     { icon: Grid3x3, label: 'All Toys (listing + filters)', path: '/products' },
     { icon: ShoppingCart, label: 'Cart', path: '/cart' },
+    ...POLICY_PAGES.map(pg => ({ icon: FileText, label: pg.title, path: pg.path })),
   ]
 
   return (
@@ -207,26 +208,27 @@ export default function Storefront() {
             <HeroCarsEditor cars={settings.hero_cars} onChange={v => set('hero_cars', v)} toast={toast} />
           </Section>
 
-          <Section title="Promo badges (3 shown under the banner)">
-            {[0, 1, 2].map(i => (
-              <Input key={i} label={`Badge ${i + 1}`} value={(settings.promos || [])[i] || ''} onChange={e => setPromo(i, e.target.value)} style={{ marginBottom: 8 }} />
-            ))}
+          <Section title="Homepage words">
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+              <Input label="New arrivals — small label" value={settings.home_text?.new_label || ''} onChange={e => setIn('home_text', 'new_label', e.target.value)} />
+              <Input label="New arrivals — heading" value={settings.home_text?.new_title || ''} onChange={e => setIn('home_text', 'new_title', e.target.value)} />
+              <Input label="Best sellers — small label" value={settings.home_text?.best_label || ''} onChange={e => setIn('home_text', 'best_label', e.target.value)} />
+              <Input label="Best sellers — heading" value={settings.home_text?.best_title || ''} onChange={e => setIn('home_text', 'best_title', e.target.value)} />
+              <Input label="Car road — first point" value={settings.home_text?.drive_1 || ''} onChange={e => setIn('home_text', 'drive_1', e.target.value)} />
+              <Input label="Car road — second point" value={settings.home_text?.drive_2 || ''} onChange={e => setIn('home_text', 'drive_2', e.target.value)} />
+            </div>
           </Section>
 
-          <Section title="Delivery & gift wrapping">
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-              <Input label="Gift wrap fee (MVR)" type="number" value={settings.gift_wrap_fee} onChange={e => set('gift_wrap_fee', e.target.value)} style={{ width: 170 }} />
-              <Input label="Free delivery over (MVR, 0 = off)" type="number" value={settings.free_delivery_over} onChange={e => set('free_delivery_over', e.target.value)} style={{ width: 220 }} />
+          <Section title="Footer">
+            <Input label="Line under the logo" value={settings.footer_tagline || ''} onChange={e => set('footer_tagline', e.target.value)} />
+            <div style={{ fontSize: 12.5, color: '#888', marginTop: 6 }}>Phone, email and the policy links in the footer come from the Policies & business tab.</div>
+          </Section>
+
+          <Section title="Gift wrapping & delivery">
+            <Input label="Gift wrap fee (MVR, 0 = free)" type="number" value={settings.gift_wrap_fee} onChange={e => set('gift_wrap_fee', e.target.value)} style={{ width: 220 }} />
+            <div style={{ fontSize: 12.5, color: '#888', marginTop: 8 }}>
+              Delivery is free, with two options at checkout: <b>Within Malé area</b> and <b>Boats</b>. The wording customers read is in the Delivery Policy (Policies & business tab).
             </div>
-            <label style={lbl}>Delivery zones & fees</label>
-            {(settings.shipping || []).map((r, i) => (
-              <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
-                <Input value={r.label} onChange={e => setShip(i, 'label', e.target.value)} placeholder="Zone name" style={{ flex: 1 }} />
-                <Input type="number" value={r.fee} onChange={e => setShip(i, 'fee', parseFloat(e.target.value) || 0)} placeholder="Fee" style={{ width: 110 }} />
-                <Button variant="ghost" size="sm" onClick={() => rmShip(i)}><Trash2 size={14} color="#E24B4A" /></Button>
-              </div>
-            ))}
-            <Button variant="ghost" size="sm" onClick={addShip} style={{ marginTop: 10 }}><Plus size={13} /> Add zone</Button>
           </Section>
 
           <Section title="Social links">
@@ -234,6 +236,56 @@ export default function Storefront() {
               <Input label="Instagram URL" value={settings.instagram} onChange={e => set('instagram', e.target.value)} placeholder="https://instagram.com/…" style={{ flex: 1, minWidth: 200 }} />
               <Input label="WhatsApp number" value={settings.whatsapp} onChange={e => set('whatsapp', e.target.value)} placeholder="9607xxxxxx" style={{ flex: 1, minWidth: 160 }} />
             </div>
+          </Section>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
+            <Button onClick={() => saveSettings()} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
+          </div>
+        </Card>
+      ) : tab === 'policies' ? (
+        <Card>
+          <Section title="Business details (About & Contact page, footer, policies)">
+            <div style={{ fontSize: 12.5, color: '#888', marginBottom: 10 }}>BML asks for these to be shown on the website. They are filled into the policy pages wherever they say {'{name}'}, {'{phone}'}, {'{email}'}.</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+              <Input label="Registered business name" value={settings.business?.name || ''} onChange={e => setIn('business', 'name', e.target.value)} placeholder="Brick's & Joy" />
+              <Input label="Registration number" value={settings.business?.reg_no || ''} onChange={e => setIn('business', 'reg_no', e.target.value)} placeholder="e.g. SP12345/2024" />
+              <Input label="Registered address" value={settings.business?.address || ''} onChange={e => setIn('business', 'address', e.target.value)} placeholder="House, street, Malé" />
+              <Input label="Phone" value={settings.business?.phone || ''} onChange={e => setIn('business', 'phone', e.target.value)} placeholder="+960 7xx xxxx" />
+              <Input label="Email" value={settings.business?.email || ''} onChange={e => setIn('business', 'email', e.target.value)} placeholder="hello@bricksandjoy.com" />
+              <Input label="Opening / delivery hours" value={settings.business?.hours || ''} onChange={e => setIn('business', 'hours', e.target.value)} placeholder="e.g. Sat–Thu, 10am–10pm" />
+            </div>
+            {['reg_no', 'address', 'phone', 'email'].some(k => !settings.business?.[k]) && (
+              <div style={{ marginTop: 10, fontSize: 12.5, color: '#b8740a', background: '#fff8ec', border: '1px solid #f3dfb8', borderRadius: 8, padding: '8px 12px' }}>
+                Still missing: {[['reg_no', 'registration number'], ['address', 'address'], ['phone', 'phone'], ['email', 'email']].filter(([k]) => !settings.business?.[k]).map(([, l]) => l).join(', ')}.
+              </div>
+            )}
+          </Section>
+
+          <Section title="Policy pages">
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+              {POLICY_PAGES.map(pg => (
+                <Button key={pg.key} size="sm" variant={polKey === pg.key ? 'primary' : 'ghost'} onClick={() => setPolKey(pg.key)}>{pg.title}</Button>
+              ))}
+            </div>
+            {(() => {
+              const pg = POLICY_PAGES.find(x => x.key === polKey)
+              const custom = typeof settings.policies?.[polKey] === 'string' && settings.policies[polKey].trim() !== ''
+              return (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+                    <span style={{ fontSize: 12.5, color: '#888' }}>{custom ? 'Your own wording is shown.' : 'The standard wording is shown.'} Lines starting “## ” are headings, “- ” are bullet points.</span>
+                    <a href={pg.path} target="_blank" rel="noreferrer" style={{ fontSize: 12.5, color: '#b8740a' }}>Open page ↗</a>
+                    {custom && <Button size="sm" variant="ghost" onClick={() => setIn('policies', polKey, '')}>Go back to standard wording</Button>}
+                  </div>
+                  <textarea
+                    value={custom ? settings.policies[polKey] : DEFAULT_POLICIES[polKey]}
+                    onChange={e => setIn('policies', polKey, e.target.value)}
+                    rows={22}
+                    style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #e5e0d8', borderRadius: 10, padding: 12, fontFamily: 'inherit', fontSize: 13, lineHeight: 1.6, resize: 'vertical' }}
+                  />
+                </>
+              )
+            })()}
           </Section>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
@@ -282,7 +334,7 @@ export default function Storefront() {
             <MessageSquare size={16} color="#FFA500" /> What customers wrote
           </h3>
           <p style={{ fontSize: 12.5, color: '#8a8278', margin: '0 0 16px' }}>
-            A review stays hidden until you publish it, so nothing appears on your shop without you reading it first.
+            Reviews are switched off on the shop for now, so nothing here is shown to customers. New ones can no longer be posted from the website.
           </p>
 
           {reviews.length === 0 ? (
@@ -322,7 +374,6 @@ export default function Storefront() {
   )
 }
 
-const lbl = { fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px', display: 'block', marginBottom: 6 }
 function Section({ title, children }) {
   return (
     <div style={{ paddingBottom: 18, marginBottom: 18, borderBottom: '1px solid #f2f2f2' }}>

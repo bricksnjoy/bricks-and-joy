@@ -12,6 +12,7 @@ import { netOf, sumNet } from '../lib/money'
 import { uploadImage, SLIP } from '../lib/uploadImage'
 import { readSlip } from '../lib/slipOcr'
 import CarReveal from './CarReveal'
+import { POLICY_PAGES, policyText, PolicyBody, DEFAULT_BUSINESS } from './policies'
 
 // Google "G" mark (inline so it works under the strict CSP)
 function GoogleG() {
@@ -74,16 +75,17 @@ export function Home() {
     const to = el && document.getElementById(el)
     if (to) to.scrollIntoView({ behavior: 'smooth', block: 'start' }); else navigate(link)
   }
+  const ht = settings.home_text || {}
   return (<>
     {/* Edge to edge, under the see-through header */}
     <div className="sh-home-hero">
       <CarReveal cars={settings.hero_cars} onOpen={id => navigate(`/product/${id}`)}
         slides={(settings.hero_slides || []).map(sl => ({ ...sl, onClick: sl?.link ? open(sl.link) : null }))} />
     </div>
-    <Shelf id="new-arrivals" label="New arrivals" title="The latest sets, just landed" list={fresh}
+    <Shelf id="new-arrivals" label={ht.new_label} title={ht.new_title} list={fresh}
       empty="New sets are on the way. Check back soon." />
-    <DriveOff />
-    <Shelf id="best-sellers" label="Best sellers" title="The sets everyone is building" list={best} />
+    <DriveOff lines={[ht.drive_1, ht.drive_2]} />
+    <Shelf id="best-sellers" label={ht.best_label} title={ht.best_title} list={best} />
   </>)
 }
 
@@ -142,7 +144,7 @@ function Shelf({ id, label, title, list, empty, frame = true }) {
 // them. The tracks and words are uncovered exactly where the back wheels have
 // been, so they appear to be left by the car.
 const REAR = 0.8          // where the back wheels are, across the picture
-function DriveOff() {
+function DriveOff({ lines = [] }) {
   const band = useRef(null), car = useRef(null), marks = useRef(null)
   const [state, setState] = useState('parked')     // parked | going | gone
   const go = () => {
@@ -170,9 +172,9 @@ function DriveOff() {
       <div className="do-marks" ref={marks} aria-hidden={state === 'parked'}>
         <i className="do-track t" /><i className="do-track b" />
         <div className="do-words">
-          <span><Truck size={17} />Free Delivery Across Maldives</span>
-          <i aria-hidden="true" />
-          <span><Gift size={17} />Request For Gift Wrapping</span>
+          {lines[0] && <span><Truck size={17} />{lines[0]}</span>}
+          {lines[0] && lines[1] && <i aria-hidden="true" />}
+          {lines[1] && <span><Gift size={17} />{lines[1]}</span>}
         </div>
       </div>
       <button className="do-car" ref={car} onClick={go} aria-label="Drive the car">
@@ -333,7 +335,7 @@ export function ProductPage() {
     p.safety_warnings && { k: 'safety', t: 'Safety', body: <p>{p.safety_warnings}</p> },
     p.battery && { k: 'battery', t: 'Batteries', body: <p>{p.battery}</p> },
     p.video_url && { k: 'video', t: 'Demo video', body: <VideoEmbed url={p.video_url} /> },
-    { k: 'delivery', t: 'Delivery & gift wrapping', body: <p>Free delivery across the Maldives. Want it wrapped? Ask for gift wrapping when you check out and add a note for the card.</p> },
+    { k: 'delivery', t: 'Delivery & gift wrapping', body: <p>Free delivery within the Malé area, or to your boat in Malé for the islands. Want it wrapped? Ask for gift wrapping when you check out and add a note for the card. <a href="/delivery-policy" onClick={e => { e.preventDefault(); navigate('/delivery-policy') }}>Delivery policy</a> · <a href="/refund-policy" onClick={e => { e.preventDefault(); navigate('/refund-policy') }}>Returns</a></p> },
   ].filter(Boolean)
 
   return (
@@ -864,6 +866,11 @@ export function CheckoutPage() {
               Attach your transfer slip to place the order.
             </div>
           )}
+          <p className="co-agree">
+            By placing your order you agree to our <a href="/terms" target="_blank" rel="noreferrer">Terms &amp; Conditions</a> and
+            our <a href="/refund-policy" target="_blank" rel="noreferrer">Refund, Return &amp; Cancellation Policy</a>.
+            Opened or built sets can only be returned if they arrived damaged, faulty or wrong.
+          </p>
           <button className={'co-pay' + (canPlace ? '' : ' wait')} disabled={placing} onClick={tryPay}>{placing ? 'Placing…' : `${payMethod === 'cash' ? 'Place order' : 'Pay now'} · ${money(total)}`}</button>
           <div style={{ textAlign: 'center', marginTop: 14 }}>
             <button onClick={() => navigate('/cart')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#888', fontSize: 13, fontFamily: 'inherit', textDecoration: 'underline' }}>Return to cart</button>
@@ -1096,7 +1103,7 @@ export function AccountPage() {
       <div className="sh-auth">
         <Logo className="sh-auth-logo" onClick={() => navigate('/')} onError={e => { e.target.style.display = 'none' }} />
         <h1>{signup ? 'Create your account' : 'Welcome back'}</h1>
-        <p className="sub">{signup ? 'One account to check out faster, save your details, and leave reviews.' : 'Log in to check out faster, save your picks & track your orders.'}</p>
+        <p className="sub">{signup ? 'One account to check out faster, save your details and track your orders.' : 'Log in to check out faster, save your picks & track your orders.'}</p>
 
         <button className="sh-google" onClick={signIn}><GoogleG /> Continue with Google</button>
         <div className="sh-or">or</div>
@@ -1271,4 +1278,43 @@ function groupInvoices(orders) {
     g.total += netOf(o)
   })
   return [...map.values()]
+}
+
+// ── Policy pages ────────────────────────────────────────────────────────────────
+// Terms, refunds, delivery, privacy, payment security and about/contact. The
+// words come from the back office (or the defaults in policies.js).
+export function PolicyPage() {
+  const { loc, settings, navigate } = useShop()
+  const page = POLICY_PAGES.find(pg => pg.path === loc.path) || POLICY_PAGES[0]
+  const b = { ...DEFAULT_BUSINESS, ...(settings.business || {}) }
+  const wa = String(settings.whatsapp || '').replace(/[^\d]/g, '')
+  const contact = [
+    ['Registered name', b.name],
+    ['Registration number', b.reg_no],
+    ['Address', b.address],
+    ['Phone', b.phone && <a href={`tel:${b.phone.replace(/[^\d+]/g, '')}`}>{b.phone}</a>],
+    ['WhatsApp', wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">+{wa}</a>],
+    ['Email', b.email && <a href={`mailto:${b.email}`}>{b.email}</a>],
+    ['Opening hours', b.hours],
+    ['Instagram', /^https:\/\/(www\.)?instagram\.com\/[^/?#]+/i.test(settings.instagram || '') && <a href={settings.instagram} target="_blank" rel="noreferrer">{settings.instagram.replace(/^https:\/\/(www\.)?/i, '')}</a>],
+  ].filter(([, v]) => v)
+  useEffect(() => { window.scrollTo(0, 0); document.title = `${page.title} — Brick's & Joy` }, [page.path])
+  return (
+    <div className="pol">
+      <aside className="pol-nav">
+        {POLICY_PAGES.map(pg => (
+          <button key={pg.key} className={pg.key === page.key ? 'on' : ''} onClick={() => navigate(pg.path)}>{pg.title}</button>
+        ))}
+      </aside>
+      <article className="pol-body">
+        <h1>{page.title}</h1>
+        <PolicyBody text={policyText(page.key, settings)} />
+        {page.key === 'about' && (
+          <div className="pol-card">
+            {contact.map(([k, v]) => <div key={k} className="pol-row"><span>{k}</span><b>{v}</b></div>)}
+          </div>
+        )}
+      </article>
+    </div>
+  )
 }

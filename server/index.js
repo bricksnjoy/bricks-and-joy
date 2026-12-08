@@ -105,9 +105,10 @@ app.use('/api/shop',      require('./routes/shop'))
 app.get('/api/health', async (_req, res) => {
   try {
     await db.query('select 1')
-    res.json({ ok: true, uptime: Math.round(process.uptime()), tables: db.schema().tables.size })
+    res.json({ ok: true, uptime: Math.round(process.uptime()) })
   } catch (e) {
-    res.status(503).json({ ok: false, error: e.message })
+    console.error('[api] health check failed:', e.message)
+    res.status(503).json({ ok: false })
   }
 })
 

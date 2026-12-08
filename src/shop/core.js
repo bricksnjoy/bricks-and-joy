@@ -57,6 +57,18 @@ export const DEFAULT_SETTINGS = {
   free_delivery_over: 0,
   // Product pages say how many are left only when this is switched on
   show_stock: false,
+  // Words on the homepage and footer, all editable in the back office
+  home_text: {
+    new_label: 'New arrivals', new_title: 'The latest sets, just landed',
+    best_label: 'Best sellers', best_title: 'The sets everyone is building',
+    drive_1: 'Free Delivery Across Maldives', drive_2: 'Request For Gift Wrapping',
+  },
+  footer_tagline: 'Toys, building sets & gifts that spark joy — delivered across the Maldives.',
+  // Registered name, registration number, address, phone, email, hours — shown
+  // on the About & Contact page and filled into the policy pages
+  business: {},
+  // Policy page texts; an empty one uses the default in policies.js
+  policies: {},
   // The homepage hero: each real car turns into its LEGO version. Edited in the
   // back office → Website → Homepage cars. bg: one of HERO_BACKGROUNDS or an image URL.
   hero_cars: [
@@ -79,7 +91,7 @@ const heroCarFix = c => {
   out.bg = OLD_BACKGROUNDS[out.bg] || out.bg
   return out
 }
-export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars.map(heroCarFix) : DEFAULT_SETTINGS.hero_cars), hero_slides: (Array.isArray(d?.hero_slides) && d.hero_slides.length ? d.hero_slides : DEFAULT_SETTINGS.hero_slides) })
+export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars.map(heroCarFix) : DEFAULT_SETTINGS.hero_cars), hero_slides: (Array.isArray(d?.hero_slides) && d.hero_slides.length ? d.hero_slides : DEFAULT_SETTINGS.hero_slides), home_text: { ...DEFAULT_SETTINGS.home_text, ...(d?.home_text || {}) }, business: { ...(d?.business || {}) }, policies: { ...(d?.policies || {}) } })
 
 // Products looked at lately, newest first
 const RECENT_KEY = 'bnj_recent'
@@ -340,31 +352,53 @@ export function Logo({ className, onClick, onError, style }) {
 
 export function Footer() {
   const { navigate, settings } = useShop()
-  const instagram = settings?.instagram || INSTAGRAM
+  // Only a real profile address — the old default pointed at instagram.com itself
+  const instagram = /^https:\/\/(www\.)?instagram\.com\/[^/?#]+/i.test(settings?.instagram || '') ? settings.instagram : ''
+  const wa = String(settings?.whatsapp || '').replace(/[^\d]/g, '')
+  const biz = settings?.business || {}
+  const go = path => e => { e.preventDefault(); navigate(path) }
   return (
     <footer className="sh-footer">
       <div className="sh-footer-in">
         <div>
           <Logo className="sh-footer-logo" onClick={() => navigate('/')} />
           <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13, lineHeight: 1.6, margin: 0, maxWidth: 300 }}>
-            Toys, building sets & gifts that spark joy — delivered across the Maldives.
+            {settings?.footer_tagline || DEFAULT_SETTINGS.footer_tagline}
           </p>
+          <PayLogos className="pay-logos sh-footer-pay" />
         </div>
         <div>
           <div className="sh-fh">Shop</div>
-          <button onClick={() => navigate('/products')}>All toys</button>
-          <button onClick={() => navigate('/shop-by-age')}>Shop by age</button>
+          <a href="/products" onClick={go('/products')}>All toys</a>
+          <a href="/new-arrivals" onClick={go('/new-arrivals')}>New arrivals</a>
+          <a href="/best-sellers" onClick={go('/best-sellers')}>Best sellers</a>
+          <a href="/shop-by-age" onClick={go('/shop-by-age')}>Shop by age</a>
         </div>
         <div>
-          <div className="sh-fh">Help</div>
-          <button onClick={() => navigate('/cart')}>Your cart</button>
+          <div className="sh-fh">Policies</div>
+          {POLICY_LINKS.map(([path, label]) => <a key={path} href={path} onClick={go(path)}>{label}</a>)}
+        </div>
+        <div>
+          <div className="sh-fh">Contact</div>
+          <a href="/about" onClick={go('/about')}>About & contact</a>
+          {biz.phone && <a href={`tel:${String(biz.phone).replace(/[^\d+]/g, '')}`}>{biz.phone}</a>}
+          {biz.email && <a href={`mailto:${biz.email}`}>{biz.email}</a>}
+          {wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">WhatsApp</a>}
           {instagram && <a href={instagram} target="_blank" rel="noreferrer">Instagram</a>}
         </div>
       </div>
-      <div className="sh-copy">© {new Date().getFullYear()} {BRAND} · Maldives</div>
+      <div className="sh-copy">© {new Date().getFullYear()} {biz.name || BRAND}{biz.reg_no ? ` · Reg. no. ${biz.reg_no}` : ''} · Maldives</div>
     </footer>
   )
 }
+
+const POLICY_LINKS = [
+  ['/terms', 'Terms & Conditions'],
+  ['/refund-policy', 'Refunds, returns & cancellations'],
+  ['/delivery-policy', 'Delivery policy'],
+  ['/privacy-policy', 'Privacy policy'],
+  ['/payment-security', 'Payment security'],
+]
 
 // ── slide-out cart / bag ────────────────────────────────────────────────────────
 // Two columns, like a boutique's bag: what is in it on the left with the total
@@ -864,8 +898,29 @@ export function ShopStyles() {
     }
 
     .sh-footer{ background:#0d1b2a; color:#fff; margin-top:auto; }
-    .sh-footer-in{ max-width:min(2200px, 94%); margin:0 auto; padding:40px 18px 24px; display:grid; grid-template-columns:2fr 1fr 1fr; gap:24px; }
-    @media(max-width:640px){ .sh-footer-in{ grid-template-columns:1fr 1fr; } }
+    .sh-footer-in{ max-width:min(2200px, 94%); margin:0 auto; padding:40px 18px 24px; display:grid; grid-template-columns:2fr 1fr 1.3fr 1fr; gap:24px; }
+    .sh-footer .sh-footer-pay{ justify-content:flex-start; margin-top:18px; }
+    .pol{ max-width:1100px; margin:0 auto; padding:clamp(28px,5vw,64px) 22px 80px; display:grid; grid-template-columns:240px 1fr; gap:clamp(24px,4vw,56px); width:100%; box-sizing:border-box; }
+    .pol-nav{ display:flex; flex-direction:column; gap:2px; position:sticky; top:90px; align-self:start; }
+    .pol-nav button{ text-align:left; background:none; border:none; border-left:2px solid transparent; padding:9px 14px; font-size:13.5px; color:#6d6458; cursor:pointer; }
+    .pol-nav button:hover{ color:#1d1a16; }
+    .pol-nav button.on{ color:#1d1a16; font-weight:700; border-left-color:#C64F2D; }
+    .pol-body{ background:#fff; padding:clamp(24px,4vw,48px); color:#1d1a16; line-height:1.7; font-size:15px; min-width:0; }
+    .pol-body h1{ font-size:clamp(24px,3vw,34px); letter-spacing:-0.6px; margin:0 0 18px; line-height:1.2; }
+    .pol-body h2{ font-size:17px; margin:28px 0 8px; }
+    .pol-body p{ margin:0 0 12px; color:#3d3730; }
+    .pol-body ul{ margin:0 0 12px; padding-left:20px; color:#3d3730; }
+    .pol-body li{ margin-bottom:6px; }
+    .pol-card{ margin-top:24px; border:1px solid #ece6db; }
+    .pol-row{ display:flex; justify-content:space-between; gap:16px; padding:13px 16px; border-bottom:1px solid #f1ece2; font-size:14px; }
+    .pol-row:last-child{ border-bottom:none; }
+    .pol-row span{ color:#6d6458; }
+    .pol-row b{ text-align:right; font-weight:600; word-break:break-word; }
+    .pol-row a{ color:#C64F2D; }
+    @media(max-width:760px){ .pol{ grid-template-columns:1fr; } .pol-nav{ position:static; flex-direction:row; overflow-x:auto; gap:6px; } .pol-nav button{ white-space:nowrap; border-left:none; border-bottom:2px solid transparent; } .pol-nav button.on{ border-bottom-color:#C64F2D; } }
+    .co-agree{ font-size:12px; color:#777; line-height:1.55; text-align:center; margin:14px 4px 4px; }
+    .co-agree a{ color:#111; }
+    @media(max-width:900px){ .sh-footer-in{ grid-template-columns:1fr 1fr; } }
     .sh-fh{ font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.6px; color:rgba(255,255,255,0.55); margin-bottom:12px; }
     .sh-footer button, .sh-footer a{ display:block; background:none; border:none; color:rgba(255,255,255,0.82); font-size:13.5px; padding:5px 0; cursor:pointer; text-decoration:none; text-align:left; }
     .sh-footer button:hover, .sh-footer a:hover{ color:#fff; }

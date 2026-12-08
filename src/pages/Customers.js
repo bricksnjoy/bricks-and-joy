@@ -297,6 +297,7 @@ export default function Customers() {
             <div style={{ fontWeight: 600, color: '#0d1b2a', display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
               {r.name}
               {p.atRisk && <span style={{ fontSize: 10, fontWeight: 700, color: '#E24B4A', background: '#FDECEA', padding: '1px 7px', borderRadius: 99 }}>⚠️ At risk</span>}
+              {r.news_opt_in && <span title="Ticked “Email me with news and offers” at checkout" style={{ fontSize: 10, fontWeight: 700, color: '#1D7A4F', background: '#E8F6EE', padding: '1px 7px', borderRadius: 99 }}>📧 News & offers</span>}
             </div>
             <div style={{ fontSize: 11, color: '#aaa' }}>{[r.phone, r.email].filter(Boolean).join(' · ') || '—'}</div>
           </div>
@@ -407,7 +408,7 @@ export default function Customers() {
           </div>
 
           <div style={{ display: 'flex', gap: 16, marginBottom: 20, flexWrap: 'wrap' }}>
-            {viewModal.email && <div style={{ fontSize: 13 }}>📧 {viewModal.email}</div>}
+            {viewModal.email && <div style={{ fontSize: 13 }}>📧 {viewModal.email}{viewModal.news_opt_in ? ' · wants news & offers emails' : ''}</div>}
             {viewModal.instagram && <div style={{ fontSize: 13 }}>📷 {viewModal.instagram}</div>}
             {viewModal.phone && <div style={{ fontSize: 13 }}>📞 {viewModal.phone}</div>}
             {viewModal.address && <div style={{ fontSize: 13 }}>📍 {viewModal.address}{viewModal.landmark ? ` · ${viewModal.landmark}` : ''}</div>}

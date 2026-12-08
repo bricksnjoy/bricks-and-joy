@@ -48,6 +48,15 @@ router.post('/query', async (req, res) => {
     if (verdict.guard) guard = verdict.guard
   }
 
+  // An embed — select('*, products(*)') — joins a second table into the reply.
+  // The policy above was only asked about the first one, so for anyone but
+  // staff an embed would read straight past the second table's rules: a
+  // shopper's own orders with products(*) attached handed over cost prices.
+  // The shop never embeds, so outside the back office they are refused.
+  if (role !== 'staff' && /\(/.test(String(q.columns || ''))) {
+    return fail(res, 403, 'Not allowed', '42501')
+  }
+
   // A write can hand back the rows it touched. That is a read, so it needs read
   // permission too: without this, a shopper allowed to update their own
   // customer row (but not to read it) got the whole row back — staff notes
@@ -74,6 +83,13 @@ router.post('/query', async (req, res) => {
     // read the message to work out which column a database is missing and
     // retry without it, and that behaviour has to survive the move.
     const status = e.code === '23505' ? 409 : 400
+    // Staff get Postgres's own words (the back office reads them). Anyone else
+    // gets a plain refusal: database errors name tables, columns, constraints
+    // and sometimes values, which is a map of the database for a stranger.
+    if (role !== 'staff') {
+      console.error(`[db] ${role} ${op} ${table} failed:`, e.message)
+      return fail(res, status, status === 409 ? 'That already exists' : 'That request could not be completed', e.code || 'P0000')
+    }
     return fail(res, status, e.message, e.code || 'P0000', e.detail || null, e.hint || null)
   }
 
@@ -99,9 +115,10 @@ router.post('/query', async (req, res) => {
 router.get('/health', async (_req, res) => {
   try {
     await db.query('select 1')
-    res.json({ ok: true, tables: db.schema().tables.size })
+    res.json({ ok: true })
   } catch (e) {
-    res.status(503).json({ ok: false, error: e.message })
+    console.error('[db] health check failed:', e.message)
+    res.status(503).json({ ok: false })
   }
 })
 

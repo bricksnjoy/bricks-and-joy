@@ -702,7 +702,10 @@ create table if not exists customer_profiles (
 -- sales rank for "best sellers".
 drop view if exists shop_products;
 create view shop_products as
-  select p.id, p.name, p.category, p.age_range, p.brand, p.sku, p.stock_qty, p.sell_price, p.sale_price,
+  -- stock_qty is capped at 10: enough for the shop to show "only 3 left" and
+  -- limit the quantity picker, without publishing exactly how much is held.
+  -- Checkout checks the real number on the server.
+  select p.id, p.name, p.category, p.age_range, p.brand, p.sku, least(p.stock_qty, 10) as stock_qty, p.sell_price, p.sale_price,
          p.description, p.photo_url, p.images, p.safety_warnings, p.battery, p.materials, p.video_url,
          p.featured, p.badge, p.created_at, p.variant_group, p.variant_label,
          coalesce(r.avg_rating, 0) as avg_rating,
