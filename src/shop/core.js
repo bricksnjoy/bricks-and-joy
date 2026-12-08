@@ -46,6 +46,13 @@ export const DEFAULT_SETTINGS = {
   live: SHOP_LIVE,
   hero_title: 'Toys that spark joy ✨',
   hero_subtitle: 'Building sets, bouquets & gifts — delivered across the Maldives. Find the perfect present in a few taps.',
+  // The words over the homepage cars, one set per car in order: a headline,
+  // a line under it and a button to a page. Blank fields are left out.
+  hero_slides: [
+    { title: 'Welcome', subtitle: 'Toys, sets & gifts, delivered across the Maldives.', button: 'Shop all products', link: '/products' },
+    { title: 'New arrivals', subtitle: 'The latest sets, just landed.', button: 'Shop new arrivals', link: '/new-arrivals' },
+    { title: 'Best sellers', subtitle: 'The sets everyone is building.', button: 'Shop best sellers', link: '/best-sellers' },
+  ],
   announcement: '',
   promos: ['Island-wide delivery', 'Gift wrapping available', 'Safe, quality toys'],
   gift_wrap_fee: GIFT_WRAP_FEE,
@@ -75,7 +82,7 @@ const heroCarFix = c => {
   out.bg = OLD_BACKGROUNDS[out.bg] || out.bg
   return out
 }
-export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars.map(heroCarFix) : DEFAULT_SETTINGS.hero_cars) })
+export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars.map(heroCarFix) : DEFAULT_SETTINGS.hero_cars), hero_slides: (Array.isArray(d?.hero_slides) && d.hero_slides.length ? d.hero_slides : DEFAULT_SETTINGS.hero_slides) })
 
 // Sale-price helpers
 export const onSale = p => p && num(p.sale_price) > 0 && num(p.sale_price) < num(p.sell_price)

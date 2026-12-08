@@ -174,11 +174,22 @@ export default function Storefront() {
       ) : tab === 'settings' ? (
         <Card>
           <Section title="Homepage banner">
-            <Input label="Headline" value={settings.hero_title} onChange={e => set('hero_title', e.target.value)} />
-            <div style={{ marginTop: 12 }}>
-              <label style={lbl}>Sub-text</label>
-              <textarea value={settings.hero_subtitle} onChange={e => set('hero_subtitle', e.target.value)} rows={2} style={ta} />
-            </div>
+            <div style={{ fontSize: 12.5, color: '#888', marginBottom: 10 }}>The words above each car, in the same order as the cars. Leave a box empty to hide it.</div>
+            {(settings.hero_slides || []).map((sl, i) => {
+              const put = (k, v) => set('hero_slides', settings.hero_slides.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
+              return (
+                <div key={i} style={{ border: '1px solid #f0ebe3', borderRadius: 12, padding: 12, marginBottom: 10 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#b8740a', marginBottom: 8 }}>Car {i + 1}</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+                    <Input label="Headline" value={sl.title || ''} onChange={e => put('title', e.target.value)} />
+                    <Input label="Line under it" value={sl.subtitle || ''} onChange={e => put('subtitle', e.target.value)} />
+                    <Input label="Button" value={sl.button || ''} onChange={e => put('button', e.target.value)} />
+                    <Select label="Button opens" value={sl.link || ''} onChange={e => put('link', e.target.value)}
+                      options={[{ value: '/products', label: 'All products' }, { value: '/new-arrivals', label: 'New arrivals' }, { value: '/best-sellers', label: 'Best sellers' }, { value: '/shop-by-age', label: 'Shop by age' }]} />
+                  </div>
+                </div>
+              )
+            })}
             <div style={{ marginTop: 12 }}>
               <Input label="Announcement bar (top strip — leave blank to hide)" value={settings.announcement} onChange={e => set('announcement', e.target.value)} placeholder="e.g. Ramadan sale — 15% off everything!" />
             </div>
@@ -304,7 +315,6 @@ export default function Storefront() {
 }
 
 const lbl = { fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px', display: 'block', marginBottom: 6 }
-const ta = { width: '100%', boxSizing: 'border-box', padding: '10px 13px', border: '1px solid #e0e0e0', borderRadius: 9, fontSize: 13, fontFamily: 'inherit', color: '#0d1b2a', outline: 'none', resize: 'vertical' }
 function Section({ title, children }) {
   return (
     <div style={{ paddingBottom: 18, marginBottom: 18, borderBottom: '1px solid #f2f2f2' }}>

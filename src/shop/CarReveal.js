@@ -99,7 +99,7 @@ function useLoop(ref, on, draw, fps = 60) {
 function carBox(w, h) {
   const cw = w <= 600 ? w * 0.8 : w <= 900 ? w * 0.82 : Math.min(1340, w * 0.72)
   const ch = cw * 0.2667
-  const floor = (w <= 900 ? 0.6 : 0.68) * h
+  const floor = (w <= 900 ? 0.6 : 0.78) * h
   return { cx: w / 2, cy: floor - ch * 0.42, cw, ch, floor }
 }
 
@@ -300,7 +300,7 @@ const Chevron = ({ back }) => (
 )
 
 // ── The hero ─────────────────────────────────────────────────────────────────
-export default function CarReveal({ cars, onOpen, title, subtitle, links = [] }) {
+export default function CarReveal({ cars, onOpen, slides = [] }) {
   const list = (cars || []).filter(c => c && c.real && c.lego)
   const count = list.length
   const [idx, setIdx] = useState(0)
@@ -497,7 +497,8 @@ export default function CarReveal({ cars, onOpen, title, subtitle, links = [] })
   }
   const step = d => { lastTouch.current = performance.now(); go.current(idx + d, d) }
 
-  const allLinks = [...links, ...(car?.product_id ? [{ label: 'See this set', onClick: () => onOpen?.(car.product_id) }] : [])]
+  // The words over the top: one set per slide, in the order the cars come
+  const slide = slides.length ? slides[(car ? idx % count : 0) % slides.length] : null
 
   return (
     <section className={'cr-stage' + (car ? '' : ' cr-empty')} style={{ '--dir': dir }}>
@@ -532,25 +533,23 @@ export default function CarReveal({ cars, onOpen, title, subtitle, links = [] })
         </>
       )}
 
-      <div className="cr-caption">
-        {car && <div className="cr-eyebrow" key={'n' + idx}>{car.name}</div>}
-        {title && <h1>{title}</h1>}
-        {subtitle && <p>{subtitle}</p>}
-        {allLinks.length > 0 && (
-          <div className="cr-links">{allLinks.map(l => <button key={l.label} onClick={l.onClick}>{l.label}</button>)}</div>
-        )}
-      </div>
+      {slide && (slide.title || slide.subtitle || slide.button) && (
+        <div className="cr-caption" key={'c' + idx}>
+          {slide.title && <h1>{slide.title}</h1>}
+          {slide.subtitle && <p>{slide.subtitle}</p>}
+          {slide.button && slide.onClick && <div className="cr-cta"><button onClick={slide.onClick}>{slide.button}</button></div>}
+        </div>
+      )}
 
       {car && !played && (
         <div className="cr-hint">{touchy ? 'Touch the car to see the real one' : 'Hover over the car to see the real one'}</div>
       )}
-
     </section>
   )
 }
 
 export const CAR_REVEAL_CSS = `
-  .cr-stage{ --car-w:min(1340px, 72vw); --floor:68%; position:relative; overflow:hidden; height:100vh; height:100svh; min-height:600px; max-height:1100px; background:#07080b; color:#fff; isolation:isolate; }
+  .cr-stage{ --car-w:min(1340px, 72vw); --floor:78%; position:relative; overflow:hidden; height:100vh; height:100svh; min-height:600px; max-height:1100px; background:#07080b; color:#fff; isolation:isolate; }
   .cr-stage.cr-empty{ height:auto; min-height:420px; background:linear-gradient(135deg,#FFA500,#ff7a00); display:flex; align-items:flex-end; justify-content:center; }
 
   /* backdrops: one per car, crossfading, each moving slowly */
@@ -582,7 +581,7 @@ export const CAR_REVEAL_CSS = `
       -webkit-mask:linear-gradient(180deg, transparent 8%, #000 26%, #000 72%, transparent 100%); mask:linear-gradient(180deg, transparent 8%, #000 26%, #000 72%, transparent 100%);
       filter:drop-shadow(0 0 6px rgba(255,40,50,.9)); animation:crBreathe 7s ease-in-out infinite; }
   @keyframes crBreathe{ 0%,100%{ opacity:.28; } 50%{ opacity:.5; } }
-  .cr-floor{ left:0; right:0; bottom:0; height:38%;
+  .cr-floor{ left:0; right:0; bottom:0; height:calc(106% - var(--floor));
       background:linear-gradient(180deg, rgba(255,60,70,.14) 0, transparent 3px, transparent 40%, rgba(0,0,0,.55) 100%),
                  linear-gradient(90deg, transparent 0%, rgba(255,255,255,.05) 50%, transparent 100%) no-repeat;
       background-size:100% 100%, 40% 100%; border-top:1px solid rgba(255,70,80,.28); animation:crShimmer 14s ease-in-out infinite alternate; }
@@ -633,21 +632,22 @@ export const CAR_REVEAL_CSS = `
   .cr-arrow:focus-visible{ outline:1px solid rgba(255,255,255,.6); outline-offset:4px; border-radius:6px; }
 
   /* centred caption at the foot, like a magazine cover */
-  .cr-caption{ position:absolute; z-index:2; left:50%; bottom:clamp(36px, 7vh, 72px); translate:-50% 0; width:min(760px, 90%); text-align:center; pointer-events:none; }
+  /* Laid out like a product page: headline, one line under it, a pill button,
+     all above the car */
+  .cr-caption{ position:absolute; z-index:2; left:50%; top:calc(var(--sh-head-h, 77px) + clamp(22px, 5.5vh, 56px)); translate:-50% 0; width:min(820px, 90%); text-align:center; pointer-events:none; animation:crFade .9s ease both; }
   .cr-caption button{ pointer-events:auto; }
   .cr-stage.cr-empty .cr-caption{ position:static; translate:none; padding:0 0 56px; }
-  .cr-eyebrow{ font-size:11.5px; font-weight:700; letter-spacing:2.6px; text-transform:uppercase; color:rgba(255,255,255,.8); margin-bottom:12px; animation:crFade 1s ease both; }
   @keyframes crFade{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:none; } }
-  .cr-caption h1{ margin:0; font-size:clamp(28px, 3.2vw, 46px); font-weight:600; letter-spacing:-.6px; line-height:1.1; text-shadow:0 2px 30px rgba(0,0,0,.5); }
-  .cr-caption p{ margin:10px auto 0; max-width:540px; font-size:14.5px; line-height:1.55; color:rgba(255,255,255,.72); }
-  .cr-links{ display:flex; justify-content:center; flex-wrap:wrap; gap:8px 26px; margin-top:18px; }
-  .cr-links button{ background:none; border:none; padding:2px 0; color:#fff; font:inherit; font-size:14px; font-weight:600; cursor:pointer; border-bottom:1px solid rgba(255,255,255,.7); transition:border-color .2s, color .2s; }
-  .cr-links button:hover{ color:#FFB733; border-bottom-color:#FFB733; }
-  .cr-hint{ position:absolute; z-index:2; left:50%; top:calc(var(--floor) - var(--car-w) * 0.2667); translate:-50% -100%; font-size:12px; font-weight:600; color:rgba(255,255,255,.75); padding:6px 14px; border-radius:99px; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.16); backdrop-filter:blur(8px); white-space:nowrap; pointer-events:none; animation:crFade .8s 1.2s ease both; }
+  .cr-caption h1{ margin:0; font-size:clamp(34px, 3.9vw, 56px); font-weight:600; letter-spacing:-.01em; line-height:1.07; text-shadow:0 2px 30px rgba(0,0,0,.45); }
+  .cr-caption p{ margin:6px auto 0; max-width:720px; font-size:clamp(18px, 1.95vw, 28px); font-weight:400; line-height:1.15; letter-spacing:.005em; color:rgba(255,255,255,.88); text-wrap:balance; }
+  .cr-cta{ display:flex; justify-content:center; flex-wrap:wrap; gap:14px; margin-top:clamp(16px, 1.6vw, 22px); }
+  .cr-cta button{ background:#FF8C00; color:#fff; border:1px solid #FF8C00; border-radius:980px; padding:11px 22px; font:inherit; font-size:17px; font-weight:500; line-height:1.18; cursor:pointer; transition:background .2s, border-color .2s; }
+  .cr-cta button:hover{ background:#FFA500; border-color:#FFA500; }
+  .cr-cta button:focus-visible{ outline:2px solid #fff; outline-offset:3px; }
+  .cr-hint{ position:absolute; z-index:2; left:50%; top:calc(var(--floor) + clamp(18px, 4vh, 40px)); translate:-50% 0; font-size:12px; font-weight:600; color:rgba(255,255,255,.75); padding:6px 14px; border-radius:99px; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.16); backdrop-filter:blur(8px); white-space:nowrap; pointer-events:none; animation:crFade .8s 1.2s ease both; }
 
   @media(max-width:900px){
     .cr-stage{ --car-w:82vw; --floor:60%; }
-    .cr-caption{ bottom:46px; }
   }
   @media(max-width:600px){
     .cr-stage{ --car-w:80vw; min-height:560px; max-height:820px; }
@@ -655,8 +655,7 @@ export const CAR_REVEAL_CSS = `
     .cr-arrow.back{ left:0; }
     .cr-arrow.fwd{ right:0; }
     .cr-arrow svg{ width:10px; height:34px; }
-    .cr-eyebrow{ font-size:10px; letter-spacing:1.9px; }
-    .cr-caption p{ font-size:13.5px; }
+    .cr-cta button{ font-size:15px; padding:10px 20px; }
     .cr-hint{ font-size:11px; }
   }
   @media (prefers-reduced-motion: reduce){

@@ -67,8 +67,7 @@ export function Home() {
     {/* Edge to edge, under the see-through header */}
     <div className="sh-home-hero">
       <CarReveal cars={settings.hero_cars} onOpen={id => navigate(`/product/${id}`)}
-        title={settings.hero_title} subtitle={settings.hero_subtitle}
-        links={[{ label: 'Shop all toys', onClick: () => navigate('/products') }, { label: 'Shop by age', onClick: () => navigate('/shop-by-age') }]} />
+        slides={(settings.hero_slides || []).map(sl => ({ ...sl, onClick: sl?.link ? () => navigate(sl.link) : null }))} />
     </div>
     <div className="sh-wrap">
 
@@ -125,21 +124,29 @@ export function ByAge() {
 }
 
 // ── Product listing with filters ────────────────────────────────────────────────
+// Pages the homepage buttons open: the product list with its order set
+export const LISTS = {
+  '/new-arrivals': { title: 'New arrivals', sort: 'new' },
+  '/best-sellers': { title: 'Best sellers', sort: 'best' },
+}
+
 export function Listing() {
   const { products, loading, loc, navigate } = useShop()
+  const preset = LISTS[loc.path]
+  const base = preset ? loc.path : '/products'
   const params = new URLSearchParams(loc.search)
   const q = params.get('q') || ''
   const cat = params.get('cat') || ''
   const brand = params.get('brand') || ''
   const age = params.get('age') || ''
-  const sort = params.get('sort') || 'new'
+  const sort = params.get('sort') || preset?.sort || 'new'
   const minP = params.get('min') || ''
   const maxP = params.get('max') || ''
 
   const setParam = (k, v) => {
     const p = new URLSearchParams(loc.search)
     if (v) p.set(k, v); else p.delete(k)
-    navigate(`/products${p.toString() ? '?' + p.toString() : ''}`)
+    navigate(`${base}${p.toString() ? '?' + p.toString() : ''}`)
   }
 
   const brands = useMemo(() => Array.from(new Set(products.map(p => p.brand).filter(Boolean))).sort(), [products])
@@ -159,6 +166,11 @@ export function Listing() {
     if (sort === 'price-asc') r = [...r].sort((a, b) => num(a.sell_price) - num(b.sell_price))
     else if (sort === 'price-desc') r = [...r].sort((a, b) => num(b.sell_price) - num(a.sell_price))
     else if (sort === 'rating') r = [...r].sort((a, b) => num(b.avg_rating) - num(a.avg_rating) || num(b.review_count) - num(a.review_count))
+    else if (sort === 'best') {
+      // best_rank: 1 for the most sold. Unsold toys follow, top rated first.
+      const rank = p => (num(p.best_rank) > 0 ? num(p.best_rank) : Infinity)
+      r = [...r].sort((a, b) => rank(a) - rank(b) || num(b.avg_rating) - num(a.avg_rating) || (b.featured ? 1 : 0) - (a.featured ? 1 : 0))
+    }
     return r
   }, [products, q, cat, brand, age, sort, minP, maxP])
 
@@ -167,7 +179,7 @@ export function Listing() {
   return (
     <div className="sh-wrap">
       <h1 className="sh-h2" style={{ fontSize: 24 }}>
-        {q ? `Results for “${q}”` : age ? `Toys for ages ${age}` : cat || 'All toys'}
+        {q ? `Results for “${q}”` : age ? `Toys for ages ${age}` : cat || preset?.title || 'All toys'}
       </h1>
 
       <div className="sh-toolbar">
@@ -186,8 +198,9 @@ export function Listing() {
           <option value="price-asc">Price: low to high</option>
           <option value="price-desc">Price: high to low</option>
           <option value="rating">Top rated</option>
+          <option value="best">Best sellers</option>
         </select>
-        {hasFilters && <button className="sh-chip" onClick={() => navigate('/products')}>Clear filters</button>}
+        {hasFilters && <button className="sh-chip" onClick={() => navigate(base)}>Clear filters</button>}
         <span style={{ marginLeft: 'auto', color: '#9a9186', fontSize: 13 }}>{list.length} item{list.length === 1 ? '' : 's'}</span>
       </div>
 

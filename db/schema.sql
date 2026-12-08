@@ -698,19 +698,28 @@ create table if not exists customer_profiles (
 );
 
 -- Safe, public view of products. cost_price is deliberately NOT selected, so it
--- is never exposed. Includes review aggregates for "top rated" sorting.
+-- is never exposed. Includes review aggregates for "top rated" sorting and a
+-- sales rank for "best sellers".
 drop view if exists shop_products;
 create view shop_products as
   select p.id, p.name, p.category, p.age_range, p.brand, p.sku, p.stock_qty, p.sell_price, p.sale_price,
          p.description, p.photo_url, p.images, p.safety_warnings, p.battery, p.materials, p.video_url,
          p.featured, p.badge, p.created_at,
          coalesce(r.avg_rating, 0) as avg_rating,
-         coalesce(r.review_count, 0) as review_count
+         coalesce(r.review_count, 0) as review_count,
+         b.best_rank
   from products p
   left join (
     select product_id, round(avg(rating)::numeric, 2) as avg_rating, count(*) as review_count
     from product_reviews where approved group by product_id
   ) r on r.product_id = p.id
+  -- For the Best sellers page: 1 = the most units sold. Only the place in the
+  -- line-up is public, never how many were sold.
+  left join (
+    select product_id, row_number() over (order by sum(qty) desc, max(order_date) desc) as best_rank
+    from orders where product_id is not null and coalesce(status, '') <> 'cancelled'
+    group by product_id
+  ) b on b.product_id = p.id
   where coalesce(p.discontinued, false) = false;
 
 -- Check a coupon without exposing the coupon list. The API calls this for

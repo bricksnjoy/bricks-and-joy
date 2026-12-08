@@ -5,7 +5,7 @@ import {
   BRAND, previewAllowed, num, effPrice, DEFAULT_SETTINGS, mergeSettings,
   ShopContext, Header, Footer, ShopStyles, CartDrawer, readCart, writeCart, readWish, writeWish, Logo,
 } from './core'
-import { Home, ByAge, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, AccountPage, Wishlist } from './pages'
+import { Home, ByAge, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, AccountPage, Wishlist, LISTS } from './pages'
 
 const parseLoc = () => ({ path: (window.location.pathname.replace(/\/+$/, '') || '/'), search: window.location.search })
 
@@ -141,7 +141,7 @@ export default function Shop() {
   // ── route ─────────────────────────────────────────────────────────────────────
   let Page = Home
   if (loc.path === '/shop-by-age') Page = ByAge
-  else if (loc.path === '/products') Page = Listing
+  else if (loc.path === '/products' || LISTS[loc.path]) Page = Listing
   else if (loc.path.startsWith('/product/')) Page = ProductPage
   else if (loc.path === '/cart') Page = CartPage
   else if (loc.path === '/checkout') Page = CheckoutPage
