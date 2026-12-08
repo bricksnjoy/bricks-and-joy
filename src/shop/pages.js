@@ -263,7 +263,6 @@ export function Listing() {
           <option value="new">Newest</option>
           <option value="price-asc">Price: low to high</option>
           <option value="price-desc">Price: high to low</option>
-          <option value="rating">Top rated</option>
           <option value="best">Best sellers</option>
         </select>
         {hasFilters && <button className="sh-chip" onClick={() => navigate(base)}>Clear filters</button>}
@@ -278,132 +277,124 @@ export function Listing() {
 }
 
 // ── Product detail ──────────────────────────────────────────────────────────────
+// Laid out like a fashion house's product page: a large picture on one side,
+// and on the other a short, quiet column — name, price, the other versions of
+// the same set, the button, a few lines about it and folding rows of detail.
 export function ProductPage() {
-  const { products, loc, navigate, addToCart, user, signIn, wishlist, toggleWish } = useShop()
+  const { products, loc, navigate, addToCart, wishlist, toggleWish, settings } = useShop()
   const id = loc.path.split('/').pop()
   const [fetched, setFetched] = useState(null)
   const [qty, setQty] = useState(1)
-  const [reviews, setReviews] = useState([])
-  const [rForm, setRForm] = useState({ rating: 5, comment: '' })
-  const [rSaving, setRSaving] = useState(false)
   const [imgIdx, setImgIdx] = useState(0)
+  const [more, setMore] = useState(false)
+  const [open, setOpen] = useState(null)
   const p = products.find(x => String(x.id) === String(id)) || fetched
 
   useEffect(() => {
-    window.scrollTo(0, 0)
+    window.scrollTo(0, 0); setImgIdx(0); setQty(1); setMore(false); setOpen(null)
     if (!products.find(x => String(x.id) === String(id))) {
       supabase.from('shop_products').select('*').eq('id', id).single().then(({ data }) => setFetched(data || null))
     }
-    supabase.from('product_reviews').select('*').eq('product_id', id).eq('approved', true).order('created_at', { ascending: false }).then(({ data }) => setReviews(data || []))
   }, [id, products])
 
-  async function submitReview() {
-    if (!rForm.comment.trim()) return
-    setRSaving(true)
-    const payload = {
-      product_id: id, author_id: user?.id || null,
-      author_name: user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Customer',
-      rating: rForm.rating, comment: rForm.comment.trim(),
-    }
-    const { error } = await supabase.from('product_reviews').insert(payload)
-    setRSaving(false)
-    if (!error) { setReviews(r => [{ ...payload, created_at: new Date().toISOString() }, ...r]); setRForm({ rating: 5, comment: '' }) }
-    else alert('Could not post review: ' + error.message)
-  }
-
   if (!p) return <div className="sh-wrap"><div className="sh-spin" /></div>
-  const low = Number(p.stock_qty) > 0 && Number(p.stock_qty) <= 3
-  const avg = reviews.length ? reviews.reduce((s, r) => s + r.rating, 0) / reviews.length : num(p.avg_rating)
+  const gallery = Array.isArray(p.images) && p.images.length ? p.images : (p.photo_url ? [p.photo_url] : [])
+  const main = gallery[imgIdx] || gallery[0] || p.photo_url
+  const stock = Number(p.stock_qty) || 0
+  const soldOut = stock <= 0
+  const sale = onSale(p)
+  const wished = wishlist?.includes(p.id)
+  const versions = p.variant_group ? products.filter(x => x.variant_group === p.variant_group) : []
+  const longText = (p.description || '').length > 220
+  const details = [
+    p.brand && ['Brand', p.brand], p.age_range && ['Ages', p.age_range], p.category && ['Category', p.category],
+    p.sku && ['Item code', p.sku], p.materials && ['Materials', p.materials],
+  ].filter(Boolean)
+  const rows = [
+    details.length > 0 && { k: 'details', t: 'Product details', body: <dl className="pd-dl">{details.map(([a, b]) => <React.Fragment key={a}><dt>{a}</dt><dd>{b}</dd></React.Fragment>)}</dl> },
+    p.safety_warnings && { k: 'safety', t: 'Safety', body: <p>{p.safety_warnings}</p> },
+    p.battery && { k: 'battery', t: 'Batteries', body: <p>{p.battery}</p> },
+    p.video_url && { k: 'video', t: 'Demo video', body: <VideoEmbed url={p.video_url} /> },
+    { k: 'delivery', t: 'Delivery & gift wrapping', body: <p>Free delivery across the Maldives. Want it wrapped? Ask for gift wrapping when you check out and add a note for the card.</p> },
+  ].filter(Boolean)
+
   return (
-    <div className="sh-wrap">
-      <button className="sh-crumb" onClick={() => navigate('/products')}><ArrowLeft size={16} /> Back to toys</button>
-      <div className="sh-pd">
-        <div>
-          {(() => {
-            const gallery = (Array.isArray(p.images) && p.images.length ? p.images : (p.photo_url ? [p.photo_url] : []))
-            const main = gallery[imgIdx] || gallery[0] || p.photo_url
-            return (
-              <>
-                <ProductImage src={main} name={p.name} style={{ width: '100%', aspectRatio: '1/1', borderRadius: 20, border: '1px solid #f0ebe3' }} />
-                {gallery.length > 1 && (
-                  <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                    {gallery.map((src, i) => (
-                      <img key={i} src={src} alt="" onClick={() => setImgIdx(i)}
-                        style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, cursor: 'pointer', border: i === imgIdx ? '2px solid #FFA500' : '1px solid #eee' }} />
-                    ))}
-                  </div>
-                )}
-              </>
-            )
-          })()}
-          {p.video_url && <div style={{ marginTop: 14 }}><div style={{ fontSize: 12, fontWeight: 800, color: '#8a8278', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 7 }}><Sparkles size={14} color="#FFA500" /> Demo video</div><VideoEmbed url={p.video_url} /></div>}
-        </div>
+    <div className="pd">
+      <nav className="pd-crumbs">
+        <button onClick={() => navigate('/')}>Home</button><ChevronRight size={13} />
+        {p.category && <><button onClick={() => navigate(`/products?cat=${encodeURIComponent(p.category)}`)}>{p.category}</button><ChevronRight size={13} /></>}
+        <span>{p.name}</span>
+      </nav>
 
-        <div className="sh-pd-info">
-          {p.category && <span className="sh-cat">{p.category}</span>}
-          <h1>{p.name}</h1>
-          <Stars rating={avg} size={16} showValue count={reviews.length} />
-          <div className="sh-pd-price">
-            {money(effPrice(p))}
-            {onSale(p) && <><span className="sh-was" style={{ fontSize: 17 }}>{money(p.sell_price)}</span>
-              <span style={{ marginLeft: 8, fontSize: 13, fontWeight: 800, color: '#fff', background: '#E24B4A', padding: '3px 9px', borderRadius: 99 }}>Save {Math.round((1 - num(p.sale_price) / num(p.sell_price)) * 100)}%</span></>}
-          </div>
-          {p.brand && <div style={{ fontSize: 13.5, color: '#77706a' }}>Brand: {p.brand}{p.age_range ? ` · Ages ${p.age_range}` : ''}</div>}
-          {low && <div className="sh-low" style={{ marginTop: 6 }}>Only {p.stock_qty} left in stock</div>}
-
-          <div style={{ display: 'flex', gap: 12, alignItems: 'center', margin: '20px 0 8px' }}>
-            <QtyStepper qty={qty} onChange={setQty} max={Number(p.stock_qty) || 99} />
-            <button className="sh-btn sh-btn-o" style={{ flex: 1, justifyContent: 'center' }} onClick={() => addToCart(p, qty)}>
-              Add to cart · {money(effPrice(p) * qty)}
-            </button>
-            <button className="sh-btn" title="Save to wishlist" onClick={() => toggleWish(p.id)}
-              style={{ border: '1px solid #e6e0d6', background: '#fff', padding: '13px 15px' }}>
-              <Heart size={18} color={wishlist?.includes(p.id) ? '#E24B4A' : '#77706a'} fill={wishlist?.includes(p.id) ? '#E24B4A' : 'none'} />
-            </button>
-          </div>
-
-          {p.description && <div className="sh-panel"><h3><Boxes size={14} color="#FFA500" /> About this toy</h3><p>{p.description}</p></div>}
-          {p.safety_warnings && <div className="sh-panel sh-warn"><h3><ShieldCheck size={14} color="#c0800a" /> Safety warnings</h3><p>{p.safety_warnings}</p></div>}
-          {p.battery && <div className="sh-panel"><h3><BatteryCharging size={14} color="#FFA500" /> Batteries</h3><p>{p.battery}</p></div>}
-          {p.materials && <div className="sh-panel"><h3><Package size={14} color="#FFA500" /> Materials</h3><p>{p.materials}</p></div>}
-        </div>
-      </div>
-
-      {/* Reviews */}
-      <div style={{ marginTop: 40, maxWidth: 760 }}>
-        <h2 className="sh-h2" style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Star size={18} color="#f5a623" fill="#f5a623" /> Reviews</h2>
-        <div className="sh-card2">
-          {user ? (
-            <>
-              <div className="hd">Write a review</div>
-              <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
-                {[1, 2, 3, 4, 5].map(n => (
-                  <button key={n} onClick={() => setRForm(f => ({ ...f, rating: n }))} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2 }}>
-                    <Star size={26} color="#f5a623" fill={n <= rForm.rating ? '#f5a623' : 'none'} />
-                  </button>
-                ))}
-              </div>
-              <Field label="Your review"><textarea rows={3} value={rForm.comment} onChange={e => setRForm(f => ({ ...f, comment: e.target.value }))} placeholder="What did you think?" /></Field>
-              <button className="sh-btn sh-btn-o" disabled={rSaving || !rForm.comment.trim()} onClick={submitReview}>{rSaving ? 'Posting…' : 'Post review'}</button>
-            </>
-          ) : (
-            <div style={{ textAlign: 'center', padding: '6px 0' }}>
-              <p style={{ color: '#77706a', margin: '0 0 12px', fontSize: 14 }}>Sign in with Google to leave a review.</p>
-              <button className="sh-btn sh-btn-d" onClick={signIn}>Sign in with Google</button>
+      <div className="pd-main">
+        <div className="pd-media">
+          <div className="pd-pic"><ProductImage src={main} name={p.name} style={{ width: '100%', height: '100%', padding: '8%' }} /></div>
+          {gallery.length > 1 && (
+            <div className="pd-thumbs">
+              {gallery.map((src, i) => (
+                <button key={i} className={i === imgIdx ? 'on' : ''} onClick={() => setImgIdx(i)} aria-label={`Picture ${i + 1}`}><img src={src} alt="" /></button>
+              ))}
             </div>
           )}
         </div>
 
-        {reviews.length === 0 ? <p style={{ color: '#9a9186' }}>No reviews yet — be the first!</p> : reviews.map((r, i) => (
-          <div key={i} className="sh-review">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-              <b style={{ fontSize: 14 }}>{r.author_name || 'Customer'}</b>
-              <span style={{ fontSize: 12, color: '#b8ab97' }}>{(r.created_at || '').slice(0, 10)}</span>
+        <div className="pd-info">
+          <div className="pd-col">
+            {(isNew(p) || sale || p.badge) && (
+              <div className="pd-badges">
+                {isNew(p) && <span className="pd-badge new">New</span>}
+                {sale && <span className="pd-badge sale">Save {Math.round((1 - num(p.sale_price) / num(p.sell_price)) * 100)}%</span>}
+                {p.badge && <span className="pd-badge">{p.badge}</span>}
+              </div>
+            )}
+            <div className="pd-top">
+              <span className="pd-code">{p.sku || p.brand || p.category || ''}</span>
+              <button className="pd-heart" title={wished ? 'Remove from wishlist' : 'Save to wishlist'} onClick={() => toggleWish(p.id)}>
+                <Heart size={18} color={wished ? '#C64F2D' : '#1d1a16'} fill={wished ? '#C64F2D' : 'none'} strokeWidth={1.5} />
+              </button>
             </div>
-            <Stars rating={r.rating} size={13} />
-            {r.comment && <p style={{ fontSize: 14, color: '#4b453f', margin: '6px 0 0', lineHeight: 1.6 }}>{r.comment}</p>}
+            <h1>{p.name}</h1>
+            <div className="pd-price">{money(effPrice(p))}{sale && <s>{money(p.sell_price)}</s>}</div>
+
+            {versions.length > 1 && (
+              <div className="pd-versions">
+                <div className="pd-vhead"><span>Versions</span><span>{p.variant_label || ''}</span></div>
+                <div className="pd-vlist">
+                  {versions.map(v => (
+                    <button key={v.id} className={String(v.id) === String(p.id) ? 'on' : ''} title={v.variant_label || v.name} onClick={() => navigate(`/product/${v.id}`)}>
+                      <ProductImage src={v.photo_url} name={v.variant_label || v.name} style={{ width: '100%', height: '100%', padding: 4 }} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {settings.show_stock && !soldOut && <div className="pd-stock">{stock <= 3 ? `Only ${stock} left` : `${stock} in stock`}</div>}
+
+            <div className="pd-buy">
+              {!soldOut && <QtyStepper qty={qty} onChange={setQty} max={stock || 99} />}
+              <button className="pd-add" disabled={soldOut} onClick={() => addToCart(p, qty)}>
+                {soldOut ? 'Sold out' : `Add to cart · ${money(effPrice(p) * qty)}`}
+              </button>
+            </div>
+
+            {p.description && (
+              <div className="pd-desc">
+                <p className={longText && !more ? 'clip' : ''}>{p.description}</p>
+                {longText && <button onClick={() => setMore(m => !m)}>{more ? 'Read less' : 'Read more'}</button>}
+              </div>
+            )}
+
+            <div className="pd-rows">
+              {rows.map(r => (
+                <div key={r.k} className={'pd-row' + (open === r.k ? ' open' : '')}>
+                  <button onClick={() => setOpen(o => (o === r.k ? null : r.k))}>{r.t}<i aria-hidden="true" /></button>
+                  {open === r.k && <div className="pd-rowbody">{r.body}</div>}
+                </div>
+              ))}
+            </div>
           </div>
-        ))}
+        </div>
       </div>
     </div>
   )

@@ -60,6 +60,8 @@ export const DEFAULT_SETTINGS = {
   instagram: INSTAGRAM,
   whatsapp: WHATSAPP,
   free_delivery_over: 0,
+  // Product pages say how many are left only when this is switched on
+  show_stock: false,
   // The homepage hero: each real car turns into its LEGO version. Edited in the
   // back office → Website → Homepage cars. bg: one of HERO_BACKGROUNDS or an image URL.
   hero_cars: [
@@ -180,12 +182,11 @@ export function VideoEmbed({ url }) {
 // — the text stays put, so a row of cards does not jitter as the cursor crosses
 // it.
 export function ProductCard({ p }) {
-  const { navigate, addToCart, wishlist, toggleWish } = useShop()
+  const { navigate, addToCart, wishlist, toggleWish, settings } = useShop()
   const low = Number(p.stock_qty) > 0 && Number(p.stock_qty) <= 3
   const sale = onSale(p)
   const wished = wishlist?.includes(p.id)
   const tag = p.badge || (sale ? `Save ${Math.round((1 - num(p.sale_price) / num(p.sell_price)) * 100)}%` : null)
-  const rated = Number(p.review_count) > 0
   return (
     <div className="sh-card" onClick={() => navigate(`/product/${p.id}`)}>
       <div className="sh-photo">
@@ -194,22 +195,12 @@ export function ProductCard({ p }) {
         <button className="sh-heart" title={wished ? 'Remove from wishlist' : 'Save to wishlist'} onClick={e => { e.stopPropagation(); toggleWish(p.id) }}>
           <Heart size={17} color={wished ? '#E24B4A' : '#9a9186'} fill={wished ? '#E24B4A' : 'none'} />
         </button>
-        {/* The rating rides on the picture as a chip, the way the back office
-            shows a product's numbers, so the words below stay to the point. */}
-        {rated && (
-          <div className="sh-ratewrap">
-            <span className="sh-rate">
-              <Star size={12} color="#f5a623" fill="#f5a623" />
-              {num(p.avg_rating).toFixed(1)} ({p.review_count})
-            </span>
-          </div>
-        )}
       </div>
 
       <div className="bd">
         <span className="sh-name">{p.name}</span>
         {p.category && <span className="sh-cat">{p.category}</span>}
-        {low && <span className="sh-low">Only {p.stock_qty} left</span>}
+        {low && settings?.show_stock && <span className="sh-low">Only {p.stock_qty} left</span>}
         <div className="sh-buyrow">
           <span className="sh-price">{money(effPrice(p))}{sale && <span className="sh-was">{money(p.sell_price)}</span>}</span>
           <button className="sh-buy" title="Add to cart" onClick={e => { e.stopPropagation(); addToCart(p) }}>
@@ -754,6 +745,68 @@ export function ShopStyles() {
     .do-words i{ width:4px; height:4px; border-radius:50%; background:#C64F2D; }
     .do-hint{ position:absolute; z-index:3; right:calc(var(--h) + 16px); top:50%; translate:0 -50%; font-size:11.5px; font-weight:500; letter-spacing:.04em; color:rgba(242,231,203,.7); pointer-events:none; animation:shFade .6s 1s both; }
     @media(max-width:640px){ .do{ --h:clamp(84px, 24vw, 110px); } .do-words{ flex-direction:column; gap:6px; } .do-words i{ display:none; } .do-words span{ font-size:12px; } }
+
+    /* Product page */
+    .pd{ padding:0 0 clamp(40px, 6vw, 80px); }
+    .pd-crumbs{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:14px clamp(16px, 2.6vw, 40px); border-bottom:1px solid rgba(29,26,22,.1); font-size:13px; color:#6d6458; }
+    .pd-crumbs button{ background:none; border:none; padding:0; font:inherit; color:#1d1a16; cursor:pointer; }
+    .pd-crumbs button:hover{ text-decoration:underline; }
+    .pd-crumbs span{ color:#6d6458; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:60vw; }
+    .pd-main{ display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); align-items:start; }
+    .pd-media{ position:sticky; top:var(--sh-head-h, 77px); }
+    .pd-pic{ background:#fff; height:calc(100vh - var(--sh-head-h, 77px) - 48px); min-height:420px; max-height:900px; }
+    .pd-media:has(.pd-thumbs) .pd-pic{ height:calc(100vh - var(--sh-head-h, 77px) - 148px); }
+    .pd-thumbs{ display:flex; gap:8px; padding:10px clamp(16px, 2.6vw, 40px) 0; overflow-x:auto; }
+    .pd-thumbs button{ flex:0 0 auto; width:76px; height:76px; padding:0; border:1px solid transparent; background:#fff; cursor:pointer; opacity:.7; transition:opacity .2s, border-color .2s; }
+    .pd-thumbs button.on, .pd-thumbs button:hover{ opacity:1; border-color:#1d1a16; }
+    .pd-thumbs img{ width:100%; height:100%; object-fit:contain; padding:6px; box-sizing:border-box; display:block; }
+    .pd-info{ display:flex; justify-content:center; min-height:calc(100vh - var(--sh-head-h, 77px) - 48px); align-items:center; padding:clamp(28px, 4vw, 56px) clamp(20px, 4vw, 64px); }
+    .pd-col{ width:100%; max-width:400px; color:#1d1a16; }
+    .pd-badges{ display:flex; gap:8px; margin-bottom:16px; }
+    .pd-badge{ font-size:12px; font-weight:500; padding:6px 14px; border-radius:6px; background:#1d1a16; color:#F2E7CB; }
+    .pd-badge.new{ background:#C64F2D; color:#fff; }
+    .pd-badge.sale{ background:#E24B4A; color:#fff; }
+    .pd-top{ display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    .pd-code{ font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:#6d6458; }
+    .pd-heart{ background:none; border:none; padding:4px; cursor:pointer; display:flex; }
+    .pd-col h1{ margin:6px 0 0; font-size:clamp(22px, 1.9vw, 30px); font-weight:400; line-height:1.25; letter-spacing:-.01em; }
+    .pd-price{ margin-top:10px; font-size:17px; }
+    .pd-price s{ margin-left:10px; color:#a59a8b; font-size:15px; }
+    .pd-versions{ margin-top:24px; }
+    .pd-vhead{ display:flex; justify-content:space-between; font-size:13px; margin-bottom:10px; }
+    .pd-vhead span:last-child{ color:#6d6458; }
+    .pd-vlist{ display:flex; gap:8px; flex-wrap:wrap; }
+    .pd-vlist button{ width:54px; height:54px; padding:0; background:#fff; border:1px solid rgba(29,26,22,.12); cursor:pointer; }
+    .pd-vlist button.on{ border:1.5px solid #1d1a16; }
+    .pd-stock{ margin-top:18px; font-size:13px; color:#C64F2D; }
+    .pd-buy{ display:flex; gap:10px; align-items:stretch; margin-top:24px; }
+    .pd-buy .sh-qty{ background:#fff; border-radius:980px; border-color:rgba(29,26,22,.18); padding:0 4px; }
+    .pd-buy .sh-qty button{ background:transparent; }
+    .pd-add{ flex:1; background:#1d1a16; color:#fff; border:none; border-radius:980px; padding:14px 22px; font:inherit; font-size:14.5px; cursor:pointer; transition:background .2s; }
+    .pd-add:hover{ background:#C64F2D; }
+    .pd-add:disabled{ background:#a59a8b; cursor:default; }
+    .pd-desc{ margin-top:34px; font-size:13.5px; line-height:1.7; color:#4b453f; }
+    .pd-desc p{ margin:0; white-space:pre-line; }
+    .pd-desc p.clip{ display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; -webkit-mask:linear-gradient(180deg,#000 55%,transparent); mask:linear-gradient(180deg,#000 55%,transparent); }
+    .pd-desc button{ margin-top:8px; background:none; border:none; padding:0 0 1px; border-bottom:1px solid #1d1a16; font:inherit; font-size:13.5px; color:#1d1a16; cursor:pointer; }
+    .pd-rows{ margin-top:28px; border-top:1px solid rgba(29,26,22,.14); }
+    .pd-row{ border-bottom:1px solid rgba(29,26,22,.14); }
+    .pd-row > button{ width:100%; display:flex; align-items:center; justify-content:space-between; background:none; border:none; padding:18px 0; font:inherit; font-size:13.5px; color:#1d1a16; cursor:pointer; text-align:left; }
+    .pd-row > button i{ position:relative; width:12px; height:12px; }
+    .pd-row > button i::before, .pd-row > button i::after{ content:''; position:absolute; left:0; right:0; top:50%; height:1px; background:#1d1a16; transition:transform .25s; }
+    .pd-row > button i::after{ transform:rotate(90deg); }
+    .pd-row.open > button i::after{ transform:rotate(0deg); }
+    .pd-rowbody{ padding:0 0 18px; font-size:13.5px; line-height:1.7; color:#4b453f; animation:shFade .25s ease; }
+    .pd-rowbody p{ margin:0; white-space:pre-line; }
+    .pd-dl{ display:grid; grid-template-columns:auto 1fr; gap:6px 18px; margin:0; }
+    .pd-dl dt{ color:#6d6458; } .pd-dl dd{ margin:0; }
+    @media(max-width:900px){
+      .pd-main{ grid-template-columns:1fr; }
+      .pd-media{ position:static; }
+      .pd-pic{ height:auto; aspect-ratio:1/1; min-height:0; }
+      .pd-info{ min-height:0; padding:24px 18px 0; }
+      .pd-col{ max-width:none; }
+    }
 
     .sh-footer{ background:#0d1b2a; color:#fff; margin-top:auto; }
     .sh-footer-in{ max-width:min(2200px, 94%); margin:0 auto; padding:40px 18px 24px; display:grid; grid-template-columns:2fr 1fr 1fr; gap:24px; }

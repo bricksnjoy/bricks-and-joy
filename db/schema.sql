@@ -704,7 +704,7 @@ drop view if exists shop_products;
 create view shop_products as
   select p.id, p.name, p.category, p.age_range, p.brand, p.sku, p.stock_qty, p.sell_price, p.sale_price,
          p.description, p.photo_url, p.images, p.safety_warnings, p.battery, p.materials, p.video_url,
-         p.featured, p.badge, p.created_at,
+         p.featured, p.badge, p.created_at, p.variant_group, p.variant_label,
          coalesce(r.avg_rating, 0) as avg_rating,
          coalesce(r.review_count, 0) as review_count,
          b.best_rank

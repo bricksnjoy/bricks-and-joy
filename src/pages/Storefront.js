@@ -195,6 +195,14 @@ export default function Storefront() {
             </div>
           </Section>
 
+          <Section title="Product pages">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, cursor: 'pointer' }}>
+              <input type="checkbox" checked={!!settings.show_stock} onChange={e => set('show_stock', e.target.checked)} style={{ width: 17, height: 17, accentColor: '#FFA500' }} />
+              Show customers how many are left in stock
+            </label>
+            <div style={{ fontSize: 12.5, color: '#888', marginTop: 6 }}>Off: customers never see stock numbers.</div>
+          </Section>
+
           <Section title="Homepage cars — real to LEGO">
             <HeroCarsEditor cars={settings.hero_cars} onChange={v => set('hero_cars', v)} toast={toast} />
           </Section>
