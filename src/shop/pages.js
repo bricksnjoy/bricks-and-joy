@@ -285,13 +285,12 @@ export function ProductPage() {
   const id = loc.path.split('/').pop()
   const [fetched, setFetched] = useState(null)
   const [qty, setQty] = useState(1)
-  const [imgIdx, setImgIdx] = useState(0)
   const [more, setMore] = useState(false)
   const [open, setOpen] = useState(null)
   const p = products.find(x => String(x.id) === String(id)) || fetched
 
   useEffect(() => {
-    window.scrollTo(0, 0); setImgIdx(0); setQty(1); setMore(false); setOpen(null)
+    window.scrollTo(0, 0); setQty(1); setMore(false); setOpen(null)
     if (!products.find(x => String(x.id) === String(id))) {
       supabase.from('shop_products').select('*').eq('id', id).single().then(({ data }) => setFetched(data || null))
     }
@@ -299,7 +298,7 @@ export function ProductPage() {
 
   if (!p) return <div className="sh-wrap"><div className="sh-spin" /></div>
   const gallery = Array.isArray(p.images) && p.images.length ? p.images : (p.photo_url ? [p.photo_url] : [])
-  const main = gallery[imgIdx] || gallery[0] || p.photo_url
+  const main = gallery[0] || p.photo_url
   const stock = Number(p.stock_qty) || 0
   const soldOut = stock <= 0
   const sale = onSale(p)
@@ -320,22 +319,13 @@ export function ProductPage() {
 
   return (
     <div className="pd">
-      <nav className="pd-crumbs">
-        <button onClick={() => navigate('/')}>Home</button><ChevronRight size={13} />
-        {p.category && <><button onClick={() => navigate(`/products?cat=${encodeURIComponent(p.category)}`)}>{p.category}</button><ChevronRight size={13} /></>}
-        <span>{p.name}</span>
-      </nav>
-
       <div className="pd-main">
+        {/* Every picture full height, one under the other: the pictures scroll
+            past while the details beside them stay put */}
         <div className="pd-media">
-          <div className="pd-pic"><ProductImage src={main} name={p.name} style={{ width: '100%', height: '100%', padding: '8%' }} /></div>
-          {gallery.length > 1 && (
-            <div className="pd-thumbs">
-              {gallery.map((src, i) => (
-                <button key={i} className={i === imgIdx ? 'on' : ''} onClick={() => setImgIdx(i)} aria-label={`Picture ${i + 1}`}><img src={src} alt="" /></button>
-              ))}
-            </div>
-          )}
+          {(gallery.length ? gallery : [main]).map((src, i) => (
+            <div key={i} className="pd-pic"><ProductImage src={src} name={i ? '' : p.name} style={{ width: '100%', height: '100%', padding: '7%' }} /></div>
+          ))}
         </div>
 
         <div className="pd-info">

@@ -747,65 +747,60 @@ export function ShopStyles() {
     @media(max-width:640px){ .do{ --h:clamp(84px, 24vw, 110px); } .do-words{ flex-direction:column; gap:6px; } .do-words i{ display:none; } .do-words span{ font-size:12px; } }
 
     /* Product page */
-    .pd{ padding:0 0 clamp(40px, 6vw, 80px); }
-    .pd-crumbs{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:14px clamp(16px, 2.6vw, 40px); border-bottom:1px solid rgba(29,26,22,.1); font-size:13px; color:#6d6458; }
-    .pd-crumbs button{ background:none; border:none; padding:0; font:inherit; color:#1d1a16; cursor:pointer; }
-    .pd-crumbs button:hover{ text-decoration:underline; }
-    .pd-crumbs span{ color:#6d6458; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:60vw; }
-    .pd-main{ display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); align-items:start; }
-    .pd-media{ position:sticky; top:var(--sh-head-h, 77px); }
-    .pd-pic{ background:#fff; height:calc(100vh - var(--sh-head-h, 77px) - 48px); min-height:420px; max-height:900px; }
-    .pd-media:has(.pd-thumbs) .pd-pic{ height:calc(100vh - var(--sh-head-h, 77px) - 148px); }
-    .pd-thumbs{ display:flex; gap:8px; padding:10px clamp(16px, 2.6vw, 40px) 0; overflow-x:auto; }
-    .pd-thumbs button{ flex:0 0 auto; width:76px; height:76px; padding:0; border:1px solid transparent; background:#fff; cursor:pointer; opacity:.7; transition:opacity .2s, border-color .2s; }
-    .pd-thumbs button.on, .pd-thumbs button:hover{ opacity:1; border-color:#1d1a16; }
-    .pd-thumbs img{ width:100%; height:100%; object-fit:contain; padding:6px; box-sizing:border-box; display:block; }
-    .pd-info{ display:flex; justify-content:center; min-height:calc(100vh - var(--sh-head-h, 77px) - 48px); align-items:center; padding:clamp(28px, 4vw, 56px) clamp(20px, 4vw, 64px); }
-    .pd-col{ width:100%; max-width:400px; color:#1d1a16; }
+    .pd{ padding:0; }
+    .pd-main{ display:grid; grid-template-columns:minmax(0, 3fr) minmax(0, 2fr); align-items:start; }
+    .pd-media{ display:flex; flex-direction:column; gap:4px; }
+    .pd-pic{ background:#fff; height:calc(100vh - var(--sh-head-h, 77px)); min-height:480px; }
+    .pd-info{ position:sticky; top:var(--sh-head-h, 77px); height:calc(100vh - var(--sh-head-h, 77px)); min-height:480px; overflow-y:auto; display:flex; padding:clamp(28px, 4vw, 64px) clamp(24px, 4vw, 72px); box-sizing:border-box; scrollbar-width:none; }
+    .pd-info::-webkit-scrollbar{ display:none; }
+    .pd-col{ width:100%; max-width:470px; margin:auto; color:#1d1a16; }
     .pd-badges{ display:flex; gap:8px; margin-bottom:16px; }
-    .pd-badge{ font-size:12px; font-weight:500; padding:6px 14px; border-radius:6px; background:#1d1a16; color:#F2E7CB; }
+    .pd-badge{ font-size:13px; font-weight:500; padding:7px 16px; border-radius:6px; background:#1d1a16; color:#F2E7CB; }
     .pd-badge.new{ background:#C64F2D; color:#fff; }
     .pd-badge.sale{ background:#E24B4A; color:#fff; }
     .pd-top{ display:flex; align-items:center; justify-content:space-between; gap:12px; }
-    .pd-code{ font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:#6d6458; }
+    .pd-code{ font-size:12.5px; letter-spacing:.12em; text-transform:uppercase; color:#6d6458; }
     .pd-heart{ background:none; border:none; padding:4px; cursor:pointer; display:flex; }
-    .pd-col h1{ margin:6px 0 0; font-size:clamp(22px, 1.9vw, 30px); font-weight:400; line-height:1.25; letter-spacing:-.01em; }
-    .pd-price{ margin-top:10px; font-size:17px; }
-    .pd-price s{ margin-left:10px; color:#a59a8b; font-size:15px; }
+    .pd-col h1{ margin:8px 0 0; font-size:clamp(28px, 2.4vw, 40px); font-weight:400; line-height:1.25; letter-spacing:-.01em; }
+    .pd-price{ margin-top:12px; font-size:21px; }
+    .pd-price s{ margin-left:10px; color:#a59a8b; font-size:17px; }
     .pd-versions{ margin-top:24px; }
-    .pd-vhead{ display:flex; justify-content:space-between; font-size:13px; margin-bottom:10px; }
+    .pd-vhead{ display:flex; justify-content:space-between; font-size:15px; margin-bottom:10px; }
     .pd-vhead span:last-child{ color:#6d6458; }
     .pd-vlist{ display:flex; gap:8px; flex-wrap:wrap; }
-    .pd-vlist button{ width:54px; height:54px; padding:0; background:#fff; border:1px solid rgba(29,26,22,.12); cursor:pointer; }
+    .pd-vlist button{ width:62px; height:62px; padding:0; background:#fff; border:1px solid rgba(29,26,22,.12); cursor:pointer; }
     .pd-vlist button.on{ border:1.5px solid #1d1a16; }
-    .pd-stock{ margin-top:18px; font-size:13px; color:#C64F2D; }
-    .pd-buy{ display:flex; gap:10px; align-items:stretch; margin-top:24px; }
+    .pd-stock{ margin-top:18px; font-size:15px; color:#C64F2D; }
+    .pd-buy{ display:flex; gap:12px; align-items:stretch; margin-top:28px; }
     .pd-buy .sh-qty{ background:#fff; border-radius:980px; border-color:rgba(29,26,22,.18); padding:0 4px; }
     .pd-buy .sh-qty button{ background:transparent; }
-    .pd-add{ flex:1; background:#1d1a16; color:#fff; border:none; border-radius:980px; padding:14px 22px; font:inherit; font-size:14.5px; cursor:pointer; transition:background .2s; }
+    .pd-add{ flex:1; background:#1d1a16; color:#fff; border:none; border-radius:980px; padding:17px 24px; font:inherit; font-size:16.5px; cursor:pointer; transition:background .2s; }
     .pd-add:hover{ background:#C64F2D; }
     .pd-add:disabled{ background:#a59a8b; cursor:default; }
-    .pd-desc{ margin-top:34px; font-size:13.5px; line-height:1.7; color:#4b453f; }
+    .pd-desc{ margin-top:34px; font-size:15.5px; line-height:1.7; color:#4b453f; }
     .pd-desc p{ margin:0; white-space:pre-line; }
     .pd-desc p.clip{ display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; -webkit-mask:linear-gradient(180deg,#000 55%,transparent); mask:linear-gradient(180deg,#000 55%,transparent); }
-    .pd-desc button{ margin-top:8px; background:none; border:none; padding:0 0 1px; border-bottom:1px solid #1d1a16; font:inherit; font-size:13.5px; color:#1d1a16; cursor:pointer; }
+    .pd-desc button{ margin-top:10px; background:none; border:none; padding:0 0 1px; border-bottom:1px solid #1d1a16; font:inherit; font-size:15px; color:#1d1a16; cursor:pointer; }
     .pd-rows{ margin-top:28px; border-top:1px solid rgba(29,26,22,.14); }
     .pd-row{ border-bottom:1px solid rgba(29,26,22,.14); }
-    .pd-row > button{ width:100%; display:flex; align-items:center; justify-content:space-between; background:none; border:none; padding:18px 0; font:inherit; font-size:13.5px; color:#1d1a16; cursor:pointer; text-align:left; }
+    .pd-row > button{ width:100%; display:flex; align-items:center; justify-content:space-between; background:none; border:none; padding:21px 0; font:inherit; font-size:16px; color:#1d1a16; cursor:pointer; text-align:left; }
     .pd-row > button i{ position:relative; width:12px; height:12px; }
     .pd-row > button i::before, .pd-row > button i::after{ content:''; position:absolute; left:0; right:0; top:50%; height:1px; background:#1d1a16; transition:transform .25s; }
     .pd-row > button i::after{ transform:rotate(90deg); }
     .pd-row.open > button i::after{ transform:rotate(0deg); }
-    .pd-rowbody{ padding:0 0 18px; font-size:13.5px; line-height:1.7; color:#4b453f; animation:shFade .25s ease; }
+    .pd-rowbody{ padding:0 0 20px; font-size:15px; line-height:1.7; color:#4b453f; animation:shFade .25s ease; }
     .pd-rowbody p{ margin:0; white-space:pre-line; }
     .pd-dl{ display:grid; grid-template-columns:auto 1fr; gap:6px 18px; margin:0; }
     .pd-dl dt{ color:#6d6458; } .pd-dl dd{ margin:0; }
     @media(max-width:900px){
       .pd-main{ grid-template-columns:1fr; }
-      .pd-media{ position:static; }
-      .pd-pic{ height:auto; aspect-ratio:1/1; min-height:0; }
-      .pd-info{ min-height:0; padding:24px 18px 0; }
-      .pd-col{ max-width:none; }
+      .pd-media{ flex-direction:row; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; gap:2px; }
+      .pd-media::-webkit-scrollbar{ display:none; }
+      .pd-pic{ flex:0 0 100%; height:auto; aspect-ratio:1/1; min-height:0; scroll-snap-align:start; }
+      .pd-media:has(.pd-pic + .pd-pic) .pd-pic{ flex-basis:88%; }
+      .pd-info{ position:static; height:auto; min-height:0; overflow:visible; padding:26px 18px 40px; }
+      .pd-col{ max-width:none; margin:0; }
+      .pd-col h1{ font-size:26px; }
     }
 
     .sh-footer{ background:#0d1b2a; color:#fff; margin-top:auto; }
