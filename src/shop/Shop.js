@@ -67,7 +67,22 @@ export default function Shop() {
     if (error) {
       if (/relation|does not exist|schema cache|permission/i.test(error.message)) setNeedsSetup(true)
       setProducts([])
-    } else { setNeedsSetup(false); setProducts(data || []) }
+    } else {
+      setNeedsSetup(false); setProducts(data || [])
+      // The cart lives in this browser, prices included, so it can be stale or
+      // edited by hand. Bring every line back in line with the shop: today's
+      // price and name, capped at what is on the shelf, dropped if it is gone.
+      // (The server prices the order itself either way; this keeps what the
+      // shopper sees — and the amount they are told to transfer — honest.)
+      const live = new Map((data || []).map(p => [p.id, p]))
+      setCart(c => c.flatMap(i => {
+        const p = live.get(i.id)
+        if (!p) return []
+        const max = Math.max(1, Number(p.stock_qty) || 1)
+        const qty = Math.max(1, Math.min(max, Math.floor(Number(i.qty)) || 1))
+        return [{ ...i, name: p.name, price: effPrice(p), photo_url: p.photo_url, stock_qty: p.stock_qty, qty }]
+      }))
+    }
     setLoading(false)
   }
 

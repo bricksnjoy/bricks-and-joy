@@ -5,6 +5,7 @@ import { Printer, Search, ChevronDown, ChevronRight, Download, FileText } from '
 import { getSettings } from '../lib/settings'
 import { localToday } from '../lib/dates'
 import { printHtml } from '../lib/printWindow'
+import { escObj } from '../lib/escapeHtml'
 import { netOf } from '../lib/money'
 
 const payColors = { paid: '#1D9E75', partial: '#f57f17', unpaid: '#c62828' }
@@ -101,12 +102,14 @@ export default function Invoices() {
     invoices.filter(i => i.payment_status === 'unpaid').reduce((s, i) => s + i.total, 0), [invoices])
 
   function printReceipt(inv) {
-    const customer = customers.find(c => c.id === inv.customer_id) || { name: inv.customer_name }
-    const items = inv.items
+    let customer = customers.find(c => c.id === inv.customer_id) || { name: inv.customer_name }
+    let items = inv.items
     const discountTotal = items.reduce((s, it) => s + Number(it.discount || 0), 0)
     const payStatus = inv.payment_status
     const payColor = payColors[payStatus] || '#888'
     const logoUrl = window.location.origin + '/logo-full.png'
+    // Anything a shopper could have typed is escaped before it goes into HTML.
+    customer = escObj(customer); items = items.map(escObj); inv = escObj(inv)
     printHtml(`
       <html><head><title>Receipt — ${inv.invoice_number || 'Order'}</title>
       <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">

@@ -7,6 +7,7 @@ import { loyaltyProfile, dedupeInvoices, TIERS, AT_RISK_DAYS } from '../lib/loya
 import { sendSMS } from '../lib/sms'
 import { getSettings } from '../lib/settings'
 import { printHtml } from '../lib/printWindow'
+import { escObj } from '../lib/escapeHtml'
 import { netOf, sumNet, sumGross } from '../lib/money'
 
 const EMPTY = { name: '', email: '', instagram: '', phone: '', address: '', landmark: '', notes: '' }
@@ -109,13 +110,15 @@ export default function Customers() {
     const lineItems = (o.invoice_number
       ? orders.filter(x => x.customer_id === customer.id && x.invoice_number === o.invoice_number)
       : [o])
-    const items = lineItems.length ? lineItems : [o]
+    let items = lineItems.length ? lineItems : [o]
     const itemsTotal = sumGross(items)                 // the lines, before discount
     const netTotal = sumNet(items)                     // what is actually owed
     const discountTotal = items.reduce((s, it) => s + Number(it.discount || 0), 0)
     const payStatus = o.payment_status || 'unpaid'
     const payColor = payStatus === 'paid' ? '#1D9E75' : payStatus === 'partial' ? '#f57f17' : '#c62828'
     const logoUrl = window.location.origin + '/logo-full.png'
+    // Anything a shopper could have typed is escaped before it goes into HTML.
+    customer = escObj(customer); items = items.map(escObj); o = escObj(o)
     printHtml(`
       <html><head><title>Receipt — ${o.invoice_number || 'Order'}</title>
       <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">

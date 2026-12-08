@@ -9,6 +9,7 @@ import { sendSMS } from '../lib/sms'
 import { netOf, sumNet, sumDiscount, sumGross, sumRevenue } from '../lib/money'
 import { getSettings } from '../lib/settings'
 import { printHtml } from '../lib/printWindow'
+import { escObj } from '../lib/escapeHtml'
 import { localToday } from '../lib/dates'
 import { logAudit } from '../lib/audit'
 import { blockedByLock } from '../lib/periodLock'
@@ -829,17 +830,19 @@ export default function Orders() {
   }
 
   function printReceipt(order) {
-    const customer = customers.find(c => c.id === order.customer_id) || { name: order.customer_name || 'Walk-in' }
+    let customer = customers.find(c => c.id === order.customer_id) || { name: order.customer_name || 'Walk-in' }
     const lineItems = order.invoice_number
       ? orders.filter(o => o.customer_id === order.customer_id && o.invoice_number === order.invoice_number)
       : [order]
-    const items = lineItems.length ? lineItems : [order]
+    let items = lineItems.length ? lineItems : [order]
     const itemsTotal = sumGross(items)                 // the lines, before discount
     const netTotal = sumNet(items)                     // and what the SMS already says
     const discountTotal = items.reduce((s, it) => s + Number(it.discount || 0), 0)
     const payStatus = order.payment_status || 'unpaid'
     const payColor = payStatus === 'paid' ? '#1D9E75' : payStatus === 'partial' ? '#f57f17' : '#c62828'
     const logoUrl = window.location.origin + '/logo-full.png'
+    // Anything a shopper could have typed is escaped before it goes into HTML.
+    customer = escObj(customer); items = items.map(escObj); order = escObj(order)
     printHtml(`
       <html><head><title>Receipt — ${order.invoice_number || 'Order'}</title>
       <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">

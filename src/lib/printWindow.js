@@ -92,11 +92,25 @@ function printWhenReady(win, { closeAfter = false, timeout = 3000 } = {}) {
  *   printing anyway.
  * @returns {Window|null}  null if the browser blocked the pop-up
  */
+// A printed document is content only, never code. The window it is written into
+// shares the back office's origin, so a script that got into one — from a
+// customer name on a website order, say — could act as the signed-in staff
+// member. This rule, placed first in the document, tells the browser to run no
+// script in it at all, whatever the rest of the page says.
+const NO_SCRIPT = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">`
+export function lockDown(html) {
+  const s = String(html || '')
+  if (/<head[^>]*>/i.test(s)) return s.replace(/<head[^>]*>/i, m => m + NO_SCRIPT)
+  if (/<html[^>]*>/i.test(s)) return s.replace(/<html[^>]*>/i, m => m + '<head>' + NO_SCRIPT + '</head>')
+  return NO_SCRIPT + s
+}
+
 export function printHtml(html, { features = '', closeAfter = true, timeout = 3000 } = {}) {
   const w = window.open('', '_blank', features)
   if (!w) return null              // pop-up blocker; the caller decides what to say
 
-  w.document.write(html)
+  try { w.opener = null } catch { /* not allowed in this browser */ }
+  w.document.write(lockDown(html))
   w.document.close()
   printWhenReady(w, { closeAfter, timeout })
   return w
@@ -125,7 +139,7 @@ export function printInFrame(html, { timeout = 3000 } = {}) {
   setTimeout(drop, 120000)         // never leave it behind if printing is dismissed
 
   const doc = win.document
-  doc.open(); doc.write(html); doc.close()
+  doc.open(); doc.write(lockDown(html)); doc.close()
   printWhenReady(win, { closeAfter: false, timeout })
   return frame
 }

@@ -573,6 +573,10 @@ export const supabase = {
 
   rpc: (name, args = {}) => apiFetch(`/rpc/${name}`, { body: args }),
 
+  // The shop's own server actions (checkout, coupon preview). Prices, dates and
+  // discounts are worked out on the server; the browser only says what it wants.
+  shop: (action, body = {}) => apiFetch(`/shop/${action}`, { body }),
+
   auth,
 
   storage: { from: storageBucket },

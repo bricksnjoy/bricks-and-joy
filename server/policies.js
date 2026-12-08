@@ -37,10 +37,9 @@ const backOffice = {
 // dropped. `force` is written afterwards, over the top of whatever arrived, so
 // the answers that matter are the server's and not the request's.
 //
-// Note what this does not do: unit_price is on the allow list, because the
-// browser has to say what is being bought. A determined shopper can still
-// under-price their own order — which is why every website order lands as
-// "under review" for a person to look at before anything is dispatched.
+// Orders no longer come through here from the shop at all: checkout runs on
+// the server (routes/shop.js) and prices every line itself. The orders guard
+// below stays as a second wall in case a rule above is ever loosened again.
 const guard = (allow, force) => ({ allow: new Set(allow), force: force || null })
 
 const GUARDS = {
@@ -55,8 +54,10 @@ const GUARDS = {
     { status: 'review', payment_status: 'unpaid', channel: 'Website' },
   ),
 
+  // Not `notes`: that is where staff write about a customer, and a shopper
+  // must not be able to rewrite what the shop has noted about them.
   customers: guard(
-    ['id', 'name', 'phone', 'email', 'address', 'landmark', 'notes', 'news_opt_in'],
+    ['id', 'name', 'phone', 'email', 'address', 'landmark', 'news_opt_in'],
   ),
 
   // A review is written by a stranger and read by everyone, so it waits for
@@ -135,21 +136,26 @@ const TABLES = {
   // Staff insert directly, because importing a review on a customer's behalf
   // is a thing the back office legitimately does.
   product_reviews: {
+    // Reviews were taken off the shop, so shoppers can no longer post them;
+    // the back office can still add one by hand.
     select: ANY, insert: STAFF, update: STAFF, delete: STAFF,
-    own: { role: 'customer', column: 'author_id', ops: ['insert'] },
   },
 
-  // A visitor checking out creates their customer record; a signed-in shopper
-  // may update their own and nobody else's.
+  // Checkout writes the customer record on the server (routes/shop.js). A
+  // signed-in shopper may still keep their own row up to date from the
+  // Account page, and nobody else's.
   customers: {
-    select: STAFF, insert: ANY, update: STAFF, delete: STAFF,
-    own: { role: 'customer', column: 'id', ops: ['select', 'insert', 'update'] },
+    select: STAFF, insert: STAFF, update: STAFF, delete: STAFF,
+    // No select: the row carries staff notes. The Account page only writes it.
+    own: { role: 'customer', column: 'id', ops: ['insert', 'update'] },
   },
 
-  // Same shape for orders: a visitor may place one, a signed-in shopper may
-  // read their own history, staff run the business.
+  // Orders are only ever written by staff, or by the server's own checkout
+  // (routes/shop.js), which prices them itself. The browser used to insert
+  // order rows directly — with its own prices, discount and date — so anyone
+  // could pay whatever they liked. A signed-in shopper reads their history.
   orders: {
-    select: STAFF, insert: ANY, update: STAFF, delete: STAFF,
+    select: STAFF, insert: STAFF, update: STAFF, delete: STAFF,
     own: { role: 'customer', column: 'customer_id', ops: ['select'] },
   },
 
@@ -162,7 +168,9 @@ const TABLES = {
 
 // Functions callable through /api/rpc, and who may call them.
 const FUNCTIONS = {
-  validate_coupon: { roles: ANY, args: ['p_code', 'p_subtotal'] },
+  // Staff only now: the shop previews codes through /api/shop/coupon, which
+  // works out the subtotal itself and is rate limited against guessing.
+  validate_coupon: { roles: STAFF, args: ['p_code', 'p_subtotal'] },
 
   // Moving stock in one statement, so two people dispatching at once cannot
   // erase each other's deduction. Staff only — nobody browsing the shop has any

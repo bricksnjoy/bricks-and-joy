@@ -48,9 +48,19 @@ router.post('/query', async (req, res) => {
     if (verdict.guard) guard = verdict.guard
   }
 
+  // A write can hand back the rows it touched. That is a read, so it needs read
+  // permission too: without this, a shopper allowed to update their own
+  // customer row (but not to read it) got the whole row back — staff notes
+  // included — just by asking for it in the reply.
+  let query = q
+  if (op !== 'select' && q.returning !== false) {
+    const canRead = authorize(table, 'select', role, userId)
+    if (!canRead.ok) query = { ...q, returning: false }
+  }
+
   let sql
   try {
-    sql = compile(q, { locked, guard })
+    sql = compile(query, { locked, guard })
   } catch (e) {
     if (e instanceof QueryError) return fail(res, e.status, e.message, e.code, e.details, e.hint)
     throw e
@@ -79,7 +89,7 @@ router.post('/query', async (req, res) => {
   }
 
   // A write without .select() chained on it returns nothing, same as before.
-  if (op !== 'select' && q.returning === false) return res.json({ data: null, error: null })
+  if (op !== 'select' && query.returning === false) return res.json({ data: null, error: null })
 
   return res.json({ data: rows, error: null })
 })

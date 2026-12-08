@@ -1,18 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import {
-  BANK, money, num, genInvoice, dropMissingCol, onSale, effPrice,
+  BANK, money, num, dropMissingCol, onSale, effPrice,
   useShop, ProductImage, ProductCard, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo, readRecent, noteViewed, PayLogos
 } from './core'
 import {
   ArrowLeft, CheckCircle2, Gift, Truck, ShieldCheck, BatteryCharging, Boxes,
   Sparkles, ShoppingCart, Trash2, LogOut, Star, Package, ChevronRight, Eye, EyeOff, Heart, Plus
 } from 'lucide-react'
-import { localToday } from '../lib/dates'
 import { netOf, sumNet } from '../lib/money'
 import { uploadImage, SLIP } from '../lib/uploadImage'
 import { readSlip } from '../lib/slipOcr'
-import { sendEmail } from '../lib/emailer'
 import CarReveal from './CarReveal'
 
 // Google "G" mark (inline so it works under the strict CSP)
@@ -488,10 +486,7 @@ export function CartPage() {
 }
 
 // ── Checkout ────────────────────────────────────────────────────────────────────
-// Automated customer notifications (email / SMS / WhatsApp) are switched off for
-// now. Flip this to true to re-enable the order-processing email; SMS/WhatsApp
-// are not wired to the storefront yet.
-const NOTIFY_CUSTOMER = false
+// The order itself is placed by the server (server/routes/shop.js).
 
 const ISLANDS = ['Malé', 'Hulhumalé', 'Villimalé']
 
@@ -527,7 +522,7 @@ export function CheckoutPage() {
   const [checking, setChecking] = useState(false)
   const [placing, setPlacing] = useState(false)
 
-  const discount = applied ? (applied.type === 'percent' ? cartSubtotal * num(applied.value) / 100 : num(applied.value)) : 0
+  const discount = applied ? num(applied.discount) : 0   // worked out by the server
   const wrapFee = giftWrap ? GIFT_WRAP_FEE : 0
   const total = Math.max(0, cartSubtotal + wrapFee + shipFee - discount)
 
@@ -575,19 +570,22 @@ export function CheckoutPage() {
     })
   }, [user]) // eslint-disable-line
 
+  const cartItems = () => cart.map(it => ({ id: it.id, qty: it.qty }))
+
+  // The server works the discount out from the cart itself — the browser's own
+  // subtotal is never asked for.
   async function applyCoupon(code = coupon, quiet = false) {
     const c = String(code || '').trim()
     if (!c) return false
     if (!quiet) { setChecking(true); setCouponMsg('') }
-    const { data, error } = await supabase.rpc('validate_coupon', { p_code: c, p_subtotal: cartSubtotal })
+    const { data, error } = await supabase.shop('coupon', { code: c, items: cartItems() })
     if (!quiet) setChecking(false)
-    const row = Array.isArray(data) ? data[0] : data
-    if (error || !row || !row.valid) {
+    if (error || !data) {
       setApplied(null)
-      setCouponMsg(row?.message || (quiet ? 'That code no longer applies to this basket' : 'Invalid code'))
+      setCouponMsg(error?.message?.replace(/^Discount code: /, '') || (quiet ? 'That code no longer applies to this basket' : 'Invalid code'))
       return false
     }
-    setApplied({ type: row.discount_type, value: row.discount_value, code: c.toUpperCase() })
+    setApplied({ code: data.code, discount: data.discount })
     setCouponMsg('Applied')
     return true
   }
@@ -605,192 +603,30 @@ export function CheckoutPage() {
     applyCoupon(applied.code, true)
   }, [cartSubtotal]) // eslint-disable-line
 
+  // The order is placed by the server. The browser says what is in the cart
+  // and where it is going; prices, discount, date and invoice are decided there.
   async function placeOrder() {
     if (!detailsComplete || !cart.length) return
     const cash = payMethod === 'cash'
     if (!cash && !slip?.url) { setSlipError('Please attach your transfer slip first'); return }
     setPlacing(true)
     try {
-      const invoice = genInvoice()
-      // Signed-in shoppers reuse their account id so orders link to one customer
-      // record (with their Google email); guests get a fresh id each time.
-      const customerId = user?.id || (crypto?.randomUUID && crypto.randomUUID()) || null
-      const when = form.boatTime ? new Date(form.boatTime).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''
-      const addr = boat
-        ? `Boat: ${form.boatName.trim()} — ${form.boatSpot.trim()}`
-        : [form.address, form.island].filter(Boolean).join(', ')
-      // Does the amount read off the slip match what's owed? A match means we can
-      // reassure the customer straight away; a mismatch (or an unreadable PDF)
-      // just leaves the order for the back office to check by hand. Cash orders
-      // have no slip, so they never auto-confirm.
-      const slipMatches = !cash && slip?.amount != null && Math.abs(num(slip.amount) - total) < 1
-      const payLabel = cash ? 'Cash' : 'Bank Transfer'
-      const wrapNote = (giftNote || '').trim()
-      const extras = [
-        boat ? 'Website order · 🚤 BOAT delivery' : `Website order · ${form.island}`,
-        boat ? `Boat: ${form.boatName.trim()}` : '',
-        boat ? `Departs: ${when}` : '',
-        boat ? `Boat location: ${form.boatSpot.trim()}` : '',
-        boat ? `Boat phone: ${form.boatPhone.trim()}` : '',
-        !boat && form.landmark.trim() ? `Landmark: ${form.landmark.trim()}` : '',
-        form.email.trim() ? `Email: ${form.email.trim()}${form.news ? ' (wants news & offers)' : ''}` : '',
-        giftWrap ? (GIFT_WRAP_FEE > 0 ? `Gift wrap +${money(GIFT_WRAP_FEE)}` : 'Gift wrap (free)') : '',
-        giftWrap && wrapNote ? `Wrapping: ${wrapNote}` : '',
-        `Delivery: ${zoneLabel} — free`,
-        applied ? `Coupon ${applied.code} −${money(discount)}` : '',
-        `Amount to pay ${money(total)}`,
-        cash
-          ? (pickup ? 'Payment: Cash on pickup' : 'Payment: Cash on delivery')
-          : (slip?.amount != null ? (slipMatches ? 'Slip amount matches ✓' : `Slip reads ${money(slip.amount)} — please verify`) : 'Slip attached (PDF — verify manually)'),
-      ].filter(Boolean).join(' · ')
-
-      if (customerId) {
-        const cp = {
-          id: customerId, name: fullName, phone: form.phone.trim(),
-          email: form.email.trim() || user?.email || null,
-          address: addr, landmark: (!boat && form.landmark.trim()) || null,
-          news_opt_in: !!(form.news && form.email.trim()),
-        }
-        if (!user) cp.notes = `Website order ${invoice}`   // keep existing notes for known accounts
-        // A guest inserts; somebody signed in upserts.
-        //
-        // An upsert asks for permission to update as well as to insert, and a
-        // guest has no business updating a customer record — so the API was
-        // refusing the whole thing and the shopper's phone and address were
-        // being dropped on the floor, quietly, because the failure is tolerated
-        // just below. A guest is given a brand new id a few lines up, so there
-        // is never a row to update: insert is both what is allowed and what is
-        // actually meant.
-        const saveCustomer = () => user
-          ? supabase.from('customers').upsert(cp, { onConflict: 'id' })
-          : supabase.from('customers').insert(cp)
-        let { error } = await saveCustomer()
-        while (error && dropMissingCol(error, cp)) { error = (await saveCustomer()).error }
-        if (error) { /* place order even if the customer record fails */ }
-      }
-      const orderDate = localToday()
-      // The back office reads money off the order rows, not off the note, so a
-      // discount has to come out of the line totals.
-      //
-      // Delivery and wrapping used to be added onto the first product's total,
-      // which balanced but blurred the books: a 750 toy with 30 delivery was
-      // stored as one 780 line, so the delivery was indistinguishable from
-      // product revenue and there was no way to answer what a month's delivery
-      // charges came to. They now get their own rows, the way the back office
-      // has written staff-entered charges all along — a row with no product_id
-      // is a charge, and both pages already know that.
-      //
-      // The legacy delivery_fee and special_request_cost columns stay at zero
-      // deliberately. The order editor reads charge rows AND those columns, so
-      // filling in both would show staff the same fee twice.
-      //
-      // Built first, sent as one insert. Sending them one at a time meant a
-      // failure on the third line left the first two behind: the shopper was
-      // told the order had not gone through, tried again, and the shop was left
-      // with half an invoice nobody placed beside the whole one they did. One
-      // statement either writes every line or writes none.
-      const lines = cart.map((it, i) => {
-        const line = num(it.price) * it.qty
-        const itemDiscount = cartSubtotal > 0 ? +(discount * (line / cartSubtotal)).toFixed(2) : 0
-        const isFirst = i === 0
-        return {
-          customer_id: customerId, customer_name: fullName,
-          product_id: it.id, product_name: it.name, qty: it.qty,
-          unit_price: num(it.price),
-          // The database computes this one — `generated always as (qty *
-          // unit_price)` — so it is always the price before the discount, and
-          // whatever is sent here is dropped. Sent as the gross anyway so the
-          // line does not read as though a net figure were being stored.
-          total_price: +line.toFixed(2),
-          discount: itemDiscount,
-          // Website orders land as "under review" — bank or cash — until the back
-          // office checks the slip/payment and confirms (or cancels) them.
-          channel: 'Website', status: 'review', order_date: orderDate,
-          invoice_number: invoice, payment_status: 'unpaid', payment_method: payLabel,
-          // Kept on the first row only, the way the back office reads a slip
-          transfer_slip_url: isFirst && !cash ? slip?.url || null : null,
-          fulfilment: pickup ? 'pickup' : 'delivery',
-          delivery_fee: 0,            // carried by its own row below
-          delivery_fee_covered: false,
-          // The shopper's own words, not just that they ticked the box —
-          // otherwise the instruction is collected and then thrown away.
-          special_request: isFirst && giftWrap ? (wrapNote ? `Gift wrapping — ${wrapNote}` : 'Gift wrapping') : '',
-          special_request_cost: 0,    // carried by its own row below
-          special_request_covered: false,
-          notes: isFirst ? extras : '',
-        }
+      const { data, error } = await supabase.shop('checkout', {
+        items: cartItems(),
+        name: fullName, phone: form.phone.trim(), email: form.email.trim(), news: !!form.news,
+        via, island: form.island, address: form.address, landmark: form.landmark,
+        boatName: form.boatName, boatPhone: form.boatPhone,
+        boatTime: form.boatTime ? new Date(form.boatTime).toISOString() : '', boatSpot: form.boatSpot,
+        giftWrap: !!giftWrap, giftNote: giftNote || '',
+        coupon: applied?.code || '',
+        payMethod, slipUrl: cash ? '' : slip?.url, slipAmount: cash ? null : slip?.amount ?? null,
       })
-      let { error: lineErr } = await supabase.from('orders').insert(lines)
-      // A column this database has not got yet has to come off every line, not
-      // just the one that reported it.
-      while (lineErr && lines.every(l => dropMissingCol(lineErr, l))) {
-        lineErr = (await supabase.from('orders').insert(lines)).error
-      }
-      if (lineErr) throw lineErr
-
-      // Delivery and wrapping as their own invoice lines. Same shape the back
-      // office writes for a hand-entered cost: no product_id, the label in
-      // product_name, the amount in unit_price and total_price. The labels are
-      // worded so the back office files them without being asked — it reads the
-      // category off the words, matching "deliver" and "wrap".
-      const chargeLines = [
-        wrapFee > 0 && { name: 'Gift wrapping', amount: wrapFee },
-      ].filter(Boolean)
-
-      for (const c of chargeLines) {
-        const row = {
-          customer_id: customerId, customer_name: fullName,
-          product_id: null, product_name: c.name,
-          qty: 1, unit_price: c.amount, total_price: c.amount, discount: 0,
-          channel: 'Website', status: 'review', order_date: orderDate,
-          invoice_number: invoice, payment_status: 'unpaid', payment_method: payLabel,
-          fulfilment: pickup ? 'pickup' : 'delivery',
-        }
-        let { error } = await supabase.from('orders').insert(row)
-        while (error && dropMissingCol(error, row)) { error = (await supabase.from('orders').insert(row)).error }
-        // A charge that fails to save must not lose the order that is already
-        // in — the shopper has paid. The amount is in the notes either way.
-        if (error) console.error('charge line failed:', c.name, error.message)
-      }
-      // remember the signed-in customer's details for next time (after ordering,
-      // not while they type)
-      if (user) {
-        supabase.from('customer_profiles').upsert({
-          id: user.id, email: user.email, full_name: fullName, phone: form.phone.trim(),
-          ...(boat ? {} : { island: form.island, address: form.address, landmark: form.landmark.trim() }), updated_at: new Date().toISOString(),
-        }, { onConflict: 'id' })
-      }
-      // When the slip amount matches the total, tell the customer their purchase
-      // is being processed. Dispatch itself stays a manual step in the back office
-      // — this is just an acknowledgement, sent quietly so a mail hiccup never
-      // blocks the order. Guests get it too if they typed an email.
-      const notifyEmail = form.email.trim() || user?.email
-      if (NOTIFY_CUSTOMER && slipMatches && notifyEmail) {
-        sendEmail({
-          to: notifyEmail,
-          subject: `Your Brick's & Joy order ${invoice} is being processed 🎉`,
-          text:
-`Hi ${fullName},
-
-Thank you for shopping with Brick's & Joy!
-
-We've received your transfer slip and it matches your order total of ${money(total)}, so your purchase is now confirmed and being processed. We'll get it ready and deliver it to you soon.
-
-  Order:  ${invoice}
-  Total:  ${money(total)}
-
-We'll message you on WhatsApp (${form.phone.trim()}) with delivery updates.
-
-With joy,
-The Brick's & Joy team`,
-          meta: { name: fullName, context: 'order-processing' },
-        }).catch(() => { /* acknowledgement only — never block the order */ })
-      }
-      setLastOrder({ invoice, total, name: fullName, matched: slipMatches, cash, email: NOTIFY_CUSTOMER && slipMatches ? notifyEmail : null })
+      if (error || !data) throw new Error(error?.message || 'Please try again')
+      setLastOrder({ invoice: data.invoice, total: data.total, name: data.name, matched: false, cash, email: null })
       clearCart()
       navigate('/order-confirmed')
     } catch (err) {
-      alert('Sorry — we could not place your order. Please try again.\n\n' + (err.message || ''))
+      alert('Sorry — we could not place your order.\n\n' + (err.message || ''))
     } finally {
       setPlacing(false)
     }
@@ -1053,7 +889,7 @@ The Brick's & Joy team`,
 
           <div className="co-coupon">
             <input value={coupon} onChange={e => setCoupon(e.target.value)} placeholder="Gift card or discount code" />
-            <button disabled={checking || !coupon.trim()} onClick={applyCoupon}>{checking ? '…' : 'APPLY'}</button>
+            <button disabled={checking || !coupon.trim()} onClick={() => applyCoupon()}>{checking ? '…' : 'APPLY'}</button>
           </div>
           {couponMsg && <div style={{ fontSize: 12, margin: '-10px 0 14px', color: applied ? '#1D9E75' : '#E24B4A', fontWeight: 600 }}>{applied ? `✓ ${applied.code} applied` : couponMsg}</div>}
 
