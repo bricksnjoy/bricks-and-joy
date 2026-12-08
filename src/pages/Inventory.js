@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { printHtml } from '../lib/printWindow'
-import { uploadImage, PHOTO } from '../lib/uploadImage'
+import { uploadImage, PRODUCT } from '../lib/uploadImage'
 import { localToday } from '../lib/dates'
 import { logAudit } from '../lib/audit'
 import { PageHeader, Card, Button, Input, Select, Table, Modal, Badge, StockBadge, Spinner, FormRow, useToast, Toasts, ImageTile } from '../components/UI'
@@ -177,7 +177,7 @@ export default function Inventory() {
     if (!files.length) return
     setUploading(true)
     for (const file of files) {
-      const { url } = await uploadImage(file, { prefix: 'product', preset: PHOTO })
+      const { url } = await uploadImage(file, { prefix: 'product', preset: PRODUCT })
       if (url) addImage(url)
     }
     setUploading(false)

@@ -25,6 +25,9 @@ import { compressImage, humanBytes } from './imageCompress'
 
 export const SLIP = { maxDim: 1200, quality: 0.7 }
 export const PHOTO = { maxDim: 1000, quality: 0.82 }
+// Shop product photos fill half a large screen on the product page, so they
+// are kept big and clean: at 1000px they were being stretched and looked soft.
+export const PRODUCT = { maxDim: 2000, quality: 0.9 }
 
 const isImage = f => (f?.type || '').startsWith('image/')
 
