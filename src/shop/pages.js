@@ -85,7 +85,7 @@ export function Home() {
     <Shelf id="new-arrivals" label="New arrivals" title="The latest sets, just landed" list={fresh}
       empty="New sets are on the way. Check back soon." />
     <DriveOff />
-    <Shelf id="best-sellers" label="Best sellers" title="The sets everyone is building" list={best} frame={false} />
+    <Shelf id="best-sellers" label="Best sellers" title="The sets everyone is building" list={best} />
   </>)
 }
 
@@ -98,7 +98,7 @@ function Shelf({ id, label, title, list, empty, frame = true }) {
   if (!list.length && !empty) return null
   return (
     <section className="na" id={id}>
-      {frame && <><i className="na-frame l" aria-hidden="true" /><i className="na-frame r" aria-hidden="true" /></>}
+      {frame && ['t l', 't r', 'b l', 'b r'].map(c => <i key={c} className={'na-frame ' + c} aria-hidden="true" />)}
       <img className="na-mark" src="/crema-heart.svg" alt="" />
       <div className="na-label">{label}</div>
       <h2>{title}</h2>
@@ -150,9 +150,12 @@ function DriveOff() {
     <div className={'do do-' + state} ref={band}>
       <div className="do-marks" ref={marks} aria-hidden={state === 'parked'}>
         <i className="do-track t" /><i className="do-track b" />
-        <div className="do-words">Free delivery and request for gift wrapping</div>
+        <div className="do-words">
+          <span><Truck size={17} />Free Delivery Across Maldives</span>
+          <i aria-hidden="true" />
+          <span><Gift size={17} />Request For Gift Wrapping</span>
+        </div>
       </div>
-      <i className="do-burn" aria-hidden="true" />
       <button className="do-car" ref={car} onClick={go} aria-label="Drive the car">
         <img src="/hero/p1-top.webp" alt="" draggable={false} />
       </button>
