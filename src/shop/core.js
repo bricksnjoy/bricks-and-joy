@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 import {
   ShoppingBag, ShoppingCart, Search, User, Menu, X, Star, Package, Plus, Minus, Trash2, Lock, Heart
+, Gift
 } from 'lucide-react'
 import { CAR_REVEAL_CSS, OLD_BACKGROUNDS } from './CarReveal'
 
@@ -85,6 +86,21 @@ const heroCarFix = c => {
   return out
 }
 export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars.map(heroCarFix) : DEFAULT_SETTINGS.hero_cars), hero_slides: (Array.isArray(d?.hero_slides) && d.hero_slides.length ? d.hero_slides : DEFAULT_SETTINGS.hero_slides) })
+
+// Products looked at lately, newest first
+const RECENT_KEY = 'bnj_recent'
+export const readRecent = () => { try { const v = JSON.parse(localStorage.getItem(RECENT_KEY)); return Array.isArray(v) ? v : [] } catch { return [] } }
+export const noteViewed = id => { try { localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...readRecent().filter(x => x !== id)].slice(0, 12))) } catch {} }
+// Things to suggest beside a cart: recently viewed first, then the same
+// kind of toy as what is in it, then featured ones — never what is already in it
+export function suggestFor(cart, products, n = 6) {
+  const inCart = new Set(cart.map(c => c.id))
+  const seen = readRecent().map(id => products.find(p => p.id === id)).filter(p => p && !inCart.has(p.id))
+  const wanted = new Set(cart.map(c => products.find(p => p.id === c.id)?.category).filter(Boolean))
+  const rank = p => (wanted.has(p.category) ? 0 : p.featured ? 1 : 2)
+  const rest = products.filter(p => !inCart.has(p.id) && !seen.includes(p)).sort((a, b) => rank(a) - rank(b))
+  return [...seen, ...rest].slice(0, n)
+}
 
 // Sale-price helpers
 export const onSale = p => p && num(p.sale_price) > 0 && num(p.sale_price) < num(p.sell_price)
@@ -357,97 +373,86 @@ export function Footer() {
 }
 
 // ── slide-out cart / bag ────────────────────────────────────────────────────────
+// Two columns, like a boutique's bag: what is in it on the left with the total
+// and the buttons, and things to add on the right, each one tap away.
 export function CartDrawer() {
-  const { cartOpen, setCartOpen, cart, setQty, removeItem, cartSubtotal, giftWrap, setGiftWrap, giftNote, setGiftNote, shipIdx, settings, navigate } = useShop()
+  const { cartOpen, setCartOpen, cart, setQty, removeItem, cartSubtotal, giftWrap, setGiftWrap, giftNote, setGiftNote, settings, navigate, products, addToCart } = useShop()
   if (!cartOpen) return null
-  const freeOver = num(settings.free_delivery_over)
   const gwFee = num(settings.gift_wrap_fee)
-  const zones = settings.shipping || []
-  const ship = zones[shipIdx] || zones[0] || { fee: 0 }
-  const freeShip = freeOver > 0 && cartSubtotal >= freeOver
-  const shipFee = freeShip ? 0 : (ship.fee || 0)
-  const wrap = giftWrap ? gwFee : 0
-  const total = cartSubtotal + wrap + shipFee
-  const points = Math.round(cartSubtotal)
-  const remaining = Math.max(0, freeOver - cartSubtotal)
-  const pct = freeOver > 0 ? Math.min(100, (cartSubtotal / freeOver) * 100) : 0
+  const total = cartSubtotal + (giftWrap ? gwFee : 0)
+  const count = cart.reduce((n, it) => n + it.qty, 0)
+  const ideas = suggestFor(cart, products || [], 6)
   const close = () => setCartOpen(false)
   const go = to => { close(); navigate(to) }
+  const byId = id => (products || []).find(p => p.id === id)
   return (
     <>
       <div className="sh-scrim" onClick={close} />
-      <div className="sh-drawer">
-        <div className="sh-drawer-h">
-          <span style={{ fontWeight: 800, fontSize: 15, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Your bag</span>
-          <button className="sh-x" onClick={close}><X size={20} /></button>
+      <div className={'bag' + (ideas.length ? ' two' : '')} role="dialog" aria-label="Your cart">
+        <div className="bag-h">
+          <span className="bag-title">Your cart {count > 0 && <b>{count}</b>}</span>
+          <button className="bag-x" onClick={close} aria-label="Close"><X size={20} /></button>
         </div>
-
-        {cart.length === 0 ? (
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, color: '#9a9186', padding: 24 }}>
-            <ShoppingCart size={40} color="#e5dcc9" />
-            <div style={{ fontWeight: 700 }}>Your bag is empty</div>
-            <button className="sh-btn sh-btn-o" onClick={() => go('/products')}>Start shopping</button>
-          </div>
-        ) : (
-          <>
-            <div className="sh-drawer-body">
-              {freeOver > 0 && (
-                <div className="sh-freebar-wrap">
-                  <div className="sh-freemsg">{freeShip ? "You've unlocked FREE delivery! 🎉" : <>You're <b>{money(remaining)}</b> away from free delivery</>}</div>
-                  <div className="sh-freebar"><span style={{ width: `${pct}%` }} /></div>
-                </div>
-              )}
-
-              {cart.map(it => (
-                <div key={it.id} className="sh-bagline">
-                  <ProductImage src={it.photo_url} name={it.name} style={{ width: 70, height: 70, borderRadius: 10, flexShrink: 0 }} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                      <span style={{ fontSize: 13.5, fontWeight: 600, cursor: 'pointer' }} onClick={() => go(`/product/${it.id}`)}>{it.name}</span>
-                      <button className="sh-x" style={{ padding: 2 }} onClick={() => removeItem(it.id)}><Trash2 size={15} /></button>
+        <div className="bag-cols">
+          <div className="bag-main">
+            {cart.length === 0 ? (
+              <div className="bag-empty">
+                <div>Your cart is empty</div>
+                <button className="bag-btn dark" onClick={() => go('/products')}>Start shopping</button>
+              </div>
+            ) : (<>
+              <div className="bag-lines">
+                {cart.map(it => {
+                  const p = byId(it.id)
+                  return (
+                    <div key={it.id} className="bag-line">
+                      <button className="bag-pic" onClick={() => go(`/product/${it.id}`)}><ProductImage src={it.photo_url} name={it.name} style={{ width: '100%', height: '100%', padding: 6 }} /></button>
+                      <div className="bag-info">
+                        <button className="bag-name" onClick={() => go(`/product/${it.id}`)}>{it.name}</button>
+                        {(p?.variant_label || p?.brand) && <div className="bag-meta">{p.variant_label || p.brand}</div>}
+                        <QtyStepper qty={it.qty} onChange={v => setQty(it.id, v)} max={Number(it.stock_qty) || 99} />
+                      </div>
+                      <div className="bag-right">
+                        <button className="bag-del" onClick={() => removeItem(it.id)} aria-label="Remove"><Trash2 size={19} strokeWidth={1.4} /></button>
+                        <span>{money(num(it.price) * it.qty)}</span>
+                      </div>
                     </div>
-                    <div style={{ fontSize: 13, fontWeight: 800, margin: '4px 0 8px' }}>{money(it.price)}</div>
-                    <QtyStepper qty={it.qty} onChange={v => setQty(it.id, v)} max={Number(it.stock_qty) || 99} />
+                  )
+                })}
+                <label className="bag-wrap">
+                  <input type="checkbox" checked={giftWrap} onChange={e => setGiftWrap(e.target.checked)} />
+                  <Gift size={16} /> Gift wrap it <span>{feeOrFree(gwFee)}</span>
+                </label>
+                {giftWrap && <textarea className="bag-note" rows={2} maxLength={500} value={giftNote} onChange={e => setGiftNote(e.target.value)} placeholder="How would you like it wrapped? Colours, ribbon, a message on the tag…" />}
+              </div>
+              <div className="bag-foot">
+                <div className="bag-total"><span>Total</span><span>{money(total)}</span></div>
+                <p className="bag-small">Delivery is worked out at checkout. Free delivery across the Maldives where it applies.</p>
+                <div className="bag-btns">
+                  <button className="bag-btn" onClick={() => go('/cart')}>View cart</button>
+                  <button className="bag-btn dark" onClick={() => go('/checkout')}>Check out</button>
+                </div>
+                <div className="bag-pay">{['VISA', 'Mastercard', 'Bank transfer'].map(t => <span key={t}>{t}</span>)}</div>
+              </div>
+            </>)}
+          </div>
+
+          {ideas.length > 0 && (
+            <aside className="bag-ideas">
+              <div className="bag-ideas-h">You'll love this too</div>
+              {ideas.map(p => (
+                <div key={p.id} className="bag-idea">
+                  <button className="bag-pic sm" onClick={() => go(`/product/${p.id}`)}><ProductImage src={p.photo_url} name={p.name} style={{ width: '100%', height: '100%', padding: 4 }} /></button>
+                  <div className="bag-info">
+                    <button className="bag-name" onClick={() => go(`/product/${p.id}`)}>{p.name}</button>
+                    <div className="bag-price">{money(effPrice(p))}</div>
                   </div>
+                  <button className="bag-add" title="Add to cart" aria-label={`Add ${p.name} to cart`} onClick={() => addToCart(p, 1)}><Plus size={20} strokeWidth={2.4} /></button>
                 </div>
               ))}
-
-              <div className={`sh-toggle ${giftWrap ? 'on' : ''}`} style={{ marginTop: 14 }} onClick={() => setGiftWrap(g => !g)}>
-                <span className="sh-check">{giftWrap && <Star size={13} color="#fff" fill="#fff" />}</span>
-                <span style={{ flex: 1, fontSize: 13, fontWeight: 600 }}>Add gift wrapping</span>
-                <span style={{ fontSize: 13, fontWeight: 700 }}>{feeOrFree(gwFee)}</span>
-              </div>
-
-              {/* Also here, not only on the cart page — otherwise ticking the
-                  box in the drawer and going straight to the checkout means
-                  never being asked what the wrapping should look like. */}
-              {giftWrap && (
-                <div className="sh-giftnote">
-                  <label htmlFor="giftnote-bag">How would you like it wrapped?</label>
-                  <textarea id="giftnote-bag" rows={2} maxLength={500}
-                    value={giftNote} onChange={e => setGiftNote(e.target.value)}
-                    placeholder="Colours, ribbon, a message on the tag…" />
-                </div>
-              )}
-            </div>
-
-            <div className="sh-drawer-foot">
-              <div className="sh-srow"><span>Subtotal</span><span>{money(cartSubtotal)}</span></div>
-              {giftWrap && <div className="sh-srow"><span>Gift wrapping</span><span>{feeOrFree(gwFee)}</span></div>}
-              <div className="sh-srow"><span>Delivery</span><span>{shipFee > 0 && !freeShip ? money(shipFee) : <b style={{ color: '#1D9E75' }}>FREE</b>}</span></div>
-              <div className="sh-srow" style={{ fontWeight: 800, fontSize: 16, color: '#0d1b2a' }}><span>Total</span><span>{money(total)}</span></div>
-              <div className="sh-srow" style={{ color: '#b8740a', fontWeight: 700 }}><span>Loyalty points</span><span>+{points.toLocaleString()}</span></div>
-              <button className="sh-authbtn" style={{ marginTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }} onClick={() => go('/checkout')}>
-                <Lock size={15} /> Checkout securely
-              </button>
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 12, flexWrap: 'wrap' }}>
-                {['VISA', 'Mastercard', 'Bank transfer'].map(t => (
-                  <span key={t} style={{ fontSize: 10.5, fontWeight: 700, color: '#8a8278', border: '1px solid #eee3d3', borderRadius: 5, padding: '3px 7px' }}>{t}</span>
-                ))}
-              </div>
-            </div>
-          </>
-        )}
+            </aside>
+          )}
+        </div>
       </div>
     </>
   )
@@ -746,6 +751,51 @@ export function ShopStyles() {
     .do-hint{ position:absolute; z-index:3; right:calc(var(--h) + 16px); top:50%; translate:0 -50%; font-size:11.5px; font-weight:500; letter-spacing:.04em; color:rgba(242,231,203,.7); pointer-events:none; animation:shFade .6s 1s both; }
     @media(max-width:640px){ .do{ --h:clamp(84px, 24vw, 110px); } .do-words{ flex-direction:column; gap:6px; } .do-words i{ display:none; } .do-words span{ font-size:12px; } }
 
+    /* Cart page */
+    .ct{ padding-bottom:clamp(40px, 6vw, 80px); }
+    .ct-band{ background:#E9DAB4; text-align:center; padding:clamp(40px, 6vw, 72px) 18px clamp(90px, 9vw, 120px); }
+    .ct-band h1{ margin:0; font-size:clamp(30px, 3vw, 44px); font-weight:700; letter-spacing:-.02em; color:#1d1a16; }
+    .ct-sub{ margin:6px 0 0; font-size:clamp(17px, 1.5vw, 21px); font-weight:500; color:#1d1a16; }
+    .ct-sub sup, .ct-total sup{ font-size:.55em; }
+    .ct-card{ position:relative; width:min(900px, 94%); margin:calc(-1 * clamp(60px, 6vw, 80px)) auto 0; background:#fff; padding:12px clamp(14px, 2vw, 24px) 28px; box-shadow:0 2px 18px rgba(60,40,10,.06); }
+    .ct-head, .ct-row{ display:grid; grid-template-columns:minmax(0, 2.6fr) 1.1fr 1.1fr .9fr; gap:16px; align-items:center; }
+    .ct-head{ padding:12px 8px; border-bottom:1px solid #ece4d3; font-size:14.5px; font-weight:600; color:#1d1a16; }
+    .ct-row{ padding:16px 8px; border-bottom:1px solid #ece4d3; }
+    .ct-item{ display:flex; align-items:center; gap:18px; min-width:0; }
+    .ct-pic{ flex:0 0 auto; width:110px; height:110px; padding:0; border:none; background:#faf6ee; cursor:pointer; }
+    .ct-name{ background:none; border:none; padding:0; text-align:left; font:inherit; font-size:13.5px; font-weight:600; text-transform:uppercase; line-height:1.45; color:#1d1a16; cursor:pointer; }
+    .ct-meta{ margin-top:6px; font-size:12.5px; color:#6d6458; }
+    .ct-price{ font-size:14px; font-weight:600; color:#1d1a16; }
+    .ct-qty{ display:flex; flex-direction:column; align-items:flex-start; gap:6px; }
+    .ct-remove{ background:none; border:none; padding:0; font:inherit; font-size:12px; color:#6d6458; cursor:pointer; align-self:center; }
+    .ct-remove:hover{ color:#C64F2D; text-decoration:underline; }
+    .ct-line{ font-size:14px; color:#4b453f; }
+    .ct-lbl{ display:none; }
+    .ct-foot{ display:flex; flex-direction:column; align-items:center; gap:14px; padding-top:24px; }
+    .ct-note{ width:min(440px, 100%); box-sizing:border-box; border:1px solid #ddd3c0; padding:10px 12px; font:inherit; font-size:13px; color:#1d1a16; resize:vertical; outline:none; background:#fff; }
+    .ct-note:focus{ border-color:#1d1a16; }
+    .ct-wrap{ display:flex; align-items:center; gap:10px; font-size:14px; cursor:pointer; color:#1d1a16; }
+    .ct-wrap input{ width:17px; height:17px; accent-color:#C64F2D; }
+    .ct-wrap span{ display:inline-flex; align-items:center; gap:7px; }
+    .ct-wrap svg{ color:#C64F2D; }
+    .ct-total{ margin-top:4px; font-size:clamp(18px, 1.6vw, 22px); font-weight:700; color:#1d1a16; }
+    .ct-go{ width:min(190px, 100%); background:#FFB21A; color:#1d1a16; border:none; padding:13px 20px; font:inherit; font-size:14.5px; font-weight:500; cursor:pointer; transition:background .2s; }
+    .ct-go:hover{ background:#FF9F00; }
+    .ct-small{ display:flex; align-items:center; gap:10px; font-size:11.5px; color:#6d6458; }
+    .ct-small i{ width:1px; height:12px; background:#cfc4ae; }
+    .ct-more{ width:min(900px, 94%); margin:clamp(40px, 5vw, 64px) auto 0; text-align:center; }
+    .ct-more h2{ margin:0 0 22px; font-size:clamp(24px, 2.2vw, 32px); font-weight:700; letter-spacing:-.01em; color:#1d1a16; }
+    .ct-grid{ display:grid; grid-template-columns:repeat(4, 1fr); gap:14px; text-align:left; }
+    @media(max-width:700px){
+      .ct-head{ display:none; }
+      .ct-row{ grid-template-columns:1fr 1fr; gap:10px 14px; }
+      .ct-item{ grid-column:1 / -1; }
+      .ct-pic{ width:84px; height:84px; }
+      .ct-lbl{ display:block; font-size:11px; font-weight:500; color:#6d6458; margin-bottom:2px; }
+      .ct-qty{ grid-row:3; grid-column:1 / -1; flex-direction:row; align-items:center; gap:16px; }
+      .ct-grid{ grid-template-columns:repeat(2, 1fr); }
+    }
+
     /* Product page */
     .pd{ padding:0; }
     .pd-main{ display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); align-items:start; }
@@ -815,6 +865,61 @@ export function ShopStyles() {
 
     /* slide-out bag */
     .sh-scrim{ position:fixed; inset:0; background:rgba(13,27,42,0.45); backdrop-filter:blur(2px); z-index:80; animation:shFade .2s ease; }
+    /* Cart drawer */
+    .bag{ position:fixed; top:0; right:0; height:100%; width:min(560px, 100vw); background:#fff; z-index:90; box-shadow:-12px 0 40px rgba(0,0,0,.16); display:flex; flex-direction:column; animation:shSlide .26s cubic-bezier(.4,0,.2,1); color:#1d1a16; }
+    .bag.two{ width:min(980px, 100vw); }
+    .bag-h{ display:flex; align-items:center; justify-content:space-between; padding:16px 22px 16px 36px; border-bottom:1px solid #ece6db; }
+    .bag-title{ display:flex; align-items:center; gap:8px; font-size:22px; font-weight:400; }
+    .bag-title b{ display:inline-flex; align-items:center; justify-content:center; min-width:22px; height:22px; padding:0 6px; box-sizing:border-box; border-radius:99px; background:#1d1a16; color:#fff; font-size:12px; font-weight:600; }
+    .bag-x{ width:40px; height:40px; border-radius:50%; border:none; background:#e8e2d6; color:#1d1a16; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+    .bag-x:hover{ background:#ddd5c5; }
+    .bag-cols{ flex:1; min-height:0; display:flex; }
+    .bag-main{ flex:1; min-width:0; display:flex; flex-direction:column; }
+    .bag.two .bag-main{ flex:0 0 57%; border-right:1px solid #ece6db; }
+    .bag-lines{ flex:1; overflow-y:auto; padding:28px 36px; }
+    .bag-line{ display:flex; gap:16px; padding-bottom:22px; margin-bottom:22px; border-bottom:1px solid #f1ece2; }
+    .bag-pic{ flex:0 0 auto; width:96px; height:96px; padding:0; border:none; background:#f6f3ed; cursor:pointer; }
+    .bag-pic.sm{ width:64px; height:64px; }
+    .bag-info{ flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:4px; }
+    .bag-name{ background:none; border:none; padding:0; text-align:left; font:inherit; font-size:14px; color:#1d1a16; cursor:pointer; line-height:1.4; }
+    .bag-name:hover{ text-decoration:underline; }
+    .bag-meta{ font-size:12px; color:#6d6458; }
+    .bag-info .sh-qty{ margin-top:8px; border-radius:4px; border-color:#ddd5c5; }
+    .bag-info .sh-qty button{ background:#fff; }
+    .bag-right{ display:flex; flex-direction:column; align-items:flex-end; gap:10px; font-size:14px; white-space:nowrap; }
+    .bag-del{ background:none; border:none; padding:2px; cursor:pointer; color:#1d1a16; }
+    .bag-del:hover{ color:#C64F2D; }
+    .bag-wrap{ display:flex; align-items:center; gap:9px; font-size:13.5px; cursor:pointer; }
+    .bag-wrap input{ width:16px; height:16px; accent-color:#C64F2D; }
+    .bag-wrap svg{ color:#C64F2D; }
+    .bag-wrap span{ margin-left:auto; color:#6d6458; }
+    .bag-note{ width:100%; box-sizing:border-box; margin-top:10px; border:1px solid #ddd5c5; padding:9px 11px; font:inherit; font-size:13px; resize:vertical; outline:none; }
+    .bag-foot{ border-top:1px solid #ece6db; padding:20px 36px 22px; }
+    .bag-total{ display:flex; justify-content:space-between; font-size:20px; }
+    .bag-small{ margin:8px 0 16px; font-size:12px; line-height:1.5; color:#4b453f; }
+    .bag-btns{ display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+    .bag-btn{ padding:13px 16px; border:1px solid #1d1a16; background:#fff; color:#1d1a16; font:inherit; font-size:14px; border-radius:4px; cursor:pointer; transition:background .2s, color .2s; }
+    .bag-btn:hover{ background:#f3eee4; }
+    .bag-btn.dark{ background:#1d1a16; color:#fff; }
+    .bag-btn.dark:hover{ background:#C64F2D; border-color:#C64F2D; }
+    .bag-pay{ display:flex; justify-content:center; gap:8px; margin-top:14px; flex-wrap:wrap; }
+    .bag-pay span{ font-size:10.5px; font-weight:700; color:#6d6458; border:1px solid #e6dfd1; border-radius:4px; padding:4px 8px; }
+    .bag-empty{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; font-size:15px; color:#6d6458; }
+    .bag-ideas{ flex:1; min-width:0; overflow-y:auto; padding:36px 36px 28px 46px; }
+    .bag-ideas-h{ font-size:15px; margin-bottom:18px; }
+    .bag-idea{ display:flex; gap:12px; align-items:flex-start; padding:0 0 18px; margin-bottom:18px; border-bottom:1px solid #ece6db; }
+    .bag-price{ font-size:13.5px; margin-top:6px; }
+    .bag-add{ flex:0 0 auto; width:36px; height:36px; border-radius:4px; border:none; background:#1d1a16; color:#fff; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:background .2s; }
+    .bag-add:hover{ background:#C64F2D; }
+    @media(max-width:760px){
+      .bag.two{ width:100vw; }
+      .bag-cols{ flex-direction:column; overflow-y:auto; }
+      .bag.two .bag-main{ flex:0 0 auto; border-right:none; }
+      .bag-lines{ overflow:visible; padding:20px 18px; }
+      .bag-foot{ padding:16px 18px 18px; }
+      .bag-ideas{ overflow:visible; padding:22px 18px; border-top:1px solid #ece6db; }
+      .bag-h{ padding:12px 14px 12px 18px; }
+    }
     .sh-drawer{ position:fixed; top:0; right:0; height:100%; width:420px; max-width:94vw; background:#fff; z-index:90; box-shadow:-12px 0 40px rgba(0,0,0,0.16); display:flex; flex-direction:column; animation:shSlide .26s cubic-bezier(0.4,0,0.2,1); }
     .sh-drawer-h{ padding:18px 22px; border-bottom:1px solid #f0ebe3; display:flex; align-items:center; justify-content:space-between; }
     .sh-drawer-body{ flex:1; overflow-y:auto; padding:16px 22px; }

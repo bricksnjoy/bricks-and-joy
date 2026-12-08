@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import {
   BANK, money, num, genInvoice, dropMissingCol, onSale, effPrice,
-  useShop, ProductImage, ProductCard, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo
+  useShop, ProductImage, ProductCard, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo, readRecent, noteViewed
 } from './core'
 import {
   ArrowLeft, CheckCircle2, Gift, Truck, ShieldCheck, BatteryCharging, Boxes,
@@ -290,7 +290,7 @@ export function ProductPage() {
   const p = products.find(x => String(x.id) === String(id)) || fetched
 
   useEffect(() => {
-    window.scrollTo(0, 0); setQty(1); setMore(false); setOpen(null)
+    window.scrollTo(0, 0); setQty(1); noteViewed(id); setMore(false); setOpen(null)
     if (!products.find(x => String(x.id) === String(id))) {
       supabase.from('shop_products').select('*').eq('id', id).single().then(({ data }) => setFetched(data || null))
     }
@@ -391,105 +391,99 @@ export function ProductPage() {
 }
 
 // ── Cart ────────────────────────────────────────────────────────────────────────
-export function CartPage() {
-  const { cart, setQty, removeItem, cartSubtotal, giftWrap, setGiftWrap, giftNote, setGiftNote, shipIdx, setShipIdx, navigate, settings, products } = useShop()
+// The note typed on the cart page rides along to the checkout's notes box
+export const CART_NOTE_KEY = 'bnj_cart_note'
+const readCartNote = () => { try { return localStorage.getItem(CART_NOTE_KEY) || '' } catch { return '' } }
 
-  // What else to show somebody who is already holding something. Best-sellers
-  // would be the obvious answer and cannot be done from here: the shop reads
-  // only the product list, and how many of each has sold lives in the orders
-  // table, which no shopper is allowed to read. So: things from the same
-  // category as what is in the cart first, then whatever is marked featured,
-  // then anything at all — never what they have already picked up.
-  const alsoLike = useMemo(() => {
+// A plain checkout table: the total up top, one row per toy with its price,
+// quantity and line total, a note for the shop, gift wrapping, then the button.
+export function CartPage() {
+  const { cart, setQty, removeItem, cartSubtotal, giftWrap, setGiftWrap, giftNote, setGiftNote, navigate, settings, products } = useShop()
+  const [note, setNote] = useState(readCartNote)
+  const saveNote = v => { setNote(v); try { localStorage.setItem(CART_NOTE_KEY, v) } catch {} }
+
+  // Recently viewed first; if there is nothing yet, things like what is in the cart
+  const more = useMemo(() => {
     const inCart = new Set(cart.map(c => c.id))
+    const seen = readRecent().map(id => products.find(p => p.id === id)).filter(p => p && !inCart.has(p.id))
+    if (seen.length) return { title: 'Recently viewed', list: seen.slice(0, 4) }
     const wanted = new Set(cart.map(c => products.find(p => p.id === c.id)?.category).filter(Boolean))
-    const free = products.filter(p => !inCart.has(p.id) && Number(p.stock_qty) > 0)
     const rank = p => (wanted.has(p.category) ? 0 : p.featured ? 1 : 2)
-    return free.slice().sort((a, b) => rank(a) - rank(b)).slice(0, 5)
+    return { title: 'You might also like', list: products.filter(p => !inCart.has(p.id)).sort((a, b) => rank(a) - rank(b)).slice(0, 4) }
   }, [cart, products])
 
-  const SHIPPING = settings.shipping || []
   const GIFT_WRAP_FEE = num(settings.gift_wrap_fee)
-  const freeOver = num(settings.free_delivery_over)
-  const ship = SHIPPING[shipIdx] || SHIPPING[0] || { label: '—', fee: 0 }
-  const freeShip = freeOver > 0 && cartSubtotal >= freeOver
-  const shipFee = freeShip ? 0 : (ship?.fee || 0)
-  const total = cartSubtotal + (giftWrap ? GIFT_WRAP_FEE : 0) + shipFee
+  const total = cartSubtotal + (giftWrap ? GIFT_WRAP_FEE : 0)
+  const byId = id => products.find(p => p.id === id)
+
   if (!cart.length) return (
-    <div className="sh-wrap"><div className="sh-empty">
-      <ShoppingCart size={44} color="#e5dcc9" />
-      <div style={{ marginTop: 12, fontWeight: 700, color: '#8a8278' }}>Your cart is empty</div>
-      <button className="sh-btn sh-btn-o" style={{ marginTop: 18 }} onClick={() => navigate('/products')}>Start shopping</button>
-    </div></div>
+    <div className="ct">
+      <div className="ct-band"><h1>Your cart is empty</h1><p className="ct-sub">Find something you'll love.</p>
+        <button className="ct-go" style={{ marginTop: 22 }} onClick={() => navigate('/products')}>Start shopping</button></div>
+    </div>
   )
   return (
-    <div className="sh-wrap">
-      <h1 className="sh-h2">Your cart</h1>
-      <div className="sh-cartgrid">
-        <div>
-          {cart.map(it => (
-            <div key={it.id} className="sh-line">
-              <ProductImage src={it.photo_url} name={it.name} style={{ width: 84, height: 84, borderRadius: 12, flexShrink: 0, cursor: 'pointer' }} className="" />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 14.5, fontWeight: 600, cursor: 'pointer' }} onClick={() => navigate(`/product/${it.id}`)}>{it.name}</div>
-                <div style={{ fontSize: 14, fontWeight: 800, margin: '4px 0 10px' }}>{money(it.price)}</div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <QtyStepper qty={it.qty} onChange={v => setQty(it.id, v)} max={Number(it.stock_qty) || 99} />
-                  <button className="sh-x" onClick={() => removeItem(it.id)}><Trash2 size={16} /></button>
+    <div className="ct">
+      <div className="ct-band">
+        <h1>Ready to checkout?</h1>
+        <p className="ct-sub">Total<sup>*</sup>: {money(total)}</p>
+      </div>
+
+      <div className="ct-card">
+        <div className="ct-head"><span>Item</span><span>Price</span><span>Quantity</span><span>Total</span></div>
+        {cart.map(it => {
+          const p = byId(it.id)
+          return (
+            <div key={it.id} className="ct-row">
+              <div className="ct-item">
+                <button className="ct-pic" onClick={() => navigate(`/product/${it.id}`)}><ProductImage src={it.photo_url} name={it.name} style={{ width: '100%', height: '100%', padding: 6 }} /></button>
+                <div>
+                  <button className="ct-name" onClick={() => navigate(`/product/${it.id}`)}>{it.name}</button>
+                  {(p?.variant_label || p?.brand) && <div className="ct-meta">{p.variant_label || p.brand}</div>}
                 </div>
               </div>
-              <div style={{ fontWeight: 800, fontSize: 15 }}>{money(num(it.price) * it.qty)}</div>
+              <div className="ct-price"><span className="ct-lbl">Price</span>{money(it.price)} each</div>
+              <div className="ct-qty">
+                <QtyStepper qty={it.qty} onChange={v => setQty(it.id, v)} max={Number(it.stock_qty) || 99} />
+                <button className="ct-remove" onClick={() => removeItem(it.id)}>Remove</button>
+              </div>
+              <div className="ct-line"><span className="ct-lbl">Total</span>{money(num(it.price) * it.qty)}</div>
             </div>
-          ))}
+          )
+        })}
 
-          <div className={`sh-toggle ${giftWrap ? 'on' : ''}`} style={{ marginTop: 18 }} onClick={() => setGiftWrap(g => !g)}>
-            <span className="sh-check">{giftWrap && <CheckCircle2 size={16} color="#fff" />}</span>
-            <Gift size={18} color="#FFA500" />
-            <div style={{ flex: 1 }}>
-              <div style={{ fontWeight: 700, fontSize: 14 }}>Add gift wrapping</div>
-              <div style={{ fontSize: 12.5, color: '#8a8278' }}>We'll wrap it beautifully — {GIFT_WRAP_FEE > 0 ? money(GIFT_WRAP_FEE) : 'free'}</div>
-            </div>
-          </div>
+        <div className="ct-foot">
+          <textarea className="ct-note" rows={3} maxLength={500} value={note} onChange={e => saveNote(e.target.value)} placeholder="Notes for the shop" />
 
-          {/* Only once the box is ticked. Asked for before that it is a field
-              about something the shopper has not chosen to buy. */}
+          <label className="ct-wrap">
+            <input type="checkbox" checked={giftWrap} onChange={e => setGiftWrap(e.target.checked)} />
+            <span><Gift size={16} /> Gift wrap it{GIFT_WRAP_FEE > 0 ? ` (+${money(GIFT_WRAP_FEE)})` : ' (free)'}</span>
+          </label>
           {giftWrap && (
-            <div className="sh-giftnote">
-              <label htmlFor="giftnote">How would you like it wrapped?</label>
-              <textarea id="giftnote" rows={3} maxLength={500}
-                value={giftNote} onChange={e => setGiftNote(e.target.value)}
-                placeholder="Colours, paper, ribbon, a message on the tag — anything you'd like. Leave it blank and we'll choose something nice." />
-              <div className="sh-giftnote-c">{giftNote.length}/500</div>
-            </div>
+            <textarea className="ct-note" rows={2} maxLength={500} value={giftNote} onChange={e => setGiftNote(e.target.value)}
+              placeholder="How would you like it wrapped? Colours, ribbon, a message on the tag. Leave it blank and we'll choose something nice." />
           )}
-        </div>
 
-        <div className="sh-summary">
-          <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 14 }}>Order summary</div>
-          <Field label="Delivering to">
-            <select value={shipIdx} onChange={e => setShipIdx(Number(e.target.value))}>
-              {SHIPPING.map((s, i) => <option key={i} value={i}>{s.label} — {feeOrFree(s.fee)}</option>)}
-            </select>
-          </Field>
-          {freeOver > 0 && !freeShip && <div style={{ fontSize: 12, color: '#1D9E75', fontWeight: 600, marginBottom: 8 }}>Add {money(freeOver - cartSubtotal)} more for FREE delivery 🎉</div>}
-          <div className="sh-srow"><span>Subtotal</span><span>{money(cartSubtotal)}</span></div>
-          {giftWrap && <div className="sh-srow"><span>Gift wrapping</span><span>{feeOrFree(GIFT_WRAP_FEE)}</span></div>}
-          <div className="sh-srow"><span>Delivery</span><span>{shipFee > 0 && !freeShip ? money(shipFee) : <b style={{ color: '#1D9E75' }}>FREE</b>}</span></div>
-          <div className="sh-stot"><span>Total</span><span style={{ color: '#E24B4A' }}>{money(total)}</span></div>
-          <button className="sh-btn sh-btn-o" style={{ width: '100%', justifyContent: 'center', marginTop: 16 }} onClick={() => navigate('/checkout')}>
-            Checkout <ChevronRight size={17} />
-          </button>
-          <div style={{ fontSize: 11.5, color: '#a79a80', marginTop: 10, textAlign: 'center' }}>You can change where it is going at the checkout.</div>
+          <div className="ct-total">Total<sup>*</sup>: {money(total)}</div>
+          <button className="ct-go" onClick={() => navigate('/checkout')}>Checkout</button>
+          <div className="ct-small"><span>* Delivery is worked out at checkout</span>{giftWrap && GIFT_WRAP_FEE > 0 && <><i /><span>Includes gift wrapping</span></>}</div>
         </div>
       </div>
 
-      {alsoLike.length > 0 && (<>
-        <div className="sh-sec-h" style={{ marginTop: 40 }}>
-          <h2>You might also like</h2>
-          <button className="sh-see" onClick={() => navigate('/products')}>See all</button>
-        </div>
-        <div className="sh-rack"><div className="sh-grid">{alsoLike.map(p => <ProductCard key={p.id} p={p} />)}</div></div>
-      </>)}
+      {more.list.length > 0 && (
+        <section className="ct-more">
+          <h2>{more.title}</h2>
+          <div className="ct-grid">
+            {more.list.map(p => (
+              <div key={p.id} className="na-item" onClick={() => navigate(`/product/${p.id}`)}>
+                <div className="na-pic"><ProductImage src={p.photo_url} name={p.name} style={{ width: '100%', height: '100%', padding: '9%' }} /></div>
+                <div className="na-name">{p.name}</div>
+                <div className="na-price">{money(effPrice(p))}{onSale(p) && <s>{money(p.sell_price)}</s>}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   )
 }
@@ -524,7 +518,7 @@ export function CheckoutPage() {
   // the customer's own fields instead of being flattened into one line.
   const [form, setForm] = useState({
     name: meta.full_name || [meta.first_name, meta.last_name].filter(Boolean).join(' ') || '',
-    phone: meta.phone || '', island: '', address: '', landmark: '', notes: '', email: user?.email || '',
+    phone: meta.phone || '', island: '', address: '', landmark: '', notes: readCartNote(), email: user?.email || '',
   })
   const fullName = (form.name || '').trim()
   const [coupon, setCoupon] = useState('')

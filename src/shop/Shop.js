@@ -83,7 +83,7 @@ export default function Shop() {
   }, [])
   const setQty = useCallback((id, qty) => setCart(c => c.map(i => i.id === id ? { ...i, qty: Math.max(1, Math.min(Number(i.stock_qty) || 99, qty)) } : i)), [])
   const removeItem = useCallback(id => setCart(c => c.filter(i => i.id !== id)), [])
-  const clearCart = useCallback(() => { setCart([]); writeCart([]); setGiftWrap(false); setGiftNote('') }, [])
+  const clearCart = useCallback(() => { setCart([]); writeCart([]); setGiftWrap(false); setGiftNote(''); try { localStorage.removeItem('bnj_cart_note') } catch {} }, [])
 
   const signIn = useCallback(() => {
     supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + '/account' } })
