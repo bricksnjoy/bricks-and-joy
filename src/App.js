@@ -246,7 +246,7 @@ export default function App() {
   if (loading) return (
     <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Poppins, sans-serif', background: '#f8f7f4' }}>
       <div style={{ textAlign: 'center' }}>
-        <img src="/logo.png" alt="Brick's & Joy" style={{ width: 64, height: 64, objectFit: 'contain', marginBottom: 20, filter: 'drop-shadow(0 4px 12px rgba(255,165,0,0.3))', animation: 'bob 1.6s ease-in-out infinite' }} onError={e => e.target.style.display='none'} />
+        <img src="/logo-full.png" alt="Brick's & Joy" style={{ width: 150, height: 'auto', objectFit: 'contain', marginBottom: 20, filter: 'drop-shadow(0 4px 12px rgba(255,165,0,0.3))', animation: 'bob 1.6s ease-in-out infinite' }} onError={e => e.target.style.display='none'} />
         <div style={{ width: 30, height: 30, border: '3px solid #f0ece6', borderTopColor: '#FFA500', borderRadius: '50%', animation: 'spin 0.8s linear infinite', margin: '0 auto' }} />
         <style>{`@keyframes spin { to { transform: rotate(360deg) } } @keyframes bob { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }`}</style>
       </div>
@@ -419,7 +419,7 @@ export default function App() {
 
         {/* Logo */}
         <div style={{ padding: '20px 16px 16px', borderBottom: '1px solid #f5f5f5', display: 'flex', justifyContent: 'center' }}>
-          <img src="/logo-full.png" alt="Brick's & Joy" style={{ width: '90%', maxWidth: 190, height: 'auto', objectFit: 'contain', filter: 'drop-shadow(0 4px 10px rgba(255,165,0,0.22))' }} />
+          <img src="/logo-full.png" alt="Brick's & Joy" style={{ width: '90%', maxWidth: 190, height: 'auto', objectFit: 'contain' }} />
         </div>
 
         {/* Nav */}
