@@ -2,11 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import {
   BANK, money, num, genInvoice, dropMissingCol, onSale, effPrice,
-  useShop, ProductImage, ProductCard, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo, readRecent, noteViewed
+  useShop, ProductImage, ProductCard, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo, readRecent, noteViewed, PayLogos
 } from './core'
 import {
   ArrowLeft, CheckCircle2, Gift, Truck, ShieldCheck, BatteryCharging, Boxes,
-  Sparkles, ShoppingCart, Trash2, LogOut, Star, Package, ChevronRight, Eye, EyeOff, Heart
+  Sparkles, ShoppingCart, Trash2, LogOut, Star, Package, ChevronRight, Eye, EyeOff, Heart, Plus
 } from 'lucide-react'
 import { localToday } from '../lib/dates'
 import { netOf, sumNet } from '../lib/money'
@@ -92,8 +92,33 @@ export function Home() {
 // A centred mark, a small label and a headline over a grid of big pictures:
 // 8 at first, 8 more each time Show more is pressed
 const SHELF_STEP = 8
+// One product tile, as on the shelves. On hover two small buttons appear over
+// the picture: the heart for the wishlist and + to drop it in the cart.
+function Tile({ p, style }) {
+  const { navigate, wishlist, toggleWish, addToCart } = useShop()
+  const loved = (wishlist || []).includes(p.id)
+  const stop = fn => e => { e.stopPropagation(); fn() }
+  return (
+    <div className="na-item" style={style} onClick={() => navigate(`/product/${p.id}`)}>
+      <div className="na-pic">
+        <ProductImage src={p.photo_url} name={p.name} style={{ width: '100%', height: '100%', padding: '9%' }} />
+        <div className="na-acts">
+          <button className={'na-act' + (loved ? ' on' : '')} onClick={stop(() => toggleWish(p.id))}
+            aria-label={loved ? 'Remove from wishlist' : 'Add to wishlist'} title={loved ? 'In your wishlist' : 'Add to wishlist'}>
+            <Heart size={15} strokeWidth={1.8} fill={loved ? 'currentColor' : 'none'} />
+          </button>
+          <button className="na-act" onClick={stop(() => addToCart(p, 1))} aria-label={`Add ${p.name} to cart`} title="Add to cart">
+            <Plus size={16} strokeWidth={2} />
+          </button>
+        </div>
+      </div>
+      <div className="na-name">{p.name}</div>
+      <div className="na-price">{money(effPrice(p))}{onSale(p) && <s>{money(p.sell_price)}</s>}</div>
+    </div>
+  )
+}
+
 function Shelf({ id, label, title, list, empty, frame = true }) {
-  const { navigate } = useShop()
   const [shown, setShown] = useState(SHELF_STEP)
   if (!list.length && !empty) return null
   return (
@@ -105,11 +130,7 @@ function Shelf({ id, label, title, list, empty, frame = true }) {
       {list.length ? (<>
         <div className="na-grid">
           {list.slice(0, shown).map((p, i) => (
-            <div key={p.id} className="na-item" style={{ animationDelay: `${(i % SHELF_STEP) * 40}ms` }} onClick={() => navigate(`/product/${p.id}`)}>
-              <div className="na-pic"><ProductImage src={p.photo_url} name={p.name} style={{ width: '100%', height: '100%', padding: '9%' }} /></div>
-              <div className="na-name">{p.name}</div>
-              <div className="na-price">{money(effPrice(p))}{onSale(p) && <s>{money(p.sell_price)}</s>}</div>
-            </div>
+            <Tile key={p.id} p={p} style={{ animationDelay: `${(i % SHELF_STEP) * 40}ms` }} />
           ))}
         </div>
         {list.length > shown && <button className="na-more" onClick={() => setShown(n => n + SHELF_STEP)}>Show more</button>}
@@ -391,16 +412,10 @@ export function ProductPage() {
 }
 
 // ── Cart ────────────────────────────────────────────────────────────────────────
-// The note typed on the cart page rides along to the checkout's notes box
-export const CART_NOTE_KEY = 'bnj_cart_note'
-const readCartNote = () => { try { return localStorage.getItem(CART_NOTE_KEY) || '' } catch { return '' } }
-
 // A plain checkout table: the total up top, one row per toy with its price,
-// quantity and line total, a note for the shop, gift wrapping, then the button.
+// quantity and line total, then the button. Wrapping is asked at checkout.
 export function CartPage() {
-  const { cart, setQty, removeItem, cartSubtotal, giftWrap, setGiftWrap, giftNote, setGiftNote, navigate, settings, products } = useShop()
-  const [note, setNote] = useState(readCartNote)
-  const saveNote = v => { setNote(v); try { localStorage.setItem(CART_NOTE_KEY, v) } catch {} }
+  const { cart, setQty, removeItem, cartSubtotal, navigate, products } = useShop()
 
   // Recently viewed first; if there is nothing yet, things like what is in the cart
   const more = useMemo(() => {
@@ -412,8 +427,7 @@ export function CartPage() {
     return { title: 'You might also like', list: products.filter(p => !inCart.has(p.id)).sort((a, b) => rank(a) - rank(b)).slice(0, 4) }
   }, [cart, products])
 
-  const GIFT_WRAP_FEE = num(settings.gift_wrap_fee)
-  const total = cartSubtotal + (giftWrap ? GIFT_WRAP_FEE : 0)
+  const total = cartSubtotal
   const byId = id => products.find(p => p.id === id)
 
   if (!cart.length) return (
@@ -426,7 +440,7 @@ export function CartPage() {
     <div className="ct">
       <div className="ct-band">
         <h1>Ready to checkout?</h1>
-        <p className="ct-sub">Total<sup>*</sup>: {money(total)}</p>
+        <p className="ct-sub">Total: {money(total)}</p>
       </div>
 
       <div className="ct-card">
@@ -442,7 +456,7 @@ export function CartPage() {
                   {(p?.variant_label || p?.brand) && <div className="ct-meta">{p.variant_label || p.brand}</div>}
                 </div>
               </div>
-              <div className="ct-price"><span className="ct-lbl">Price</span>{money(it.price)} each</div>
+              <div className="ct-price"><span className="ct-lbl">Price</span>{money(it.price)}</div>
               <div className="ct-qty">
                 <QtyStepper qty={it.qty} onChange={v => setQty(it.id, v)} max={Number(it.stock_qty) || 99} />
                 <button className="ct-remove" onClick={() => removeItem(it.id)}>Remove</button>
@@ -453,20 +467,9 @@ export function CartPage() {
         })}
 
         <div className="ct-foot">
-          <textarea className="ct-note" rows={3} maxLength={500} value={note} onChange={e => saveNote(e.target.value)} placeholder="Notes for the shop" />
-
-          <label className="ct-wrap">
-            <input type="checkbox" checked={giftWrap} onChange={e => setGiftWrap(e.target.checked)} />
-            <span><Gift size={16} /> Gift wrap it{GIFT_WRAP_FEE > 0 ? ` (+${money(GIFT_WRAP_FEE)})` : ' (free)'}</span>
-          </label>
-          {giftWrap && (
-            <textarea className="ct-note" rows={2} maxLength={500} value={giftNote} onChange={e => setGiftNote(e.target.value)}
-              placeholder="How would you like it wrapped? Colours, ribbon, a message on the tag. Leave it blank and we'll choose something nice." />
-          )}
-
-          <div className="ct-total">Total<sup>*</sup>: {money(total)}</div>
+          <div className="ct-total">Total: {money(total)}</div>
           <button className="ct-go" onClick={() => navigate('/checkout')}>Checkout</button>
-          <div className="ct-small"><span>* Delivery is worked out at checkout</span>{giftWrap && GIFT_WRAP_FEE > 0 && <><i /><span>Includes gift wrapping</span></>}</div>
+          <PayLogos />
         </div>
       </div>
 
@@ -475,11 +478,7 @@ export function CartPage() {
           <h2>{more.title}</h2>
           <div className="ct-grid">
             {more.list.map(p => (
-              <div key={p.id} className="na-item" onClick={() => navigate(`/product/${p.id}`)}>
-                <div className="na-pic"><ProductImage src={p.photo_url} name={p.name} style={{ width: '100%', height: '100%', padding: '9%' }} /></div>
-                <div className="na-name">{p.name}</div>
-                <div className="na-price">{money(effPrice(p))}{onSale(p) && <s>{money(p.sell_price)}</s>}</div>
-              </div>
+              <Tile key={p.id} p={p} />
             ))}
           </div>
         </section>
@@ -494,32 +493,33 @@ export function CartPage() {
 // are not wired to the storefront yet.
 const NOTIFY_CUSTOMER = false
 
+const ISLANDS = ['Malé', 'Hulhumalé', 'Villimalé']
+
 export function CheckoutPage() {
-  const { cart, cartSubtotal, giftWrap, giftNote, user, navigate, clearCart, setLastOrder, settings, removeItem, shipIdx, setShipIdx } = useShop()
+  const { cart, cartSubtotal, giftWrap, setGiftWrap, giftNote, setGiftNote, user, signIn, navigate, clearCart, setLastOrder, settings, removeItem } = useShop()
   const GIFT_WRAP_FEE = num(settings.gift_wrap_fee)
   const [payMethod, setPayMethod] = useState('')   // '' until the shopper picks one
   // Pickup is disabled for now — there's no store to collect from, so every
   // order is a delivery. Kept as a flag so pickup can be switched back on later.
   const pickup = false
 
-  // Delivery is charged from the zone the shopper picks — free to Malé and
-  // Hulhumalé, a fee where a ferry is involved. This used to be hardwired to
-  // zero while the cart added the zone's fee to its total, so the total fell by
-  // the delivery amount between the two pages with nothing to explain it, and
-  // an island order was placed with no delivery on it at all.
-  const ZONES = settings.shipping || []
-  const zone = ZONES[shipIdx] || ZONES[0] || { label: '', fee: 0 }
-  const freeOver = num(settings.free_delivery_over)
-  const freeShip = freeOver > 0 && cartSubtotal >= freeOver
-  const shipFee = freeShip ? 0 : num(zone.fee)
+  // Two ways to deliver, both free: to a door in the Malé area, or to a boat
+  // leaving from Malé for the islands.
+  const [via, setVia] = useState('')                 // '' | 'male' | 'boat'
+  const boat = via === 'boat'
+  const shipFee = 0
+  const zoneLabel = boat ? 'Boat' : 'Within Malé area'
   const meta = user?.user_metadata || {}
   // The same shape as a customer record in the back office — one name, an
   // address, a landmark and a contact number — so what is typed here lands in
   // the customer's own fields instead of being flattened into one line.
   const [form, setForm] = useState({
     name: meta.full_name || [meta.first_name, meta.last_name].filter(Boolean).join(' ') || '',
-    phone: meta.phone || '', island: '', address: '', landmark: '', notes: readCartNote(), email: user?.email || '',
+    phone: meta.phone || '', island: '', address: '', landmark: '', email: user?.email || '',
+    boatPerson: '', boatPhone: '', boatName: '', boatTime: '', boatSpot: '',
   })
+  const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }))
+  const [tried, setTried] = useState(false)          // show what is missing once they try to pay
   const fullName = (form.name || '').trim()
   const [coupon, setCoupon] = useState('')
   const [applied, setApplied] = useState(null) // { type, value, code }
@@ -533,11 +533,26 @@ export function CheckoutPage() {
 
   // Name, address, island and contact number are required so a parcel can
   // actually be delivered. The landmark just helps the driver, so it's optional.
-  const missing = []
-  if (!fullName) missing.push('name')
-  if (!form.address.trim()) missing.push('address')
-  if (!form.island.trim()) missing.push('island')
-  if (!form.phone.trim()) missing.push('contact number')
+  const emailBad = !!form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())
+  const need = {
+    email: emailBad,
+    name: !fullName,
+    phone: !form.phone.trim(),
+    via: !via,
+    island: via === 'male' && !form.island,
+    address: via === 'male' && !form.address.trim(),
+    boatPerson: boat && !form.boatPerson.trim(),
+    boatPhone: boat && !form.boatPhone.trim(),
+    boatName: boat && !form.boatName.trim(),
+    boatTime: boat && !form.boatTime,
+    boatSpot: boat && !form.boatSpot.trim(),
+  }
+  const LABELS = {
+    email: 'a valid email', name: 'name', phone: 'contact number', via: 'delivery option', island: 'island', address: 'address',
+    boatPerson: "receiver's name", boatPhone: "receiver's number", boatName: 'boat name', boatTime: 'departure time', boatSpot: 'boat location',
+  }
+  const missing = Object.keys(need).filter(k => need[k]).map(k => LABELS[k])
+  const req = k => (need[k] ? (tried ? 'co-req bad' : 'co-req') : '')
   const detailsComplete = missing.length === 0
 
   useEffect(() => { if (!cart.length) navigate('/cart') }, []) // eslint-disable-line
@@ -554,10 +569,9 @@ export function CheckoutPage() {
         // again every time, and nothing said why.
         name: f.name || data.full_name || '',
         phone: f.phone || data.phone || '',
-        island: f.island || data.island || '',
+        island: f.island || (ISLANDS.includes(data.island) ? data.island : ''),
         address: f.address || data.address || '',
         landmark: f.landmark || data.landmark || '',
-        notes: f.notes || data.notes || '',
       }))
     })
   }, [user]) // eslint-disable-line
@@ -602,7 +616,10 @@ export function CheckoutPage() {
       // Signed-in shoppers reuse their account id so orders link to one customer
       // record (with their Google email); guests get a fresh id each time.
       const customerId = user?.id || (crypto?.randomUUID && crypto.randomUUID()) || null
-      const addr = [form.address, form.island].filter(Boolean).join(', ')
+      const when = form.boatTime ? new Date(form.boatTime).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''
+      const addr = boat
+        ? `Boat: ${form.boatName.trim()} — ${form.boatSpot.trim()}`
+        : [form.address, form.island].filter(Boolean).join(', ')
       // Does the amount read off the slip match what's owed? A match means we can
       // reassure the customer straight away; a mismatch (or an unreadable PDF)
       // just leaves the order for the back office to check by hand. Cash orders
@@ -611,24 +628,28 @@ export function CheckoutPage() {
       const payLabel = cash ? 'Cash' : 'Bank Transfer'
       const wrapNote = (giftNote || '').trim()
       const extras = [
-        pickup ? 'Website order · 🏬 PICKUP from store' : `Website order · ${form.island}`,
-        !pickup && form.landmark.trim() ? `Landmark: ${form.landmark.trim()}` : '',
+        boat ? 'Website order · 🚤 BOAT delivery' : `Website order · ${form.island}`,
+        boat ? `Boat: ${form.boatName.trim()}` : '',
+        boat ? `Departs: ${when}` : '',
+        boat ? `Boat location: ${form.boatSpot.trim()}` : '',
+        boat ? `Hand to: ${form.boatPerson.trim()} (${form.boatPhone.trim()})` : '',
+        !boat && form.landmark.trim() ? `Landmark: ${form.landmark.trim()}` : '',
+        form.email.trim() ? `Email: ${form.email.trim()}` : '',
         giftWrap ? (GIFT_WRAP_FEE > 0 ? `Gift wrap +${money(GIFT_WRAP_FEE)}` : 'Gift wrap (free)') : '',
         giftWrap && wrapNote ? `Wrapping: ${wrapNote}` : '',
-        pickup ? 'Pickup — collect from store' : `Delivery to ${zone.label} — ${shipFee > 0 ? money(shipFee) : 'free'}`,
+        `Delivery: ${zoneLabel} — free`,
         applied ? `Coupon ${applied.code} −${money(discount)}` : '',
         `Amount to pay ${money(total)}`,
         cash
           ? (pickup ? 'Payment: Cash on pickup' : 'Payment: Cash on delivery')
           : (slip?.amount != null ? (slipMatches ? 'Slip amount matches ✓' : `Slip reads ${money(slip.amount)} — please verify`) : 'Slip attached (PDF — verify manually)'),
-        form.notes ? `Note: ${form.notes}` : '',
       ].filter(Boolean).join(' · ')
 
       if (customerId) {
         const cp = {
           id: customerId, name: fullName, phone: form.phone.trim(),
-          email: user?.email || form.email || null,
-          address: addr, landmark: form.landmark.trim() || null,
+          email: form.email.trim() || user?.email || null,
+          address: addr, landmark: (!boat && form.landmark.trim()) || null,
         }
         if (!user) cp.notes = `Website order ${invoice}`   // keep existing notes for known accounts
         // A guest inserts; somebody signed in upserts.
@@ -713,7 +734,6 @@ export function CheckoutPage() {
       // worded so the back office files them without being asked — it reads the
       // category off the words, matching "deliver" and "wrap".
       const chargeLines = [
-        shipFee > 0 && { name: `Delivery — ${zone.label}`, amount: shipFee },
         wrapFee > 0 && { name: 'Gift wrapping', amount: wrapFee },
       ].filter(Boolean)
 
@@ -737,14 +757,14 @@ export function CheckoutPage() {
       if (user) {
         supabase.from('customer_profiles').upsert({
           id: user.id, email: user.email, full_name: fullName, phone: form.phone.trim(),
-          island: form.island.trim(), address: form.address, landmark: form.landmark.trim(), notes: form.notes, updated_at: new Date().toISOString(),
+          ...(boat ? {} : { island: form.island, address: form.address, landmark: form.landmark.trim() }), updated_at: new Date().toISOString(),
         }, { onConflict: 'id' })
       }
       // When the slip amount matches the total, tell the customer their purchase
       // is being processed. Dispatch itself stays a manual step in the back office
       // — this is just an acknowledgement, sent quietly so a mail hiccup never
       // blocks the order. Guests get it too if they typed an email.
-      const notifyEmail = user?.email || form.email.trim()
+      const notifyEmail = form.email.trim() || user?.email
       if (NOTIFY_CUSTOMER && slipMatches && notifyEmail) {
         sendEmail({
           to: notifyEmail,
@@ -808,6 +828,17 @@ The Brick's & Joy team`,
 
   // Bank transfer needs the slip attached; cash is settled in person, so it doesn't.
   const canPlace = detailsComplete && cart.length && (payMethod === 'cash' || (payMethod === 'bank' && slip))
+  // The button always answers: it places the order, or shows what is missing
+  // and takes them to the first gap.
+  function tryPay() {
+    if (canPlace) return placeOrder()
+    setTried(true)
+    setTimeout(() => {
+      const el = document.querySelector('.co .bad, .co-pick.bad, .co-paybox.bad')
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      if (el?.tagName === 'INPUT' || el?.tagName === 'SELECT') el.focus({ preventScroll: true })
+    }, 30)
+  }
   const [logoOk, setLogoOk] = useState(true)
 
   // Removing the last line would leave an empty checkout — send them back to the cart.
@@ -825,47 +856,77 @@ The Brick's & Joy team`,
       <div className="co-body">
         {/* LEFT — form */}
         <div className="co-left"><div className="co-left-in">
-          {/* DELIVERY — name, address, island and number are required; landmark is optional */}
+          {/* CONTACT — an email for the receipt; not required */}
           <div className="co-sec">
-            <div className="co-h">Delivery</div>
-            <div style={{ fontSize: 12, color: '#999', marginTop: '-8px', marginBottom: 12 }}>We deliver to your door — the landmark is optional, everything else we need.</div>
-            <div className="co-field"><input className={!fullName ? 'co-req' : ''} value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Name *" /></div>
-            <div className="co-field"><input className={!form.address.trim() ? 'co-req' : ''} value={form.address} onChange={e => setForm(f => ({ ...f, address: e.target.value }))} placeholder="Address (house / street) *" /></div>
-            <div className="co-field"><input value={form.landmark} onChange={e => setForm(f => ({ ...f, landmark: e.target.value }))} placeholder="Landmark (e.g. near Sifco) — helps the delivery find you" /></div>
-            <div className="co-field"><input className={!form.island.trim() ? 'co-req' : ''} value={form.island} onChange={e => setForm(f => ({ ...f, island: e.target.value }))} placeholder="Island (e.g. Malé, Hulhumalé) *" /></div>
-            <div className="co-field"><input className={!form.phone.trim() ? 'co-req' : ''} value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} inputMode="tel" placeholder="Contact number / WhatsApp *" /></div>
+            <div className="co-hrow">
+              <div className="co-h">Contact</div>
+              {!user && <button type="button" className="co-signin" onClick={signIn}>Sign in</button>}
+            </div>
+            <div className="co-field"><input className={emailBad && tried ? 'bad' : ''} type="email" autoComplete="email" value={form.email} onChange={set('email')} placeholder="Email" /></div>
           </div>
 
-          {/* Where it is going decides what delivery costs, so it is asked here
-              rather than left on the cart page — the cart's picker was never
-              read by this page, and the island field above is free text that
-              cannot be relied on to say whether a ferry is involved. */}
-          {ZONES.length > 0 && (
-            <div className="co-sec">
-              <div className="co-field" style={{ marginBottom: 10 }}>
-                <label htmlFor="zone" style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: '#6b645d', marginBottom: 6 }}>Delivering to</label>
-                <select id="zone" value={shipIdx} onChange={e => setShipIdx(Number(e.target.value))}
-                  style={{ width: '100%', padding: '11px 12px', borderRadius: 8, border: '1px solid #e2ded7', fontFamily: 'inherit', fontSize: 14, background: '#fff' }}>
-                  {ZONES.map((z, i) => (
-                    <option key={i} value={i}>{z.label} — {num(z.fee) > 0 ? money(z.fee) : 'free'}</option>
-                  ))}
+          {/* DELIVERY — both ways are free */}
+          <div className="co-sec">
+            <div className="co-h">Delivery</div>
+            <div className={'co-pick' + (need.via && tried ? ' bad' : '')} role="radiogroup" aria-label="Delivery">
+              {[['male', 'Within Malé area', 'To your door'], ['boat', 'Boats', 'To your boat before it leaves']].map(([k, t, d]) => (
+                <button key={k} type="button" role="radio" aria-checked={via === k} className={'co-opt' + (via === k ? ' on' : '')} onClick={() => setVia(k)}>
+                  <span className="dot" />
+                  <span className="txt"><b>{t}</b><small>{d}</small></span>
+                  <span className="free">Free</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="co-field"><input className={req('name')} value={form.name} onChange={set('name')} autoComplete="name" placeholder="Your name *" /></div>
+            <div className="co-field"><input className={req('phone')} value={form.phone} onChange={set('phone')} inputMode="tel" autoComplete="tel" placeholder="Contact number / WhatsApp *" /></div>
+
+            {via === 'male' && <>
+              <div className="co-field">
+                <select className={req('island')} value={form.island} onChange={set('island')} aria-label="Island">
+                  <option value="">Island *</option>
+                  {ISLANDS.map(i => <option key={i} value={i}>{i}</option>)}
                 </select>
               </div>
-              <div style={{ background: '#f0fbf5', border: '1px solid #cfe3d6', borderRadius: 8, padding: '12px 14px', fontSize: 13, color: '#2c7a54' }}>
-                {freeShip
-                  ? <>🚚 Free delivery on this order.</>
-                  : shipFee > 0
-                    ? <>🚚 Delivered to your front door. {money(shipFee)} to {zone.label}.</>
-                    : <>🚚 Free delivery to your front door.</>}
-                {GIFT_WRAP_FEE === 0 && ' Gift wrapping is on us too.'}
+              <div className="co-field"><input className={req('address')} value={form.address} onChange={set('address')} autoComplete="street-address" placeholder="Address (house / street) *" /></div>
+              <div className="co-field"><input value={form.landmark} onChange={set('landmark')} placeholder="Landmark (e.g. near Sifco)" /></div>
+            </>}
+
+            {boat && <>
+              <div className="co-sub">Boat details</div>
+              <div className="co-two" style={{ marginBottom: 12 }}>
+                <div className="co-field"><input className={req('boatPerson')} value={form.boatPerson} onChange={set('boatPerson')} placeholder="Receiver's name *" /></div>
+                <div className="co-field"><input className={req('boatPhone')} value={form.boatPhone} onChange={set('boatPhone')} inputMode="tel" placeholder="Their number *" /></div>
               </div>
-            </div>
-          )}
+              <div className="co-field"><input className={req('boatName')} value={form.boatName} onChange={set('boatName')} placeholder="Boat name *" /></div>
+              <div className="co-field">
+                <label className="co-lbl" htmlFor="boatTime">Time of departure *</label>
+                <input id="boatTime" className={req('boatTime')} type="datetime-local" value={form.boatTime} onChange={set('boatTime')} />
+              </div>
+              <div className="co-field"><input className={req('boatSpot')} value={form.boatSpot} onChange={set('boatSpot')} placeholder="Location of the boat (e.g. Jetty 5, North Harbour) *" /></div>
+            </>}
+          </div>
+
+          {/* GIFT WRAPPING */}
+          <div className="co-sec">
+            <div className="co-h">Gift wrapping</div>
+            <label className={'co-gift' + (giftWrap ? ' on' : '')}>
+              <input type="checkbox" checked={giftWrap} onChange={e => setGiftWrap(e.target.checked)} />
+              <Gift size={18} />
+              <span>Gift wrap this order</span>
+              <em>{feeOrFree(GIFT_WRAP_FEE)}</em>
+            </label>
+            {giftWrap && (
+              <textarea className="co-note" rows={3} maxLength={500} value={giftNote} onChange={e => setGiftNote(e.target.value)}
+                placeholder="How would you like it wrapped? Colours, ribbon, a message on the tag. Leave it blank and we'll choose something nice." />
+            )}
+          </div>
 
           {/* PAYMENT */}
           <div className="co-sec">
             <div className="co-h">Payment</div>
             <div style={{ fontSize: 12.5, color: '#888', marginTop: '-8px', marginBottom: 12 }}>All transactions are secure. Choose how you'd like to pay.</div>
+            <div className={'co-paybox' + (tried && !payMethod ? ' bad' : '')}>
 
             {/* The method is a choice — the transfer details only open once it's picked. */}
             <button type="button" onClick={() => setPayMethod('bank')}
@@ -943,14 +1004,15 @@ The Brick's & Joy team`,
               <span style={{ width: 16, height: 16, borderRadius: '50%', border: '1.5px solid #ccc' }} />
               <div><div style={{ fontWeight: 700, fontSize: 14 }}>Card payment</div><div style={{ fontSize: 12.5, color: '#888' }}>Coming soon</div></div>
             </div>
+            </div>
           </div>
 
-          {!detailsComplete && (
+          {tried && !detailsComplete && (
             <div style={{ fontSize: 12.5, color: '#b8740a', textAlign: 'center', margin: '2px 0 -4px' }}>
-              Please add your {missing.join(', ').replace(/, ([^,]*)$/, ' and $1')} to continue.
+              Please add your {[...missing, ...(payMethod ? [] : ['payment method'])].join(', ').replace(/, ([^,]*)$/, ' and $1')} to continue.
             </div>
           )}
-          {detailsComplete && !payMethod && (
+          {tried && detailsComplete && !payMethod && (
             <div style={{ fontSize: 12.5, color: '#b8740a', textAlign: 'center', margin: '2px 0 -4px' }}>
               Select a payment method to continue.
             </div>
@@ -960,7 +1022,7 @@ The Brick's & Joy team`,
               Attach your transfer slip to place the order.
             </div>
           )}
-          <button className="co-pay" disabled={!canPlace || placing} onClick={placeOrder}>{placing ? 'Placing…' : `${payMethod === 'cash' ? 'Place order' : 'Pay now'} · ${money(total)}`}</button>
+          <button className={'co-pay' + (canPlace ? '' : ' wait')} disabled={placing} onClick={tryPay}>{placing ? 'Placing…' : `${payMethod === 'cash' ? 'Place order' : 'Pay now'} · ${money(total)}`}</button>
           <div style={{ textAlign: 'center', marginTop: 14 }}>
             <button onClick={() => navigate('/cart')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#888', fontSize: 13, fontFamily: 'inherit', textDecoration: 'underline' }}>Return to cart</button>
           </div>
@@ -999,23 +1061,23 @@ The Brick's & Joy team`,
               <span style={{ textAlign: 'right', fontStyle: 'italic', lineHeight: 1.5, maxWidth: '65%' }}>“{giftNote.trim()}”</span>
             </div>
           )}
-          <div className="co-row"><span>{pickup ? 'Pickup' : 'Delivery'}</span>{shipFee > 0
-            ? <span>{money(shipFee)}</span>
-            : <span style={{ color: '#1D9E75', fontWeight: 700 }}>FREE</span>}</div>
+          <div className="co-row"><span>Delivery{via ? ` · ${zoneLabel}` : ''}</span><span style={{ color: '#1D9E75', fontWeight: 700 }}>FREE</span></div>
           {discount > 0 && <div className="co-row" style={{ color: '#1D9E75' }}><span>Discount</span><span>−{money(discount)}</span></div>}
           <div className="co-tot"><span>Total</span><span><span className="usd">MVR</span>{money(total).replace('MVR ', '')}</span></div>
 
           {/* Where it is going, as it will be saved against the customer — so a
               wrong number or a missing landmark is caught before ordering. */}
-          {(fullName || form.address || form.landmark || form.phone) && (
+          {(fullName || form.address || form.phone || form.boatName) && (
             <div style={{ borderTop: '1px solid #e6e0d6', marginTop: 16, paddingTop: 14 }}>
               <div style={{ fontSize: 11.5, fontWeight: 800, color: '#8a8278', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 8 }}>
-                {pickup ? 'Collected by' : 'Deliver to'}
+                {boat ? 'Deliver to boat' : 'Deliver to'}
               </div>
               {[
                 ['Name', fullName],
-                ...(pickup ? [] : [['Address', [form.address, form.island].filter(Boolean).join(', ')], ['Landmark', form.landmark]]),
                 ['Contact number', form.phone],
+                ...(boat
+                  ? [['Boat', form.boatName], ['Departs', form.boatTime ? new Date(form.boatTime).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''], ['Location', form.boatSpot], ['Receiver', [form.boatPerson, form.boatPhone].filter(Boolean).join(' · ')]]
+                  : [['Address', [form.address, form.island].filter(Boolean).join(', ')], ['Landmark', form.landmark]]),
               ].map(([k, v]) => (
                 <div key={k} style={{ display: 'flex', gap: 12, justifyContent: 'space-between', padding: '3px 0', fontSize: 13 }}>
                   <span style={{ color: '#8a8278', flexShrink: 0 }}>{k}</span>

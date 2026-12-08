@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 import {
   ShoppingBag, ShoppingCart, Search, User, Menu, X, Star, Package, Plus, Minus, Trash2, Lock, Heart
-, Gift
 } from 'lucide-react'
 import { CAR_REVEAL_CSS, OLD_BACKGROUNDS } from './CarReveal'
 
@@ -29,15 +28,10 @@ export function previewAllowed() {
 // these under Website → Delivery & gift wrapping; these are only the fallbacks
 // used before anything has been saved there.
 //
-// Free across greater Malé — Malé, Hulhumalé and Villingili — and MVR 30 out to
-// the other islands. The two free zones are kept as separate lines rather than
-// merged into one: "Greater Malé" carries an "etc." that covers whatever else
-// sits in the lagoon, and folding it into the first line would drop that and
-// push those addresses onto the MVR 30 option by default.
+// Delivery is free everywhere we go: within the Malé area, or to a boat.
 export const SHIPPING = [
-  { label: 'Malé / Hulhumalé', fee: 0 },
-  { label: 'Greater Malé (Villingili, etc.)', fee: 0 },
-  { label: 'Other islands (ferry / courier)', fee: 30 },
+  { label: 'Within Malé area', fee: 0 },
+  { label: 'Boats', fee: 0 },
 ]
 export const GIFT_WRAP_FEE = 30
 
@@ -375,11 +369,23 @@ export function Footer() {
 // ── slide-out cart / bag ────────────────────────────────────────────────────────
 // Two columns, like a boutique's bag: what is in it on the left with the total
 // and the buttons, and things to add on the right, each one tap away.
+// The ways we take money, as marks people recognise. Drawn here rather than
+// loaded so they are crisp at any size and never a broken image.
+export function PayLogos({ className = 'pay-logos' }) {
+  return (
+    <div className={className} aria-label="We accept Visa, Mastercard, BML transfer and cash">
+      <span className="pl visa" title="Visa"><svg viewBox="0 0 64 22" aria-hidden="true"><text x="32" y="17.5" textAnchor="middle" fontFamily="Arial Black,Arial,sans-serif" fontWeight="900" fontStyle="italic" fontSize="19" fill="#1A1F71" letterSpacing="-0.5">VISA</text></svg></span>
+      <span className="pl mc" title="Mastercard"><svg viewBox="0 0 40 26" aria-hidden="true"><circle cx="15" cy="13" r="10" fill="#EB001B" /><circle cx="25" cy="13" r="10" fill="#F79E1B" /><path d="M20 4.34a10 10 0 0 1 0 17.32a10 10 0 0 1 0-17.32z" fill="#FF5F00" /></svg></span>
+      <span className="pl bml" title="BML transfer"><b>BML</b><i>Transfer</i></span>
+      <span className="pl cash" title="Cash"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="2" /><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" strokeWidth="2" /></svg><i>Cash</i></span>
+    </div>
+  )
+}
+
 export function CartDrawer() {
-  const { cartOpen, setCartOpen, cart, setQty, removeItem, cartSubtotal, giftWrap, setGiftWrap, giftNote, setGiftNote, settings, navigate, products, addToCart } = useShop()
+  const { cartOpen, setCartOpen, cart, setQty, removeItem, cartSubtotal, navigate, products, addToCart } = useShop()
   if (!cartOpen) return null
-  const gwFee = num(settings.gift_wrap_fee)
-  const total = cartSubtotal + (giftWrap ? gwFee : 0)
+  const total = cartSubtotal
   const count = cart.reduce((n, it) => n + it.qty, 0)
   const ideas = suggestFor(cart, products || [], 6)
   const close = () => setCartOpen(false)
@@ -419,20 +425,14 @@ export function CartDrawer() {
                     </div>
                   )
                 })}
-                <label className="bag-wrap">
-                  <input type="checkbox" checked={giftWrap} onChange={e => setGiftWrap(e.target.checked)} />
-                  <Gift size={16} /> Gift wrap it <span>{feeOrFree(gwFee)}</span>
-                </label>
-                {giftWrap && <textarea className="bag-note" rows={2} maxLength={500} value={giftNote} onChange={e => setGiftNote(e.target.value)} placeholder="How would you like it wrapped? Colours, ribbon, a message on the tag…" />}
               </div>
               <div className="bag-foot">
                 <div className="bag-total"><span>Total</span><span>{money(total)}</span></div>
-                <p className="bag-small">Delivery is worked out at checkout. Free delivery across the Maldives where it applies.</p>
                 <div className="bag-btns">
                   <button className="bag-btn" onClick={() => go('/cart')}>View cart</button>
                   <button className="bag-btn dark" onClick={() => go('/checkout')}>Check out</button>
                 </div>
-                <div className="bag-pay">{['VISA', 'Mastercard', 'Bank transfer'].map(t => <span key={t}>{t}</span>)}</div>
+                <PayLogos className="bag-pay" />
               </div>
             </>)}
           </div>
@@ -714,6 +714,14 @@ export function ShopStyles() {
     .na-pic{ aspect-ratio:4/5; background:#fff; overflow:hidden; }
     .na-pic img{ width:100%; height:100%; object-fit:contain; padding:9%; box-sizing:border-box; display:block; transition:transform .6s cubic-bezier(.22,.61,.36,1); }
     .na-item:hover .na-pic img{ transform:scale(1.04); }
+    .na-pic{ position:relative; }
+    .na-acts{ position:absolute; right:10px; bottom:10px; display:flex; gap:6px; opacity:0; transform:translateY(6px); transition:opacity .2s, transform .2s; }
+    .na-item:hover .na-acts, .na-acts:focus-within{ opacity:1; transform:none; }
+    .na-act{ width:32px; height:32px; border-radius:50%; border:1px solid #e3dccd; background:#fff; color:#1d1a16; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0; box-shadow:0 2px 8px rgba(0,0,0,.08); transition:background .15s, color .15s; }
+    .na-act:hover{ background:#1d1a16; color:#fff; border-color:#1d1a16; }
+    .na-act.on{ color:#C64F2D; }
+    .na-act.on:hover{ color:#fff; background:#C64F2D; border-color:#C64F2D; }
+    @media (hover:none){ .na-acts{ opacity:1; transform:none; } }
     .na-name{ margin-top:12px; font-size:13.5px; color:#1d1a16; line-height:1.4; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
     .na-price{ margin-top:3px; font-size:13px; color:#6d6458; }
     .na-price s{ margin-left:6px; color:#a59a8b; }
@@ -889,21 +897,23 @@ export function ShopStyles() {
     .bag-right{ display:flex; flex-direction:column; align-items:flex-end; gap:10px; font-size:14px; white-space:nowrap; }
     .bag-del{ background:none; border:none; padding:2px; cursor:pointer; color:#1d1a16; }
     .bag-del:hover{ color:#C64F2D; }
-    .bag-wrap{ display:flex; align-items:center; gap:9px; font-size:13.5px; cursor:pointer; }
-    .bag-wrap input{ width:16px; height:16px; accent-color:#C64F2D; }
-    .bag-wrap svg{ color:#C64F2D; }
-    .bag-wrap span{ margin-left:auto; color:#6d6458; }
-    .bag-note{ width:100%; box-sizing:border-box; margin-top:10px; border:1px solid #ddd5c5; padding:9px 11px; font:inherit; font-size:13px; resize:vertical; outline:none; }
     .bag-foot{ border-top:1px solid #ece6db; padding:20px 36px 22px; }
-    .bag-total{ display:flex; justify-content:space-between; font-size:20px; }
-    .bag-small{ margin:8px 0 16px; font-size:12px; line-height:1.5; color:#4b453f; }
+    .bag-total{ display:flex; justify-content:space-between; font-size:20px; margin-bottom:16px; }
     .bag-btns{ display:grid; grid-template-columns:1fr 1fr; gap:6px; }
     .bag-btn{ padding:13px 16px; border:1px solid #1d1a16; background:#fff; color:#1d1a16; font:inherit; font-size:14px; border-radius:4px; cursor:pointer; transition:background .2s, color .2s; }
     .bag-btn:hover{ background:#f3eee4; }
     .bag-btn.dark{ background:#1d1a16; color:#fff; }
     .bag-btn.dark:hover{ background:#C64F2D; border-color:#C64F2D; }
-    .bag-pay{ display:flex; justify-content:center; gap:8px; margin-top:14px; flex-wrap:wrap; }
-    .bag-pay span{ font-size:10.5px; font-weight:700; color:#6d6458; border:1px solid #e6dfd1; border-radius:4px; padding:4px 8px; }
+    .bag-pay, .pay-logos{ display:flex; justify-content:center; align-items:center; gap:8px; margin-top:14px; flex-wrap:wrap; }
+    .pl{ height:30px; min-width:48px; padding:0 8px; background:#fff; border:1px solid #e3dccd; border-radius:5px; display:inline-flex; align-items:center; justify-content:center; gap:5px; box-sizing:border-box; }
+    .pl svg{ display:block; }
+    .pl.visa svg{ width:44px; height:16px; }
+    .pl.mc svg{ width:32px; height:21px; }
+    .pl.bml{ background:#D7272F; border-color:#D7272F; color:#fff; }
+    .pl.bml b{ font-size:12.5px; font-weight:900; letter-spacing:.3px; }
+    .pl i, .pl.bml i{ font-style:normal; font-size:10.5px; font-weight:600; }
+    .pl.cash{ color:#1D7A4F; }
+    .pl.cash svg{ width:18px; height:18px; }
     .bag-empty{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; font-size:15px; color:#6d6458; }
     .bag-ideas{ flex:1; min-width:0; overflow-y:auto; padding:36px 36px 28px 46px; }
     .bag-ideas-h{ font-size:15px; margin-bottom:18px; }
@@ -1020,7 +1030,33 @@ export function ShopStyles() {
     .co-field input:focus, .co-field select:focus{ border-color:#111; box-shadow:0 0 0 1px #111; }
     .co-field input::placeholder{ color:#a09a90; }
     /* an unfilled required field — a soft amber hint, not an error */
-    .co-field input.co-req{ border-color:#e8c98f; background:#fffdf7; }
+    .co-field input.co-req, .co-field select.co-req{ border-color:#e8c98f; background:#fffdf7; }
+    .co-field input.bad, .co-field select.bad{ border-color:#D93025; background:#fff8f7; box-shadow:0 0 0 1px #D93025; }
+    .co-hrow{ display:flex; justify-content:space-between; align-items:baseline; }
+    .co-signin{ background:none; border:none; padding:0; font:inherit; font-size:13.5px; color:#111; text-decoration:underline; cursor:pointer; }
+    .co-sub{ font-size:13px; font-weight:700; color:#555; margin:6px 0 10px; }
+    .co-lbl{ display:block; font-size:12px; color:#777; margin:0 0 5px 2px; }
+    .co-pick{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px; border-radius:10px; }
+    .co-pick.bad{ box-shadow:0 0 0 2px #fff, 0 0 0 3.5px #D93025; }
+    .co-opt{ display:flex; align-items:center; gap:10px; text-align:left; border:1.5px solid #ddd; border-radius:8px; background:#fff; padding:13px 14px; cursor:pointer; font:inherit; color:#111; }
+    .co-opt .dot{ width:16px; height:16px; border-radius:50%; border:1.5px solid #bbb; flex-shrink:0; box-sizing:border-box; }
+    .co-opt.on{ border-color:#111; }
+    .co-opt.on .dot{ border:5px solid #111; }
+    .co-opt .txt{ display:flex; flex-direction:column; flex:1; min-width:0; }
+    .co-opt b{ font-size:14px; }
+    .co-opt small{ font-size:11.5px; color:#888; }
+    .co-opt .free{ font-size:11.5px; font-weight:800; color:#1D9E75; }
+    .co-gift{ display:flex; align-items:center; gap:10px; border:1.5px solid #ddd; border-radius:8px; padding:14px 15px; cursor:pointer; font-size:14px; font-weight:600; }
+    .co-gift.on{ border-color:#111; }
+    .co-gift input{ width:17px; height:17px; accent-color:#C64F2D; margin:0; }
+    .co-gift svg{ color:#C64F2D; }
+    .co-gift em{ margin-left:auto; font-style:normal; font-size:13px; color:#888; font-weight:600; }
+    .co-note{ width:100%; box-sizing:border-box; margin-top:10px; border:1px solid #cfcbc4; border-radius:8px; padding:12px 14px; font:inherit; font-size:13.5px; resize:vertical; outline:none; }
+    .co-note:focus{ border-color:#111; box-shadow:0 0 0 1px #111; }
+    .co-paybox{ border-radius:10px; }
+    .co-paybox.bad{ box-shadow:0 0 0 2px #fff, 0 0 0 3.5px #D93025; }
+    .co-pay.wait{ opacity:0.55; }
+    @media(max-width:520px){ .co-pick{ grid-template-columns:1fr; } }
     .co-two{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
     .co-two .co-field{ margin-bottom:0; }
     .co-pay{ width:100%; border:none; background:#111; color:#fff; font-weight:800; font-size:15px; letter-spacing:0.3px; padding:18px; border-radius:99px; cursor:pointer; margin-top:8px; transition:opacity .15s; }
@@ -1044,7 +1080,7 @@ export function ShopStyles() {
     .co-tot{ display:flex; justify-content:space-between; align-items:flex-end; font-size:20px; font-weight:800; color:#111; border-top:1px solid #e2ded6; margin-top:12px; padding-top:16px; }
     .co-tot .usd{ font-size:12px; font-weight:700; color:#8a847b; margin-right:6px; }
     @media(max-width:900px){
-      .co-body{ grid-template-columns:1fr; min-height:0; }
+      .co-body{ grid-template-columns:minmax(0,1fr); min-height:0; }
       .co-left{ order:2; justify-content:center; }
       .co-right{ order:1; border-left:none; border-bottom:1px solid #ececec; justify-content:center; }
       .co-left-in, .co-right-in{ max-width:560px; padding:28px 20px 40px; position:static; }
