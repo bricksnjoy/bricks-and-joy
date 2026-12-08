@@ -56,43 +56,53 @@ const ORDER_STATUS = {
 }
 
 // ── Home ───────────────────────────────────────────────────────────────────────
-const PROMO_ICONS = [Truck, Gift, ShieldCheck, Sparkles]
+// New arrivals: anything added to the shop in the last two months, newest first
+export const NEW_DAYS = 61
+export const isNew = p => p?.created_at && Date.now() - new Date(p.created_at).getTime() <= NEW_DAYS * 864e5
+
 export function Home() {
-  const { products, loading, navigate, settings } = useShop()
-  const featured = useMemo(() => products.filter(p => p.featured).slice(0, 10), [products])
-  const newest = useMemo(() => products.slice(0, 10), [products])
-  const promos = (settings.promos || []).filter(Boolean).slice(0, 3)
+  const { loading, navigate, settings } = useShop()
   if (loading) return <Loading />
+  // The hero's New arrivals button scrolls down to them rather than leaving the page
+  const open = link => () => {
+    const el = link === '/new-arrivals' && document.getElementById('new-arrivals')
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else navigate(link)
+  }
   return (<>
     {/* Edge to edge, under the see-through header */}
     <div className="sh-home-hero">
       <CarReveal cars={settings.hero_cars} onOpen={id => navigate(`/product/${id}`)}
-        slides={(settings.hero_slides || []).map(sl => ({ ...sl, onClick: sl?.link ? () => navigate(sl.link) : null }))} />
+        slides={(settings.hero_slides || []).map(sl => ({ ...sl, onClick: sl?.link ? open(sl.link) : null }))} />
     </div>
-    <div className="sh-wrap">
-
-      {promos.length > 0 && (
-        <div className="sh-promos">
-          {promos.map((text, i) => { const Ic = PROMO_ICONS[i] || Sparkles; return <div key={i} className="sh-promo"><Ic size={18} color="#FFA500" /> {text}</div> })}
-        </div>
-      )}
-
-      {/* Shop by age and Browse categories have their own pages, reachable from
-          the header and the hero. On the front they were two rows of coloured
-          boxes between the shopper and the toys — and with one category in the
-          shop, "Browse categories" was a heading over a single tile. */}
-
-      {featured.length > 0 && (<>
-        <div className="sh-sec-h"><h2>✨ Featured & seasonal</h2><button className="sh-see" onClick={() => navigate('/products')}>Shop all</button></div>
-        <div className="sh-rack"><div className="sh-grid">{featured.map(p => <ProductCard key={p.id} p={p} />)}</div></div>
-      </>)}
-
-      <div className="sh-sec-h"><h2>New arrivals</h2><button className="sh-see" onClick={() => navigate('/products')}>See all</button></div>
-      {newest.length
-        ? <div className="sh-rack"><div className="sh-grid">{newest.map(p => <ProductCard key={p.id} p={p} />)}</div></div>
-        : <div className="sh-empty"><Package size={40} color="#e5dcc9" /><div style={{ marginTop: 10, fontWeight: 600 }}>No products yet — check back soon!</div></div>}
-    </div>
+    <NewArrivals />
   </>)
+}
+
+const NA_STEP = 8
+function NewArrivals() {
+  const { products, navigate } = useShop()
+  const [shown, setShown] = useState(NA_STEP)
+  const list = useMemo(() => products.filter(isNew).sort((a, b) => new Date(b.created_at) - new Date(a.created_at)), [products])
+  return (
+    <section className="na" id="new-arrivals">
+      <i className="na-frame l" aria-hidden="true" /><i className="na-frame r" aria-hidden="true" />
+      <img className="na-mark" src="/crema-heart.svg" alt="" />
+      <div className="na-label">New arrivals</div>
+      <h2>The latest sets, just landed</h2>
+      {list.length ? (<>
+        <div className="na-grid">
+          {list.slice(0, shown).map((p, i) => (
+            <div key={p.id} className="na-item" style={{ animationDelay: `${(i % NA_STEP) * 40}ms` }} onClick={() => navigate(`/product/${p.id}`)}>
+              <div className="na-pic"><ProductImage src={p.photo_url} name={p.name} style={{ width: "100%", height: "100%", padding: "9%" }} /></div>
+              <div className="na-name">{p.name}</div>
+              <div className="na-price">{money(effPrice(p))}{onSale(p) && <s>{money(p.sell_price)}</s>}</div>
+            </div>
+          ))}
+        </div>
+        {list.length > shown && <button className="na-more" onClick={() => setShown(n => n + NA_STEP)}>Show more</button>}
+      </>) : <div className="na-empty">New sets are on the way. Check back soon.</div>}
+    </section>
+  )
 }
 
 // ── Shop by Age ─────────────────────────────────────────────────────────────────
@@ -155,6 +165,7 @@ export function Listing() {
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase()
     let r = products.filter(p => {
+      if (preset?.sort === 'new' && !isNew(p)) return false
       if (cat && p.category !== cat) return false
       if (brand && p.brand !== brand) return false
       if (age && p.age_range !== age) return false
@@ -172,7 +183,7 @@ export function Listing() {
       r = [...r].sort((a, b) => rank(a) - rank(b) || num(b.avg_rating) - num(a.avg_rating) || (b.featured ? 1 : 0) - (a.featured ? 1 : 0))
     }
     return r
-  }, [products, q, cat, brand, age, sort, minP, maxP])
+  }, [products, q, cat, brand, age, sort, minP, maxP, preset])
 
   const hasFilters = q || cat || brand || age || minP || maxP
   if (loading) return <Loading />

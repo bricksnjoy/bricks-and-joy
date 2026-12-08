@@ -467,7 +467,7 @@ export function ShopStyles() {
   return <style>{CAR_REVEAL_CSS + `
     @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&display=swap');
     .sh * { box-sizing:border-box; }
-    .sh { font-family:'Poppins',sans-serif; background:#faf7f2; min-height:100vh; color:#0d1b2a; display:flex; flex-direction:column; }
+    .sh { font-family:'Poppins',sans-serif; background:#F2E7CB; min-height:100vh; color:#0d1b2a; display:flex; flex-direction:column; }
     .sh button { font-family:inherit; }
     .sh a { color:inherit; }
     @keyframes shSpin{to{transform:rotate(360deg)}}
@@ -693,6 +693,33 @@ export function ShopStyles() {
     .sh-sheet{ background:#fff; border-radius:22px; width:100%; max-width:560px; max-height:92vh; overflow-y:auto; box-shadow:0 30px 80px rgba(0,0,0,0.3); }
 
     /* footer */
+    /* New arrivals on the home page: a centred mark, a small label and a
+       headline over a plain grid of big pictures, inside a thin frame */
+    .na{ position:relative; scroll-margin-top:var(--sh-head-h, 77px); padding:clamp(40px, 6vw, 72px) 0 clamp(48px, 6vw, 80px); text-align:center; }
+    .na-frame{ position:absolute; top:clamp(24px, 3vw, 40px); width:clamp(90px, 17vw, 330px); height:clamp(120px, 14vw, 200px); pointer-events:none; }
+    .na-frame::before, .na-frame::after{ content:''; position:absolute; inset:0; border-top:1px solid rgba(198,79,45,.55); }
+    .na-frame::after{ inset:7px 7px auto; height:calc(100% - 7px); border-top-color:rgba(198,79,45,.35); }
+    .na-frame.l{ left:2%; } .na-frame.l::before{ border-left:1px solid rgba(198,79,45,.55); } .na-frame.l::after{ border-left:1px solid rgba(198,79,45,.35); }
+    .na-frame.r{ right:2%; } .na-frame.r::before{ border-right:1px solid rgba(198,79,45,.55); } .na-frame.r::after{ border-right:1px solid rgba(198,79,45,.35); }
+    .na-frame::before{ -webkit-mask:linear-gradient(180deg,#000 40%,transparent); mask:linear-gradient(180deg,#000 40%,transparent); }
+    .na-frame::after{ -webkit-mask:linear-gradient(180deg,#000 30%,transparent); mask:linear-gradient(180deg,#000 30%,transparent); }
+    .na-mark{ width:34px; height:auto; display:block; margin:0 auto; }
+    .na-label{ margin-top:14px; font-size:10.5px; font-weight:600; letter-spacing:1.8px; text-transform:uppercase; color:#C64F2D; }
+    .na h2{ margin:10px auto 0; max-width:640px; font-size:clamp(24px, 2.2vw, 32px); font-weight:400; line-height:1.3; letter-spacing:-.2px; color:#1d1a16; }
+    .na-grid{ display:grid; grid-template-columns:repeat(4, 1fr); gap:clamp(8px, 1vw, 14px); width:min(1660px, 84%); margin:clamp(22px, 2.5vw, 34px) auto 0; text-align:left; }
+    @media(max-width:1024px){ .na-grid{ grid-template-columns:repeat(3, 1fr); width:92%; } }
+    @media(max-width:640px){ .na-grid{ grid-template-columns:repeat(2, 1fr); width:94%; } .na-frame{ display:none; } }
+    .na-item{ cursor:pointer; animation:shCardIn .35s ease both; }
+    .na-pic{ aspect-ratio:4/5; background:#fff; overflow:hidden; }
+    .na-pic img{ width:100%; height:100%; object-fit:contain; padding:9%; box-sizing:border-box; display:block; transition:transform .6s cubic-bezier(.22,.61,.36,1); }
+    .na-item:hover .na-pic img{ transform:scale(1.04); }
+    .na-name{ margin-top:12px; font-size:13.5px; color:#1d1a16; line-height:1.4; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+    .na-price{ margin-top:3px; font-size:13px; color:#6d6458; }
+    .na-price s{ margin-left:6px; color:#a59a8b; }
+    .na-more{ margin-top:clamp(28px, 3vw, 40px); background:none; border:1px solid #1d1a16; color:#1d1a16; border-radius:980px; padding:12px 30px; font:inherit; font-size:14px; cursor:pointer; transition:background .2s, color .2s; }
+    .na-more:hover{ background:#1d1a16; color:#F2E7CB; }
+    .na-empty{ margin-top:24px; color:#6d6458; font-size:14px; }
+
     .sh-footer{ background:#0d1b2a; color:#fff; margin-top:auto; }
     .sh-footer-in{ max-width:min(2200px, 94%); margin:0 auto; padding:40px 18px 24px; display:grid; grid-template-columns:2fr 1fr 1fr; gap:24px; }
     @media(max-width:640px){ .sh-footer-in{ grid-template-columns:1fr 1fr; } }
