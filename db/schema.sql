@@ -785,6 +785,9 @@ alter table product_reviews alter column approved set default false;
 -- shopper's details were never remembered.
 alter table customer_profiles add column if not exists landmark text;
 
+-- Ticked at checkout: the shopper is happy to get emails about news and offers.
+alter table customers add column if not exists news_opt_in boolean default false;
+
 -- Signing out everywhere used to leave access tokens working.
 --
 -- Ending a session deleted the refresh token, but identify() trusts the access

@@ -56,7 +56,7 @@ const GUARDS = {
   ),
 
   customers: guard(
-    ['id', 'name', 'phone', 'email', 'address', 'landmark', 'notes'],
+    ['id', 'name', 'phone', 'email', 'address', 'landmark', 'notes', 'news_opt_in'],
   ),
 
   // A review is written by a stranger and read by everyone, so it waits for

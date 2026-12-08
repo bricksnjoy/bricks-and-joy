@@ -15,7 +15,7 @@ import { blockedByLock } from '../lib/periodLock'
 import { adjustStock, announceStock } from '../lib/stock'
 
 // Bank account shown in the "Payment" SMS template
-const BANK_ACCOUNT_NO = '7730000819195'
+const BANK_ACCOUNT_NO = '7770000257209'
 const BANK_ACCOUNT_NAME = 'BRICKS & JOY'
 
 const CHANNELS = ['Website','Instagram','Facebook','Retail shop','Pop-up shop','Call']

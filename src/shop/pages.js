@@ -516,7 +516,7 @@ export function CheckoutPage() {
   const [form, setForm] = useState({
     name: meta.full_name || [meta.first_name, meta.last_name].filter(Boolean).join(' ') || '',
     phone: meta.phone || '', island: '', address: '', landmark: '', email: user?.email || '',
-    boatPerson: '', boatPhone: '', boatName: '', boatTime: '', boatSpot: '',
+    boatPhone: '', boatName: '', boatTime: '', boatSpot: '', news: false,
   })
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }))
   const [tried, setTried] = useState(false)          // show what is missing once they try to pay
@@ -541,7 +541,6 @@ export function CheckoutPage() {
     via: !via,
     island: via === 'male' && !form.island,
     address: via === 'male' && !form.address.trim(),
-    boatPerson: boat && !form.boatPerson.trim(),
     boatPhone: boat && !form.boatPhone.trim(),
     boatName: boat && !form.boatName.trim(),
     boatTime: boat && !form.boatTime,
@@ -549,7 +548,7 @@ export function CheckoutPage() {
   }
   const LABELS = {
     email: 'a valid email', name: 'name', phone: 'contact number', via: 'delivery option', island: 'island', address: 'address',
-    boatPerson: "receiver's name", boatPhone: "receiver's number", boatName: 'boat name', boatTime: 'departure time', boatSpot: 'boat location',
+    boatPhone: 'boat phone number', boatName: 'boat name', boatTime: 'departure time', boatSpot: 'boat location',
   }
   const missing = Object.keys(need).filter(k => need[k]).map(k => LABELS[k])
   const req = k => (need[k] ? (tried ? 'co-req bad' : 'co-req') : '')
@@ -632,9 +631,9 @@ export function CheckoutPage() {
         boat ? `Boat: ${form.boatName.trim()}` : '',
         boat ? `Departs: ${when}` : '',
         boat ? `Boat location: ${form.boatSpot.trim()}` : '',
-        boat ? `Hand to: ${form.boatPerson.trim()} (${form.boatPhone.trim()})` : '',
+        boat ? `Boat phone: ${form.boatPhone.trim()}` : '',
         !boat && form.landmark.trim() ? `Landmark: ${form.landmark.trim()}` : '',
-        form.email.trim() ? `Email: ${form.email.trim()}` : '',
+        form.email.trim() ? `Email: ${form.email.trim()}${form.news ? ' (wants news & offers)' : ''}` : '',
         giftWrap ? (GIFT_WRAP_FEE > 0 ? `Gift wrap +${money(GIFT_WRAP_FEE)}` : 'Gift wrap (free)') : '',
         giftWrap && wrapNote ? `Wrapping: ${wrapNote}` : '',
         `Delivery: ${zoneLabel} — free`,
@@ -650,6 +649,7 @@ export function CheckoutPage() {
           id: customerId, name: fullName, phone: form.phone.trim(),
           email: form.email.trim() || user?.email || null,
           address: addr, landmark: (!boat && form.landmark.trim()) || null,
+          news_opt_in: !!(form.news && form.email.trim()),
         }
         if (!user) cp.notes = `Website order ${invoice}`   // keep existing notes for known accounts
         // A guest inserts; somebody signed in upserts.
@@ -822,7 +822,7 @@ The Brick's & Joy team`,
   }
 
   function copyText(text, key) {
-    try { navigator.clipboard?.writeText(String(text)) } catch { /* not fatal */ }
+    try { navigator.clipboard?.writeText(String(text))?.catch?.(() => {}) } catch { /* not fatal */ }
     setCopied(key); setTimeout(() => setCopied(c => (c === key ? '' : c)), 1500)
   }
 
@@ -862,13 +862,19 @@ The Brick's & Joy team`,
               <div className="co-h">Contact</div>
               {!user && <button type="button" className="co-signin" onClick={signIn}>Sign in</button>}
             </div>
+            <div className="co-field"><input className={req('name')} value={form.name} onChange={set('name')} autoComplete="name" placeholder="Name *" /></div>
+            <div className="co-field"><input className={req('phone')} value={form.phone} onChange={set('phone')} inputMode="tel" autoComplete="tel" placeholder="Contact number / WhatsApp *" /></div>
             <div className="co-field"><input className={emailBad && tried ? 'bad' : ''} type="email" autoComplete="email" value={form.email} onChange={set('email')} placeholder="Email" /></div>
+            <label className="co-check">
+              <input type="checkbox" checked={form.news} onChange={e => setForm(f => ({ ...f, news: e.target.checked }))} />
+              <span>Email me with news and offers</span>
+            </label>
           </div>
 
           {/* DELIVERY — both ways are free */}
           <div className="co-sec">
             <div className="co-h">Delivery</div>
-            <div className={'co-pick' + (need.via && tried ? ' bad' : '')} role="radiogroup" aria-label="Delivery">
+            <div className={'co-pick' + (need.via && tried ? ' bad' : '')} style={via ? undefined : { marginBottom: 0 }} role="radiogroup" aria-label="Delivery">
               {[['male', 'Within Malé area', 'To your door'], ['boat', 'Boats', 'To your boat before it leaves']].map(([k, t, d]) => (
                 <button key={k} type="button" role="radio" aria-checked={via === k} className={'co-opt' + (via === k ? ' on' : '')} onClick={() => setVia(k)}>
                   <span className="dot" />
@@ -877,9 +883,6 @@ The Brick's & Joy team`,
                 </button>
               ))}
             </div>
-
-            <div className="co-field"><input className={req('name')} value={form.name} onChange={set('name')} autoComplete="name" placeholder="Your name *" /></div>
-            <div className="co-field"><input className={req('phone')} value={form.phone} onChange={set('phone')} inputMode="tel" autoComplete="tel" placeholder="Contact number / WhatsApp *" /></div>
 
             {via === 'male' && <>
               <div className="co-field">
@@ -895,15 +898,14 @@ The Brick's & Joy team`,
             {boat && <>
               <div className="co-sub">Boat details</div>
               <div className="co-two" style={{ marginBottom: 12 }}>
-                <div className="co-field"><input className={req('boatPerson')} value={form.boatPerson} onChange={set('boatPerson')} placeholder="Receiver's name *" /></div>
-                <div className="co-field"><input className={req('boatPhone')} value={form.boatPhone} onChange={set('boatPhone')} inputMode="tel" placeholder="Their number *" /></div>
+                <div className="co-field"><input className={req('boatName')} value={form.boatName} onChange={set('boatName')} placeholder="Boat name *" /></div>
+                <div className="co-field"><input className={req('boatPhone')} value={form.boatPhone} onChange={set('boatPhone')} inputMode="tel" placeholder="Boat phone number *" /></div>
               </div>
-              <div className="co-field"><input className={req('boatName')} value={form.boatName} onChange={set('boatName')} placeholder="Boat name *" /></div>
               <div className="co-field">
                 <label className="co-lbl" htmlFor="boatTime">Time of departure *</label>
                 <input id="boatTime" className={req('boatTime')} type="datetime-local" value={form.boatTime} onChange={set('boatTime')} />
               </div>
-              <div className="co-field"><input className={req('boatSpot')} value={form.boatSpot} onChange={set('boatSpot')} placeholder="Location of the boat (e.g. Jetty 5, North Harbour) *" /></div>
+              <div className="co-field"><input className={req('boatSpot')} value={form.boatSpot} onChange={set('boatSpot')} placeholder="Boat location (e.g. Jetty 5, North Harbour) *" /></div>
             </>}
           </div>
 
@@ -938,20 +940,24 @@ The Brick's & Joy team`,
             {payMethod === 'bank' && <>
             {/* Where to send the money. Shown before ordering, not after, because
                 the slip has to be attached before the order can be placed. */}
-            <div style={{ border: '1px solid #e6e0d6', background: '#fffdf6', borderRadius: 10, padding: '14px 15px', marginTop: 10 }}>
-              <div style={{ fontSize: 11.5, fontWeight: 800, color: '#8a6a2a', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 9 }}>Transfer to</div>
-              {[['Account name', BANK.name], ['Account number', BANK.account], ['Amount', money(total)]].map(([k, v]) => (
-                <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', padding: '5px 0', fontSize: 13.5 }}>
-                  <span style={{ color: '#8a8278' }}>{k}</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <b style={{ letterSpacing: k === 'Account number' ? '0.5px' : undefined }}>{v}</b>
-                    <button type="button" onClick={() => copyText(v, k)}
-                      style={{ background: 'none', border: '1px solid #e6e0d6', borderRadius: 6, padding: '2px 7px', cursor: 'pointer', fontSize: 11, color: '#8a6a2a', fontFamily: 'inherit' }}>
-                      {copied === k ? 'Copied' : 'Copy'}
-                    </button>
-                  </span>
+            <div className="co-bank">
+              <div className="co-bank-top">
+                <span className="co-bank-mark">BML</span>
+                <div>
+                  <div className="co-bank-k">Transfer to</div>
+                  <div className="co-bank-name">{BANK.name}</div>
                 </div>
-              ))}
+              </div>
+              <div className="co-bank-acc">
+                <div>
+                  <div className="co-bank-k">Account number</div>
+                  <div className="co-bank-no">{BANK.account}</div>
+                </div>
+                <button type="button" className={'co-copy' + (copied === 'acc' ? ' done' : '')} onClick={() => copyText(BANK.account, 'acc')}>
+                  {copied === 'acc' ? <><CheckCircle2 size={15} /> Copied</> : 'Copy'}
+                </button>
+              </div>
+              <div className="co-bank-amt"><span>Amount to transfer</span><b>{money(total)}</b></div>
             </div>
 
             {/* The slip. Required — an order with no proof of payment is one
@@ -1076,7 +1082,7 @@ The Brick's & Joy team`,
                 ['Name', fullName],
                 ['Contact number', form.phone],
                 ...(boat
-                  ? [['Boat', form.boatName], ['Departs', form.boatTime ? new Date(form.boatTime).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''], ['Location', form.boatSpot], ['Receiver', [form.boatPerson, form.boatPhone].filter(Boolean).join(' · ')]]
+                  ? [['Boat', form.boatName], ['Departs', form.boatTime ? new Date(form.boatTime).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''], ['Location', form.boatSpot], ['Boat phone', form.boatPhone]]
                   : [['Address', [form.address, form.island].filter(Boolean).join(', ')], ['Landmark', form.landmark]]),
               ].map(([k, v]) => (
                 <div key={k} style={{ display: 'flex', gap: 12, justifyContent: 'space-between', padding: '3px 0', fontSize: 13 }}>

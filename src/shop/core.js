@@ -6,7 +6,7 @@ import { CAR_REVEAL_CSS, OLD_BACKGROUNDS } from './CarReveal'
 
 // ── Brand / config ────────────────────────────────────────────────────────────
 export const BRAND = "Brick's & Joy"
-export const BANK = { name: 'BRICKS & JOY', account: '7730000819195' }
+export const BANK = { name: 'BRICKS & JOY', account: '7770000257209' }
 export const INSTAGRAM = 'https://instagram.com'   // update to your handle
 export const WHATSAPP = ''                          // e.g. '9607xxxxxx' — blank hides the button
 
@@ -1056,7 +1056,22 @@ export function ShopStyles() {
     .co-paybox{ border-radius:10px; }
     .co-paybox.bad{ box-shadow:0 0 0 2px #fff, 0 0 0 3.5px #D93025; }
     .co-pay.wait{ opacity:0.55; }
-    @media(max-width:520px){ .co-pick{ grid-template-columns:1fr; } }
+    .co-check{ display:flex; align-items:center; gap:10px; font-size:13.5px; color:#333; cursor:pointer; margin-top:2px; }
+    .co-check input{ width:17px; height:17px; accent-color:#111; margin:0; }
+    .co-bank{ margin-top:10px; border-radius:12px; overflow:hidden; border:1px solid #e6e0d6; background:#fff; }
+    .co-bank-top{ display:flex; align-items:center; gap:12px; padding:14px 16px; background:#1d1a16; color:#fff; }
+    .co-bank-mark{ background:#D7272F; color:#fff; font-weight:900; font-size:12px; letter-spacing:.4px; padding:6px 8px; border-radius:6px; }
+    .co-bank-k{ font-size:11px; font-weight:600; letter-spacing:.6px; text-transform:uppercase; opacity:.65; }
+    .co-bank-name{ font-size:15px; font-weight:800; letter-spacing:.3px; }
+    .co-bank-acc{ display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px; border-bottom:1px solid #efe9df; }
+    .co-bank-acc .co-bank-k{ color:#8a8278; opacity:1; }
+    .co-bank-no{ font-size:20px; font-weight:800; letter-spacing:1px; color:#111; font-variant-numeric:tabular-nums; margin-top:2px; }
+    .co-copy{ display:inline-flex; align-items:center; gap:6px; border:1.5px solid #111; background:#111; color:#fff; border-radius:99px; padding:9px 18px; font:inherit; font-size:13px; font-weight:700; cursor:pointer; transition:background .15s, border-color .15s; flex-shrink:0; }
+    .co-copy:hover{ background:#C64F2D; border-color:#C64F2D; }
+    .co-copy.done{ background:#1D9E75; border-color:#1D9E75; }
+    .co-bank-amt{ display:flex; justify-content:space-between; align-items:center; padding:12px 16px; font-size:13.5px; color:#6b645d; background:#faf8f4; }
+    .co-bank-amt b{ color:#111; font-size:15px; }
+    @media(max-width:520px){ .co-pick, .co-two{ grid-template-columns:1fr; } }
     .co-two{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
     .co-two .co-field{ margin-bottom:0; }
     .co-pay{ width:100%; border:none; background:#111; color:#fff; font-weight:800; font-size:15px; letter-spacing:0.3px; padding:18px; border-radius:99px; cursor:pointer; margin-top:8px; transition:opacity .15s; }
