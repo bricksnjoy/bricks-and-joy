@@ -60,13 +60,21 @@ const ORDER_STATUS = {
 export const NEW_DAYS = 61
 export const isNew = p => p?.created_at && Date.now() - new Date(p.created_at).getTime() <= NEW_DAYS * 864e5
 
+// Best sellers: 1 = the most sold. Unsold toys follow, top rated first.
+const bestRank = p => (num(p.best_rank) > 0 ? num(p.best_rank) : Infinity)
+export const byBest = (a, b) => bestRank(a) - bestRank(b) || num(b.avg_rating) - num(a.avg_rating) || (b.featured ? 1 : 0) - (a.featured ? 1 : 0)
+
 export function Home() {
-  const { loading, navigate, settings } = useShop()
+  const { products, loading, navigate, settings } = useShop()
+  const fresh = useMemo(() => products.filter(isNew).sort((a, b) => new Date(b.created_at) - new Date(a.created_at)), [products])
+  const best = useMemo(() => [...products].sort(byBest), [products])
   if (loading) return <Loading />
-  // The hero's New arrivals button scrolls down to them rather than leaving the page
+  // The hero's New arrivals and Best sellers buttons scroll down to them
+  // rather than leaving the page
   const open = link => () => {
-    const el = link === '/new-arrivals' && document.getElementById('new-arrivals')
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else navigate(link)
+    const el = { '/new-arrivals': 'new-arrivals', '/best-sellers': 'best-sellers' }[link]
+    const to = el && document.getElementById(el)
+    if (to) to.scrollIntoView({ behavior: 'smooth', block: 'start' }); else navigate(link)
   }
   return (<>
     {/* Edge to edge, under the see-through header */}
@@ -74,34 +82,82 @@ export function Home() {
       <CarReveal cars={settings.hero_cars} onOpen={id => navigate(`/product/${id}`)}
         slides={(settings.hero_slides || []).map(sl => ({ ...sl, onClick: sl?.link ? open(sl.link) : null }))} />
     </div>
-    <NewArrivals />
+    <Shelf id="new-arrivals" label="New arrivals" title="The latest sets, just landed" list={fresh}
+      empty="New sets are on the way. Check back soon." />
+    <DriveOff />
+    <Shelf id="best-sellers" label="Best sellers" title="The sets everyone is building" list={best} frame={false} />
   </>)
 }
 
-const NA_STEP = 8
-function NewArrivals() {
-  const { products, navigate } = useShop()
-  const [shown, setShown] = useState(NA_STEP)
-  const list = useMemo(() => products.filter(isNew).sort((a, b) => new Date(b.created_at) - new Date(a.created_at)), [products])
+// A centred mark, a small label and a headline over a grid of big pictures:
+// 8 at first, 8 more each time Show more is pressed
+const SHELF_STEP = 8
+function Shelf({ id, label, title, list, empty, frame = true }) {
+  const { navigate } = useShop()
+  const [shown, setShown] = useState(SHELF_STEP)
+  if (!list.length && !empty) return null
   return (
-    <section className="na" id="new-arrivals">
-      <i className="na-frame l" aria-hidden="true" /><i className="na-frame r" aria-hidden="true" />
+    <section className="na" id={id}>
+      {frame && <><i className="na-frame l" aria-hidden="true" /><i className="na-frame r" aria-hidden="true" /></>}
       <img className="na-mark" src="/crema-heart.svg" alt="" />
-      <div className="na-label">New arrivals</div>
-      <h2>The latest sets, just landed</h2>
+      <div className="na-label">{label}</div>
+      <h2>{title}</h2>
       {list.length ? (<>
         <div className="na-grid">
           {list.slice(0, shown).map((p, i) => (
-            <div key={p.id} className="na-item" style={{ animationDelay: `${(i % NA_STEP) * 40}ms` }} onClick={() => navigate(`/product/${p.id}`)}>
-              <div className="na-pic"><ProductImage src={p.photo_url} name={p.name} style={{ width: "100%", height: "100%", padding: "9%" }} /></div>
+            <div key={p.id} className="na-item" style={{ animationDelay: `${(i % SHELF_STEP) * 40}ms` }} onClick={() => navigate(`/product/${p.id}`)}>
+              <div className="na-pic"><ProductImage src={p.photo_url} name={p.name} style={{ width: '100%', height: '100%', padding: '9%' }} /></div>
               <div className="na-name">{p.name}</div>
               <div className="na-price">{money(effPrice(p))}{onSale(p) && <s>{money(p.sell_price)}</s>}</div>
             </div>
           ))}
         </div>
-        {list.length > shown && <button className="na-more" onClick={() => setShown(n => n + NA_STEP)}>Show more</button>}
-      </>) : <div className="na-empty">New sets are on the way. Check back soon.</div>}
+        {list.length > shown && <button className="na-more" onClick={() => setShown(n => n + SHELF_STEP)}>Show more</button>}
+      </>) : <div className="na-empty">{empty}</div>}
     </section>
+  )
+}
+
+// Between the shelves: a McLaren seen from above. Tap it and it pulls away to
+// the left, laying two tyre tracks behind it with the offer written between
+// them. The tracks and words are uncovered exactly where the back wheels have
+// been, so they appear to be left by the car.
+const REAR = 0.8          // where the back wheels are, across the picture
+function DriveOff() {
+  const band = useRef(null), car = useRef(null), marks = useRef(null)
+  const [state, setState] = useState('parked')     // parked | going | gone
+  const go = () => {
+    if (state !== 'parked') return
+    const b = band.current, c = car.current, m = marks.current
+    if (!b || !c || !m) return
+    const W = c.offsetWidth, x0 = c.offsetLeft
+    const D = x0 + W + 20                         // far enough to leave the band
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const T = reduce ? 1 : 2300
+    setState('going')
+    const t0 = performance.now()
+    const frame = now => {
+      const k = Math.min(1, (now - t0) / T)
+      const e = k * k * k * (k * (k * 6 - 15) + 10) * 0.25 + k * k * 0.75   // slow pull-away, then fast
+      const x = -D * e
+      c.style.transform = `translateX(${x}px)`
+      m.style.clipPath = `inset(0 0 0 ${Math.max(0, x0 + x + W * REAR)}px)`
+      if (k < 1) requestAnimationFrame(frame); else setState('gone')
+    }
+    requestAnimationFrame(frame)
+  }
+  return (
+    <div className={'do do-' + state} ref={band}>
+      <div className="do-marks" ref={marks} aria-hidden={state === 'parked'}>
+        <i className="do-track t" /><i className="do-track b" />
+        <div className="do-words">Free delivery and request for gift wrapping</div>
+      </div>
+      <i className="do-burn" aria-hidden="true" />
+      <button className="do-car" ref={car} onClick={go} aria-label="Drive the car">
+        <img src="/hero/p1-top.webp" alt="" draggable={false} />
+      </button>
+      {state === 'parked' && <span className="do-hint">Tap the car</span>}
+    </div>
   )
 }
 
@@ -177,11 +233,7 @@ export function Listing() {
     if (sort === 'price-asc') r = [...r].sort((a, b) => num(a.sell_price) - num(b.sell_price))
     else if (sort === 'price-desc') r = [...r].sort((a, b) => num(b.sell_price) - num(a.sell_price))
     else if (sort === 'rating') r = [...r].sort((a, b) => num(b.avg_rating) - num(a.avg_rating) || num(b.review_count) - num(a.review_count))
-    else if (sort === 'best') {
-      // best_rank: 1 for the most sold. Unsold toys follow, top rated first.
-      const rank = p => (num(p.best_rank) > 0 ? num(p.best_rank) : Infinity)
-      r = [...r].sort((a, b) => rank(a) - rank(b) || num(b.avg_rating) - num(a.avg_rating) || (b.featured ? 1 : 0) - (a.featured ? 1 : 0))
-    }
+    else if (sort === 'best') r = [...r].sort(byBest)
     return r
   }, [products, q, cat, brand, age, sort, minP, maxP, preset])
 

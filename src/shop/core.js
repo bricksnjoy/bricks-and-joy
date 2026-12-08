@@ -720,6 +720,26 @@ export function ShopStyles() {
     .na-more:hover{ background:#1d1a16; color:#F2E7CB; }
     .na-empty{ margin-top:24px; color:#6d6458; font-size:14px; }
 
+    /* The car between the shelves (see DriveOff) */
+    .do{ --h:clamp(120px, 15vw, 230px); position:relative; height:calc(var(--h) * 1.3); overflow:hidden; margin:clamp(8px, 2vw, 24px) 0; }
+    .do-car{ position:absolute; z-index:2; top:calc(var(--h) * .15); left:calc(88% - var(--h) * 2); height:var(--h); aspect-ratio:2/1; padding:0; border:none; background:none; cursor:pointer; will-change:transform; }
+    .do-car img{ width:100%; height:100%; display:block; filter:drop-shadow(0 10px 14px rgba(60,35,10,.28)); user-select:none; -webkit-user-select:none; }
+    .do-parked .do-car{ animation:doIdle 2.4s ease-in-out infinite; }
+    .do-parked .do-car:hover{ animation-duration:.5s; }
+    @keyframes doIdle{ 0%,100%{ translate:0 0; } 50%{ translate:-3px 0; } }
+    .do-gone .do-car{ visibility:hidden; }
+    .do-marks{ position:absolute; inset:0; clip-path:inset(0 0 0 100%); }
+    .do-track{ position:absolute; left:0; right:calc(12% + var(--h) * 2 * (1 - 0.8)); height:6.5%;
+      background:repeating-linear-gradient(90deg, rgba(45,34,25,.40) 0 3px, rgba(45,34,25,.13) 3px 6px, rgba(45,34,25,.30) 6px 8px, rgba(45,34,25,.07) 8px 12px);
+      -webkit-mask:linear-gradient(90deg, transparent, #000 14%, #000); mask:linear-gradient(90deg, transparent, #000 14%, #000); border-radius:2px; }
+    .do-track.t{ top:19%; } .do-track.b{ bottom:19%; }
+    .do-words{ position:absolute; left:4%; right:calc(12% + var(--h) * 2 * 0.2 + 2%); top:50%; translate:0 -50%; text-align:center; font-size:clamp(11px, 1.35vw, 20px); font-weight:600; letter-spacing:.24em; text-transform:uppercase; color:#C64F2D; line-height:1.5; }
+    .do-burn{ position:absolute; top:11.5%; bottom:11.5%; left:calc(88% - var(--h) * .65); width:calc(var(--h) * .5); opacity:0; transition:opacity .5s;
+      background:radial-gradient(ellipse 60% 14% at 50% 14.5%, rgba(40,30,22,.35), transparent 70%), radial-gradient(ellipse 60% 14% at 50% 85.5%, rgba(40,30,22,.35), transparent 70%); }
+    .do-going .do-burn, .do-gone .do-burn{ opacity:1; }
+    .do-hint{ position:absolute; z-index:3; right:calc(12% + var(--h) * 2 + 14px); top:50%; translate:0 -50%; font-size:11px; font-weight:600; color:#6d6458; letter-spacing:.4px; pointer-events:none; animation:shFade .6s 1s both; }
+    @media(max-width:640px){ .do{ --h:clamp(96px, 26vw, 130px); } .do-car{ left:calc(96% - var(--h) * 2); } .do-track{ right:calc(4% + var(--h) * 2 * 0.2); } .do-words{ right:calc(4% + var(--h) * 2 * 0.2 + 2%); letter-spacing:.14em; } .do-burn{ left:calc(96% - var(--h) * .65); } .do-hint{ right:calc(4% + var(--h) * 2 + 10px); } }
+
     .sh-footer{ background:#0d1b2a; color:#fff; margin-top:auto; }
     .sh-footer-in{ max-width:min(2200px, 94%); margin:0 auto; padding:40px 18px 24px; display:grid; grid-template-columns:2fr 1fr 1fr; gap:24px; }
     @media(max-width:640px){ .sh-footer-in{ grid-template-columns:1fr 1fr; } }
