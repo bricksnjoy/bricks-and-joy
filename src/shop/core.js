@@ -155,7 +155,35 @@ export const ShopContext = createContext(null)
 export const useShop = () => useContext(ShopContext)
 
 // ── small components ───────────────────────────────────────────────────────────
-export function ProductImage({ src, name, style, className }) {
+// Supplier photos often leave the toy small in a corner of a big white canvas.
+// On the product page the picture is cropped to the toy in the browser before it
+// is shown (our own storage is read through the API, so the pixels can be read).
+// Done once per photo per visit; anything that cannot be read is shown as it is.
+const trimmedCache = new Map()
+function useTrimmed(src, on) {
+  const [out, setOut] = useState(() => ({ src, url: (on && trimmedCache.get(src)?.url) || null }))
+  useEffect(() => {
+    if (!on || !src) return
+    let live = true
+    if (!trimmedCache.has(src)) {
+      const job = { url: null }
+      job.p = import('../lib/imageCompress').then(async ({ fetchImageBlob, trimEdges, storagePathFromUrl }) => {
+        if (!storagePathFromUrl(src)) return null          // another site's link: leave it
+        const t = await trimEdges(await fetchImageBlob(src), { margin: 0.05, minGain: 0.08, maxDim: 2000, quality: 0.92 })
+        return t ? URL.createObjectURL(t.blob) : null
+      }).catch(() => null).then(u => { job.url = u; return u })
+      trimmedCache.set(src, job)
+    }
+    trimmedCache.get(src).p.then(u => { if (live && u) setOut({ src, url: u }) })
+    return () => { live = false }
+  }, [src, on])
+  if (!on) return src
+  if (out.src === src && out.url) return out.url
+  return trimmedCache.get(src)?.url || src
+}
+
+export function ProductImage({ src: given, name, style, className, trim = false }) {
+  const src = useTrimmed(given, trim)
   const [failed, setFailed] = useState(false)
   if (!src || failed) {
     return (
