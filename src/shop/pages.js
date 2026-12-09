@@ -345,7 +345,7 @@ export function ProductPage() {
             past while the details beside them stay put */}
         <div className="pd-media">
           {(gallery.length ? gallery : [main]).map((src, i) => (
-            <div key={i} className="pd-pic"><ProductImage src={src} name={i ? '' : p.name} style={{ width: '100%', height: '100%', padding: '7%' }} /></div>
+            <div key={i} className="pd-pic"><ProductImage src={src} name={i ? '' : p.name} style={{ width: '100%', height: '100%', padding: '3%' }} /></div>
           ))}
         </div>
 

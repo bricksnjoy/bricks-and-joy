@@ -844,7 +844,7 @@ export function ShopStyles() {
     .pd-media{ display:flex; flex-direction:column; gap:4px; }
     .pd-pic{ background:#fff; height:calc(100vh - var(--sh-head-h, 77px)); min-height:480px; }
     /* never stretched past the photo's own size: a small photo stays sharp */
-    .pd-pic img{ object-fit:scale-down !important; }
+    .pd-pic img{ object-fit:contain !important; }
     .pd-info{ position:sticky; top:var(--sh-head-h, 77px); height:calc(100vh - var(--sh-head-h, 77px)); min-height:480px; overflow-y:auto; display:flex; padding:clamp(28px, 4vw, 64px) clamp(24px, 4vw, 72px); box-sizing:border-box; scrollbar-width:none; }
     .pd-info::-webkit-scrollbar{ display:none; }
     .pd-col{ width:100%; max-width:470px; margin:auto; color:#1d1a16; }
