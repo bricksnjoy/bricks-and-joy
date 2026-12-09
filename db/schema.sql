@@ -959,3 +959,137 @@ create index if not exists slip_requests_invoice_idx on slip_requests (invoice_n
 -- A supplier catalog product can have several photos, like a shop product.
 -- image_url stays the main (first) one, so everything that reads it still works.
 alter table supplier_products add column if not exists images jsonb;
+
+-- ── One product, the same everywhere ─────────────────────────────────────────
+-- A product's details are copied onto the rows that mention it: order lines,
+-- batch orders, order analyses and the supplier catalog. Edited in one place,
+-- they used to stay stale in all the others. These triggers carry each change
+-- across, field by field — only what was actually edited moves, so a detail
+-- somebody set on purpose in one place is never overwritten by an unrelated edit.
+-- Prices are not carried between inventory and the catalog: what the supplier
+-- charges and what the shop paid all-in are different numbers. Converted order
+-- analyses are history and keep what they were ordered as.
+--
+-- The catalog and inventory are linked by supplier_products.product_id, or —
+-- for rows linked before that was kept — by the same name. The first sync
+-- records the link so a later rename still finds its way.
+
+create or replace function sync_product_everywhere() returns trigger
+language plpgsql as $$
+begin
+  if new.name is distinct from old.name then
+    update orders set product_name = new.name
+     where product_id = new.id and product_name is distinct from new.name;
+  end if;
+
+  update purchase_orders po set
+    product_name = case when new.name is distinct from old.name then new.name else po.product_name end,
+    image_url    = case when new.photo_url is distinct from old.photo_url and new.photo_url is not null then new.photo_url else po.image_url end,
+    product_id   = new.id
+   where (po.product_id = new.id
+          or (po.product_id is null and coalesce(po.cost_type, '') <> 'extra'
+              and lower(btrim(po.product_name)) = lower(btrim(old.name))))
+     and (new.name is distinct from old.name or new.photo_url is distinct from old.photo_url);
+
+  update order_analysis_items i set
+    product_name = case when new.name      is distinct from old.name      then new.name      else i.product_name end,
+    sku          = case when new.sku       is distinct from old.sku       then new.sku       else i.sku end,
+    category     = case when new.category  is distinct from old.category  then new.category  else i.category end,
+    brand        = case when new.brand     is distinct from old.brand     then new.brand     else i.brand end,
+    sizes        = case when new.sizes     is distinct from old.sizes     then new.sizes     else i.sizes end,
+    image_url    = case when new.photo_url is distinct from old.photo_url then new.photo_url else i.image_url end,
+    sell_price   = case when new.sell_price is distinct from old.sell_price then new.sell_price else i.sell_price end
+    from order_analyses a
+   where i.analysis_id = a.id and coalesce(a.status, 'draft') <> 'converted' and i.product_id = new.id;
+
+  -- Back to the catalog — unless this change came from the catalog itself.
+  if pg_trigger_depth() = 1 then
+    update supplier_products s set
+      product_name = case when new.name        is distinct from old.name        then new.name        else s.product_name end,
+      category     = case when new.category    is distinct from old.category    then new.category    else s.category end,
+      brand        = case when new.brand       is distinct from old.brand       then new.brand       else s.brand end,
+      age_range    = case when new.age_range   is distinct from old.age_range   then new.age_range   else s.age_range end,
+      pieces       = case when new.pieces      is distinct from old.pieces      then new.pieces      else s.pieces end,
+      sizes        = case when new.sizes       is distinct from old.sizes       then new.sizes       else s.sizes end,
+      weight       = case when new.weight      is distinct from old.weight      then new.weight      else s.weight end,
+      dimensions   = case when new.dimensions  is distinct from old.dimensions  then new.dimensions  else s.dimensions end,
+      description  = case when new.description is distinct from old.description then new.description else s.description end,
+      tags         = case when new.tags        is distinct from old.tags        then new.tags        else s.tags end,
+      image_url    = case when new.photo_url   is distinct from old.photo_url   then new.photo_url   else s.image_url end,
+      images       = case when new.images      is distinct from old.images      then new.images      else s.images end,
+      product_id   = new.id
+     where s.product_id = new.id
+        or (s.product_id is null and lower(btrim(s.product_name)) = lower(btrim(old.name)));
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists products_sync_everywhere on products;
+create trigger products_sync_everywhere after update on products
+  for each row when (
+    new.name is distinct from old.name or new.photo_url is distinct from old.photo_url
+    or new.images is distinct from old.images or new.sku is distinct from old.sku
+    or new.category is distinct from old.category or new.brand is distinct from old.brand
+    or new.age_range is distinct from old.age_range or new.pieces is distinct from old.pieces
+    or new.sizes is distinct from old.sizes or new.weight is distinct from old.weight
+    or new.dimensions is distinct from old.dimensions or new.description is distinct from old.description
+    or new.tags is distinct from old.tags or new.sell_price is distinct from old.sell_price)
+  execute function sync_product_everywhere();
+
+create or replace function sync_catalog_everywhere() returns trigger
+language plpgsql as $$
+declare pid uuid;
+begin
+  -- Draft analyses built from this catalog line.
+  update order_analysis_items i set
+    product_name = case when new.product_name is distinct from old.product_name then new.product_name else i.product_name end,
+    sku          = case when new.sku          is distinct from old.sku          then new.sku          else i.sku end,
+    category     = case when new.category     is distinct from old.category     then new.category     else i.category end,
+    brand        = case when new.brand        is distinct from old.brand        then new.brand        else i.brand end,
+    sizes        = case when new.sizes        is distinct from old.sizes        then new.sizes        else i.sizes end,
+    image_url    = case when new.image_url    is distinct from old.image_url    then new.image_url    else i.image_url end
+    from order_analyses a
+   where i.analysis_id = a.id and coalesce(a.status, 'draft') <> 'converted' and i.supplier_product_id = new.id;
+
+  -- The inventory product it became. Its own trigger then carries the change
+  -- on to orders, batch orders and analyses (but not back here).
+  if pg_trigger_depth() = 1 then
+    pid := new.product_id;
+    if pid is null then
+      select id into pid from products where lower(btrim(name)) = lower(btrim(old.product_name)) limit 1;
+    end if;
+    if pid is not null then
+      update products p set
+        name        = case when new.product_name is distinct from old.product_name and coalesce(btrim(new.product_name), '') <> '' then new.product_name else p.name end,
+        category    = case when new.category    is distinct from old.category and new.category is not null then new.category else p.category end,
+        brand       = case when new.brand       is distinct from old.brand       then new.brand       else p.brand end,
+        age_range   = case when new.age_range   is distinct from old.age_range   then new.age_range   else p.age_range end,
+        pieces      = case when new.pieces      is distinct from old.pieces      then new.pieces      else p.pieces end,
+        sizes       = case when new.sizes       is distinct from old.sizes       then new.sizes       else p.sizes end,
+        weight      = case when new.weight      is distinct from old.weight      then new.weight      else p.weight end,
+        dimensions  = case when new.dimensions  is distinct from old.dimensions  then new.dimensions  else p.dimensions end,
+        description = case when new.description is distinct from old.description then new.description else p.description end,
+        tags        = case when new.tags        is distinct from old.tags        then new.tags        else p.tags end,
+        photo_url   = case when new.image_url   is distinct from old.image_url   then new.image_url   else p.photo_url end,
+        images      = case when new.images      is distinct from old.images      then new.images      else p.images end,
+        updated_at  = now()
+       where p.id = pid;
+      if new.product_id is null then
+        update supplier_products set product_id = pid where id = new.id;
+      end if;
+    end if;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists supplier_products_sync_everywhere on supplier_products;
+create trigger supplier_products_sync_everywhere after update on supplier_products
+  for each row when (
+    new.product_name is distinct from old.product_name or new.image_url is distinct from old.image_url
+    or new.images is distinct from old.images or new.sku is distinct from old.sku
+    or new.category is distinct from old.category or new.brand is distinct from old.brand
+    or new.age_range is distinct from old.age_range or new.pieces is distinct from old.pieces
+    or new.sizes is distinct from old.sizes or new.weight is distinct from old.weight
+    or new.dimensions is distinct from old.dimensions or new.description is distinct from old.description
+    or new.tags is distinct from old.tags)
+  execute function sync_catalog_everywhere();
