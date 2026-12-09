@@ -48,7 +48,9 @@ const couponLimit = rateLimit({
 const GIFT_WRAP_FEE_DEFAULT = 30
 const ISLANDS = ['Malé', 'Hulhumalé', 'Villimalé']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const SLIP_KEY = /^web-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif|heic|heif|avif|pdf)$/i
+// web-<uuid> is what a shopper's upload is named; web-slip-<uuid> is the same
+// upload made by a signed-in staff member (who keeps the name the page asks for).
+const SLIP_KEY = /^web-(?:slip-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif|heic|heif|avif|pdf)$/i
 
 class Refusal extends Error {
   constructor(message, status = 400) { super(message); this.status = status }
