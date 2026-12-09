@@ -708,6 +708,7 @@ create view shop_products as
   select p.id, p.name, p.category, p.age_range, p.brand, p.sku, least(p.stock_qty, 10) as stock_qty, p.sell_price, p.sale_price,
          p.description, p.photo_url, p.images, p.safety_warnings, p.battery, p.materials, p.video_url,
          p.featured, p.badge, p.created_at, p.variant_group, p.variant_label,
+         p.pieces, p.dimensions,
          coalesce(r.avg_rating, 0) as avg_rating,
          coalesce(r.review_count, 0) as review_count,
          b.best_rank

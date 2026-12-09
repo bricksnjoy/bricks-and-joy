@@ -329,15 +329,18 @@ export function ProductPage() {
   const versions = p.variant_group ? products.filter(x => x.variant_group === p.variant_group) : []
   const longText = (p.description || '').length > 220
   const details = [
-    p.brand && ['Brand', p.brand], p.age_range && ['Ages', p.age_range], p.category && ['Category', p.category],
-    p.sku && ['Item code', p.sku], p.materials && ['Materials', p.materials],
-  ].filter(Boolean)
+    Number(p.pieces) > 0 && ['Number of pieces', Number(p.pieces).toLocaleString('en-US')],
+    String(p.dimensions || '').trim() && ['Dimensions', String(p.dimensions).trim()],
+    String(p.age_range || '').trim() && ['Age', String(p.age_range).trim()],
+    String(p.category || '').trim() && ['Category', String(p.category).trim()],
+    String(p.sku || '').trim() && ['SKU', String(p.sku).trim()],
+  ].filter(Boolean)   // only what has been filled in
   const rows = [
     details.length > 0 && { k: 'details', t: 'Product details', body: <dl className="pd-dl">{details.map(([a, b]) => <React.Fragment key={a}><dt>{a}</dt><dd>{b}</dd></React.Fragment>)}</dl> },
     p.safety_warnings && { k: 'safety', t: 'Safety', body: <p>{p.safety_warnings}</p> },
     p.battery && { k: 'battery', t: 'Batteries', body: <p>{p.battery}</p> },
     p.video_url && { k: 'video', t: 'Demo video', body: <VideoEmbed url={p.video_url} /> },
-    { k: 'delivery', t: 'Delivery & gift wrapping', body: <p>Free delivery within the Malé area, or to your boat in Malé for the islands. Want it wrapped? Ask for gift wrapping when you check out and add a note for the card. <a href="/delivery-policy" onClick={e => { e.preventDefault(); navigate('/delivery-policy') }}>Delivery policy</a> · <a href="/refund-policy" onClick={e => { e.preventDefault(); navigate('/refund-policy') }}>Returns</a></p> },
+    { k: 'delivery', t: 'Delivery & gift wrapping', body: <p>Free delivery within the Malé area, or to your boat in Malé for the islands. Want it wrapped? Choose gift wrapping when you check out. <a href="/delivery-policy" onClick={e => { e.preventDefault(); navigate('/delivery-policy') }}>Delivery policy</a> · <a href="/refund-policy" onClick={e => { e.preventDefault(); navigate('/refund-policy') }}>Returns</a></p> },
   ].filter(Boolean)
 
   return (
