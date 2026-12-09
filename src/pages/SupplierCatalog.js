@@ -1,6 +1,6 @@
 import React, { useDeferredValue, useEffect, useMemo, useState, useRef } from 'react'
 import { supabase } from '../lib/supabase'
-import { uploadImage, PHOTO, savingLabel } from '../lib/uploadImage'
+import { uploadImage, PRODUCT, savingLabel } from '../lib/uploadImage'
 import { localToday } from '../lib/dates'
 import { getSettings } from '../lib/settings'
 import { logAudit } from '../lib/audit'
@@ -155,7 +155,7 @@ export default function SupplierCatalog() {
   const [invFilter, setInvFilter] = useState('all') // 'all' | 'missing' | 'present'
   const [addModal, setAddModal] = useState(false)
   const [editItem, setEditItem] = useState(null)
-  const EMPTY_FORM = { product_name:'', sku:'', category:'Building & Blocks', brand:'', age_range:'All ages', pieces:'', sizes:'', weight:'', dimensions:'', cost_price:'', sell_price:'', unit:'piece', notes:'', description:'', tags:'', image_url:'', customFields:[] }
+  const EMPTY_FORM = { product_name:'', sku:'', category:'Building & Blocks', brand:'', age_range:'All ages', pieces:'', sizes:'', weight:'', dimensions:'', cost_price:'', cost_usd:'', sell_price:'', unit:'piece', notes:'', description:'', tags:'', image_url:'', images:[], customFields:[] }
   const [form, setForm] = useState(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -192,18 +192,23 @@ export default function SupplierCatalog() {
 
   useEffect(() => { load() }, [])
 
+  // Photos the shop itself shows. The compressor never touches these: it writes
+  // over the same file, and a product page needs the full-size picture.
+  const shopPhotos = useRef(new Set())
+
   async function load() {
     setLoading(true)
     const [s, c, pr] = await Promise.all([
       supabase.from('suppliers').select('*').order('name'),
       supabase.from('supplier_products').select('*').order('product_name'),
-      supabase.from('products').select('id, name, stock_qty'),
+      supabase.from('products').select('id, name, stock_qty, photo_url, images'),
     ])
     const sup = s.data || []
     setSuppliers(sup)
     setCatalog(c.data || [])
     syncFavs(c.data || [])
     const prods = pr.data || []
+    shopPhotos.current = new Set(prods.flatMap(p => [p.photo_url, ...(Array.isArray(p.images) ? p.images : [])]).filter(Boolean))
     setInventoryNames(new Set(prods.map(p => (p.name || '').toLowerCase().trim()).filter(Boolean)))
     setInventoryByName(new Map(prods.filter(p => p.name).map(p => [p.name.toLowerCase().trim(), { id: p.id, stock_qty: p.stock_qty }])))
     // Default to the top supplier on first load
@@ -352,9 +357,10 @@ export default function SupplierCatalog() {
       product_name: item.product_name, sku: item.sku||'', category: item.category||'Building & Blocks',
       brand: item.brand||'', age_range: item.age_range||'All ages', pieces: item.pieces||'',
       sizes: item.sizes||'', weight: item.weight||'', dimensions: item.dimensions||'',
-      cost_price: item.cost_price||'', sell_price: item.sell_price||'',
+      cost_price: item.cost_price||'', cost_usd: item.cost_usd ?? '', sell_price: item.sell_price||'',
       unit: item.unit||'piece', notes: item.notes||'', description: item.description||'',
       tags: item.tags||'', image_url: item.image_url||'',
+      images: Array.isArray(item.images) && item.images.length ? item.images : (item.image_url ? [item.image_url] : []),
       customFields: item.custom_fields && typeof item.custom_fields === 'object'
         ? Object.entries(item.custom_fields).map(([key, value]) => ({ key, value: String(value ?? '') }))
         : []
@@ -363,15 +369,30 @@ export default function SupplierCatalog() {
     setAddModal(true)
   }
 
+  // Several photos per product. The first is the main one (image_url).
+  const setPhotos = fn => setForm(p => {
+    const images = [...new Set(fn(Array.isArray(p.images) ? p.images : (p.image_url ? [p.image_url] : [])).filter(Boolean))]
+    return { ...p, images, image_url: images[0] || '' }
+  })
+  const [photoUrl, setPhotoUrl] = useState('')
+  const [vmPic, setVmPic] = useState(null)        // photo picked in the view window
+  function addPhotoUrl() {
+    const u = photoUrl.trim()
+    if (!/^https?:\/\//i.test(u)) return
+    setPhotos(l => [...l, u]); setPhotoUrl('')
+  }
   async function uploadPhoto(e) {
-    const file = e.target.files[0]
-    if (!file) return
+    const files = Array.from(e.target.files || [])
+    e.target.value = ''
+    if (!files.length) return
     setUploading(true)
-    const { url, before, after } = await uploadImage(file, { prefix: 'catalog', preset: PHOTO })
-    setForm(p => ({ ...p, image_url: url }))
+    let n = 0
+    for (const file of files) {
+      const { url } = await uploadImage(file, { prefix: 'catalog', preset: PRODUCT })
+      if (url) { n++; setPhotos(list => [...list, url]) }
+    }
     setUploading(false)
-    const saved = savingLabel(before, after)
-    toast.success(saved ? `Photo uploaded · ${saved}` : 'Photo uploaded!')
+    toast.success(n === 1 ? 'Photo uploaded!' : `${n} photos uploaded!`)
   }
 
   // ── Bulk photo matching ─────────────────────────────────────────────────────
@@ -475,7 +496,7 @@ export default function SupplierCatalog() {
   async function runCompress() {
     // Only what lives in our own storage or is pasted-in base64 can be shrunk;
     // an external link belongs to another site and is left alone.
-    const items = catalog.filter(c => isStorageUrl(c.image_url) || isDataUrl(c.image_url))
+    const items = catalog.filter(c => (isStorageUrl(c.image_url) || isDataUrl(c.image_url)) && !shopPhotos.current.has(c.image_url))
     if (!items.length) { toast.info('Nothing to compress'); return }
     setCompressBusy(true)
     let done = 0, saved = 0, shrunk = 0, skipped = 0, failed = 0
@@ -489,7 +510,7 @@ export default function SupplierCatalog() {
         const before = orig.size
         if (!worthCompressing(before)) { skipped++ }
         else {
-          const { blob } = await compressImage(orig, { maxDim: 1000, quality: 0.82 })
+          const { blob } = await compressImage(orig, PRODUCT)
           // Only keep it if it actually saved something worth the quality cost
           if (blob.size < before * 0.9) {
             const path = storagePathFromUrl(it.image_url)
@@ -539,19 +560,17 @@ export default function SupplierCatalog() {
       weight: form.weight?.trim() || null,
       dimensions: form.dimensions?.trim() || null,
       cost_price: form.cost_price === '' || form.cost_price == null ? null : (parseFloat(form.cost_price) || 0),
-      // The form's cost is entered in MVR. Keep the USD link only while the cost is
-      // unchanged (so a rate change still re-prices an imported product); a manual
-      // change to the cost makes it MVR-native and no longer rate-driven.
-      cost_usd: (editItem && String(form.cost_price ?? '') === String(editItem.cost_price ?? ''))
-        ? (editItem.cost_usd ?? null)
-        : null,
+      // Typed in dollars: the dollar amount is kept, and the MVR cost follows the
+      // rate. Typed in MVR: it is MVR-native and no longer rate-driven.
+      cost_usd: form.cost_usd === '' || form.cost_usd == null ? null : (parseFloat(form.cost_usd) || null),
       sell_price: form.sell_price === '' || form.sell_price == null ? null : (parseFloat(form.sell_price) || 0),
       unit: form.unit || 'piece',
       notes: form.notes.trim() || null,
       description: form.description?.trim() || null,
       tags: form.tags?.trim() || null,
       barcode,
-      image_url: form.image_url.trim() || null,
+      image_url: (form.images?.[0] || form.image_url || '').trim() || null,
+      images: Array.isArray(form.images) && form.images.length ? form.images : null,
     }
     // Custom fields: collapse the editable [{key,value}] list into an object
     const customObj = {}
@@ -1628,21 +1647,29 @@ export default function SupplierCatalog() {
         <Modal title={editItem ? 'Edit product' : `Add product — ${activeSupplier?.name}`}
           subtitle="Product details for this supplier's catalog"
           onClose={() => setAddModal(false)} width={620}>
-          {/* Photo */}
-          <div style={{ marginBottom:16, display:'flex', gap:16, alignItems:'flex-start' }}>
-            <div style={{ position:'relative' }}>
-              {form.image_url
-                ? <img src={form.image_url} alt="product" style={{ width:90, height:90, borderRadius:12, objectFit:'cover', border:'1px solid #eee' }} onError={e=>e.target.style.display='none'} />
-                : <div style={{ width:90, height:90, borderRadius:12, background:'#f0f0f0', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:4 }}><Package size={24} color="#ccc" /><span style={{ fontSize:10, color:'#aaa' }}>No photo</span></div>}
-              {form.image_url && <button onClick={() => setForm(p=>({...p,image_url:''}))} style={{ position:'absolute', top:-6, right:-6, background:'#c62828', border:'none', borderRadius:'50%', width:20, height:20, display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer', color:'#fff' }}><X size={11} /></button>}
-            </div>
-            <div style={{ flex:1 }}>
-              <label style={{ display:'inline-flex', alignItems:'center', gap:6, padding:'8px 14px', background:'#f0f0f0', borderRadius:8, cursor:'pointer', fontSize:13, fontWeight:500, color:'#555' }}>
-                <Upload size={14} /> {uploading ? 'Uploading…' : 'Upload photo'}
-                <input type="file" accept="image/*" onChange={uploadPhoto} style={{ display:'none' }} disabled={uploading} />
+          {/* Photos — several; the first is the main one */}
+          <div style={{ marginBottom:16 }}>
+            <div style={{ display:'flex', gap:10, flexWrap:'wrap', alignItems:'flex-start' }}>
+              {(form.images || []).map((src, i) => (
+                <div key={src} style={{ position:'relative' }}>
+                  <img src={src} alt="" title={i ? 'Click to make this the main photo' : 'Main photo'} onClick={() => i && setPhotos(l => [src, ...l.filter(x => x !== src)])}
+                    style={{ width:84, height:84, borderRadius:12, objectFit:'contain', background:'#fff', border: i ? '1px solid #eee' : '2px solid #FFA500', cursor: i ? 'pointer' : 'default', display:'block' }} />
+                  {i === 0 && <span style={{ position:'absolute', left:4, bottom:4, background:'#FFA500', color:'#fff', fontSize:9, fontWeight:700, borderRadius:5, padding:'1px 5px' }}>MAIN</span>}
+                  <button type="button" onClick={() => setPhotos(l => l.filter(x => x !== src))} title="Remove"
+                    style={{ position:'absolute', top:-6, right:-6, background:'#c62828', border:'none', borderRadius:'50%', width:20, height:20, display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer', color:'#fff' }}><X size={11} /></button>
+                </div>
+              ))}
+              <label style={{ width:84, height:84, borderRadius:12, border:'1.5px dashed #ccc', background:'#fafafa', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:4, cursor: uploading ? 'default' : 'pointer', color:'#888', fontSize:11, fontWeight:600, textAlign:'center' }}>
+                <Upload size={18} />{uploading ? 'Uploading…' : (form.images?.length ? 'Add photos' : 'Upload photos')}
+                <input type="file" accept="image/*" multiple onChange={uploadPhoto} style={{ display:'none' }} disabled={uploading} />
               </label>
-              <Input label="" value={form.image_url} onChange={e => setForm(p=>({...p,image_url:e.target.value}))} placeholder="…or paste image URL (https://…)" style={{ marginTop:8 }} />
             </div>
+            <div style={{ display:'flex', gap:8, marginTop:8 }}>
+              <Input label="" value={photoUrl} onChange={e => setPhotoUrl(e.target.value)} placeholder="…or paste an image URL (https://…)" style={{ flex:1 }}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addPhotoUrl() } }} />
+              <Button variant="ghost" onClick={addPhotoUrl} disabled={!/^https?:\/\//i.test(photoUrl.trim())}>Add</Button>
+            </div>
+            <div style={{ fontSize:11, color:'#aaa', marginTop:4 }}>You can pick several photos at once. The first is the main photo — click another to make it the main one.</div>
           </div>
           <FormRow>
             <Input label="Product name *" value={form.product_name} onChange={e => setForm(p=>({...p,product_name:e.target.value}))} placeholder="e.g. LEGO Classic Bricks" style={{ gridColumn:'span 2' }} />
@@ -1664,9 +1691,13 @@ export default function SupplierCatalog() {
             <Input label="Dimensions" value={form.dimensions} onChange={e => setForm(p=>({...p,dimensions:e.target.value}))} placeholder="e.g. 30×20×10cm" />
           </FormRow>
           <FormRow>
-            <Input label="Cost price — what you paid (MVR)" type="number" min="0" step="0.01" value={form.cost_price} onChange={e => setForm(p=>({...p,cost_price:e.target.value}))} placeholder="0.00" />
+            <Input label="Cost price (USD $)" type="number" min="0" step="0.01" value={form.cost_usd ?? ''} placeholder="0.00"
+              onChange={e => { const v = e.target.value; const rate = Number(getSettings().usdRate) || 0
+                setForm(p => ({ ...p, cost_usd: v, cost_price: v === '' ? p.cost_price : (rate > 0 ? String(Math.round(parseFloat(v) * rate * 100) / 100) : p.cost_price) })) }} />
+            <Input label="Cost price — what you paid (MVR)" type="number" min="0" step="0.01" value={form.cost_price} onChange={e => setForm(p=>({...p,cost_price:e.target.value, cost_usd:''}))} placeholder="0.00" />
             <Input label="Sell price — what you charge (MVR)" type="number" min="0" step="0.01" value={form.sell_price} onChange={e => setForm(p=>({...p,sell_price:e.target.value}))} placeholder="0.00" />
           </FormRow>
+          <div style={{ fontSize:11, color:'#aaa', margin:'-8px 0 14px' }}>Type the supplier's price in dollars and it is converted at 1 USD = {(Number(getSettings().usdRate) || 0).toFixed(2)} MVR (change the rate in Settings). Or type the MVR cost directly.</div>
           <FormRow>
             <Select label="Unit" value={form.unit} onChange={e => pickOrAdd('unit', e.target.value, 'unit')} options={[...withValue(dynUnits, form.unit), { value: ADD_NEW, label: '➕ Add new unit…' }]} />
             {form.cost_price && form.sell_price && (
@@ -2147,9 +2178,18 @@ export default function SupplierCatalog() {
             <div style={{ position: 'relative', width: '100%', minHeight: '100%', aspectRatio: '1 / 1', borderRadius: 24, overflow: 'hidden',
               background: '#fff', padding: 28, boxSizing: 'border-box',
               boxShadow: 'inset 0 2px 0 rgba(255,255,255,0.95), inset 0 -4px 10px rgba(0,0,0,0.08), 0 10px 30px rgba(13,27,42,0.12)' }}>
-              {vm.image_url
-                ? <img src={vm.image_url} alt={vm.product_name} style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#fff', borderRadius: 12 }} onError={e=>e.target.style.display='none'} />
+              {(vmPic?.id === vm.id ? vmPic.src : vm.image_url)
+                ? <img src={vmPic?.id === vm.id ? vmPic.src : vm.image_url} alt={vm.product_name} style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#fff', borderRadius: 12 }} onError={e=>e.target.style.display='none'} />
                 : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Package size={80} color="#cfcfd6" /></div>}
+              {Array.isArray(vm.images) && vm.images.length > 1 && (
+                <div style={{ position: 'absolute', left: 14, right: 14, bottom: 14, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+                  {vm.images.map(src => {
+                    const on = (vmPic?.id === vm.id ? vmPic.src : vm.image_url) === src
+                    return <img key={src} src={src} alt="" onClick={() => setVmPic({ id: vm.id, src })}
+                      style={{ width: 54, height: 54, objectFit: 'contain', background: '#fff', borderRadius: 9, cursor: 'pointer', border: on ? '2px solid #FFA500' : '1px solid #e5e5e5', boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }} />
+                  })}
+                </div>
+              )}
             </div>
             <div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>

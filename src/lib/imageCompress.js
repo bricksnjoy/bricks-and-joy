@@ -70,6 +70,10 @@ export async function compressImage(blob, { maxDim = DEFAULTS.maxDim, quality = 
     const ctx = canvas.getContext('2d')
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, cw, ch)
+    // The best resampling the browser has — the default is tuned for speed and
+    // leaves a shrunk photo visibly softer.
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
     ctx.drawImage(bmp, 0, 0, cw, ch)
     const out = await new Promise((res, rej) =>
       canvas.toBlob(b => b ? res(b) : rej(new Error('Could not encode image')), 'image/jpeg', quality))

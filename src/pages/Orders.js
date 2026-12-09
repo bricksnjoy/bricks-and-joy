@@ -20,6 +20,14 @@ const BANK_ACCOUNT_NO = '7770000257209'
 const BANK_ACCOUNT_NAME = 'BRICKS & JOY'
 
 const CHANNELS = ['Website','Instagram','Facebook','Retail shop','Pop-up shop','Call']
+// Website bank-transfer orders: where the slip check stands.
+const SLIP_LABEL = {
+  review: { text: '💳 Check payment slip', color: '#b8740a', bg: '#FFF3DC' },
+  resend: { text: '⏳ Waiting for new slip', color: '#c62828', bg: '#FDECEC' },
+  ok:     { text: '✅ Payment confirmed', color: '#1D9E75', bg: '#E6F6EF' },
+}
+const SLIP_REASONS = ['The amount does not match the order total', 'The slip is blurry or cannot be read', 'We have not received this transfer in our account', 'The transfer went to a different account', 'This slip was already used for another order']
+
 const STATUSES = [{ value: 'review', label: 'Under review' },{ value: 'created', label: 'Order created' },{ value: 'transit', label: 'Dispatched' },{ value: 'delivered', label: 'Delivered' },{ value: 'cancelled', label: 'Cancelled' }]
 const PAY_METHODS = ['Cash','BML Transfer','Bank Transfer','Card','Other']
 const EMPTY_FORM = { customer_id:'', customer_name:'', channel:'Instagram', status:'created', order_date:'', notes:'', payment_status:'unpaid', payment_method:'', transfer_reference:'', invoice_number:'', fulfilment:'delivery', delivery_person:'', delivery_date:'', delivery_time:'', discount_value:0, discount_type:'amount', special_request:'', charges: [] }
@@ -815,6 +823,24 @@ export default function Orders() {
     const c = contacts.find(x => x.id === id)
     setSmsForm(p => ({ ...p, contactId: id, to: c?.phone || p.to }))
   }
+  // ── Website slip review ────────────────────────────────────────────────────
+  const [slipAsk, setSlipAsk] = useState(null)       // invoice being asked about
+  const [slipReason, setSlipReason] = useState('')
+  const [slipBusy, setSlipBusy] = useState(false)
+  async function reviewSlip(invoice, action, reason = '') {
+    setSlipBusy(true)
+    const { data, error } = await supabase.shop('slip-review', { invoice, action, reason })
+    setSlipBusy(false)
+    if (error) { toast.error(error.message || 'Could not update'); return }
+    logAudit('payment', 'order', `${invoice} — ${action === 'ok' ? 'payment confirmed' : 'new slip requested'}`, { reason })
+    const msg = action === 'ok' ? 'Payment confirmed' : 'New slip requested'
+    const n = data?.notified || ''
+    if (/^Not sent/.test(n)) toast.error(`${msg} — but the customer was not told: ${n}`)
+    else toast.success(`${msg} · ${n}`)
+    setSlipAsk(null); setSlipReason(''); setViewModal(null)
+    load()
+  }
+
   async function sendSms() {
     if (!smsForm.to) { toast.error('Enter a phone number'); return }
     if (!smsForm.message.trim()) { toast.error('Message is empty'); return }
@@ -1217,6 +1243,12 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                       <div>
                         <div className="ord-cust" style={{ fontSize: 22, fontWeight: 800, color: '#0d1b2a', letterSpacing: '-0.3px' }}>{o.customer_name || 'Walk-in'}</div>
+                        {o.slip_status && SLIP_LABEL[o.slip_status] && (
+                          <button onClick={() => setViewModal(o)} title="Open the payment review"
+                            style={{ marginTop: 4, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 11.5, fontWeight: 700, borderRadius: 99, padding: '3px 10px', color: SLIP_LABEL[o.slip_status].color, background: SLIP_LABEL[o.slip_status].bg }}>
+                            {SLIP_LABEL[o.slip_status].text}
+                          </button>
+                        )}
                         {insta && (
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: '#C13584', fontSize: 11.5, marginTop: 1 }}>
                             <Instagram size={11} /> @{insta.replace(/^@/, '')}
@@ -1421,6 +1453,48 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
               }
             </div>
           )}
+          {viewModal.invoice_number && (viewModal.slip_status || /bank/i.test(viewModal.payment_method || '')) && (() => {
+            const group = orders.filter(x => x.invoice_number === viewModal.invoice_number)
+            const st = group.find(x => x.slip_status)?.slip_status || viewModal.slip_status
+            const slipUrl = group.map(x => x.transfer_slip_url).find(Boolean)
+            const owed = sumNet(group.filter(x => x.status !== 'cancelled'))
+            const lab = SLIP_LABEL[st]
+            return (
+              <div style={{ border: '1px solid #eee', borderRadius: 12, padding: '12px 14px', marginBottom: 12, background: '#fcfbf9' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: 11, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.4px', fontWeight: 700 }}>Payment review · MVR {owed.toFixed(2)}</div>
+                  {lab && <span style={{ fontSize: 11.5, fontWeight: 700, borderRadius: 99, padding: '3px 10px', color: lab.color, background: lab.bg }}>{lab.text}</span>}
+                </div>
+                {slipUrl && viewModal.transfer_slip_url !== slipUrl && (
+                  /\.pdf(\?|$)/i.test(slipUrl)
+                    ? <a href={slipUrl} target="_blank" rel="noreferrer" style={{ color: '#378ADD', fontSize: 13, fontWeight: 600 }}>Open PDF slip</a>
+                    : <img src={slipUrl} alt="slip" style={{ maxWidth: '100%', maxHeight: 320, borderRadius: 10, border: '1px solid #eee', display: 'block', objectFit: 'contain', marginBottom: 8 }} />
+                )}
+                {!slipUrl && <div style={{ fontSize: 12.5, color: '#999', marginBottom: 8 }}>No slip attached yet.</div>}
+                {slipAsk === viewModal.invoice_number ? (
+                  <div>
+                    <div style={{ fontSize: 12.5, color: '#555', marginBottom: 6 }}>Why can't it be accepted? The customer sees this.</div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                      {SLIP_REASONS.map(r => (
+                        <button key={r} onClick={() => setSlipReason(r)} style={{ fontSize: 11.5, padding: '5px 9px', borderRadius: 99, cursor: 'pointer', fontFamily: 'inherit', border: '1px solid ' + (slipReason === r ? '#c62828' : '#ddd'), background: slipReason === r ? '#FDECEC' : '#fff', color: slipReason === r ? '#c62828' : '#555' }}>{r}</button>
+                      ))}
+                    </div>
+                    <textarea value={slipReason} onChange={e => setSlipReason(e.target.value)} rows={2} maxLength={300} placeholder="Or write your own reason"
+                      style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #ddd', borderRadius: 8, padding: '8px 10px', fontFamily: 'inherit', fontSize: 13, resize: 'vertical' }} />
+                    <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
+                      <Button variant="ghost" onClick={() => { setSlipAsk(null); setSlipReason('') }}>Back</Button>
+                      <Button variant="danger" disabled={slipBusy || !slipReason.trim()} onClick={() => reviewSlip(viewModal.invoice_number, 'resend', slipReason)}>{slipBusy ? 'Sending…' : 'Send request to customer'}</Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {st !== 'ok' && <Button disabled={slipBusy} onClick={() => { if (window.confirm(`Confirm MVR ${owed.toFixed(2)} received for ${viewModal.invoice_number}? The customer is told their payment is confirmed.`)) reviewSlip(viewModal.invoice_number, 'ok') }}>✓ Payment OK</Button>}
+                    <Button variant="ghost" disabled={slipBusy} onClick={() => { setSlipAsk(viewModal.invoice_number); setSlipReason('') }}>✗ Slip not valid — ask for a new one</Button>
+                  </div>
+                )}
+              </div>
+            )
+          })()}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
             <span style={{ fontSize: 10, color: '#cfcfcf', flexShrink: 1, minWidth: 0 }}>
               {viewModal.created_by_email ? `Created by ${creatorName(viewModal.created_by_email)}` : ''}

@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { printHtml } from '../lib/printWindow'
 import { uploadImage, PRODUCT } from '../lib/uploadImage'
 import { localToday } from '../lib/dates'
+import { getSettings } from '../lib/settings'
 import { logAudit } from '../lib/audit'
 import { PageHeader, Card, Button, Input, Select, Table, Modal, Badge, StockBadge, Spinner, FormRow, useToast, Toasts, ImageTile } from '../components/UI'
 import { Plus, Trash2, Edit2, Upload, X, Package, Eye, Barcode, Download, Printer, Camera, LayoutGrid, List, MoreVertical, ShoppingBag, Percent, Minus, RotateCcw, Layers } from 'lucide-react'
@@ -64,6 +65,9 @@ export default function Inventory() {
   const [barcodeModal, setBarcodeModal] = useState(null)
   const [scanModal, setScanModal] = useState(false)
   const [form, setForm] = useState(EMPTY)
+  // A dollar price typed in the product form; only the MVR it converts to is saved.
+  const [usdCost, setUsdCost] = useState('')
+  const usdRate = Number(getSettings().usdRate) || 0
   const [saving, setSaving] = useState(false)
   const [search, setSearch] = useState('')
   const [filterCat, setFilterCat] = useState('all')
@@ -129,12 +133,12 @@ export default function Inventory() {
     load()
   }
 
-  function openAdd() { 
+  function openAdd() { setUsdCost(''); 
     const bc = genBarcode('new', Date.now())
     setForm({ ...EMPTY, barcode: bc })
     setModal('add') 
   }
-  function openEdit(p) { setForm({ ...EMPTY, ...p, sizes: p.sizes || '', tags: p.tags || '', variant_group: p.variant_group || '', variant_label: p.variant_label || '', images: Array.isArray(p.images) && p.images.length ? p.images : (p.photo_url ? [p.photo_url] : []), locations: Array.isArray(p.locations) ? p.locations : [], _origStock: p.stock_qty }); setModal('edit') }
+  function openEdit(p) { setUsdCost(''); setForm({ ...EMPTY, ...p, sizes: p.sizes || '', tags: p.tags || '', variant_group: p.variant_group || '', variant_label: p.variant_label || '', images: Array.isArray(p.images) && p.images.length ? p.images : (p.photo_url ? [p.photo_url] : []), locations: Array.isArray(p.locations) ? p.locations : [], _origStock: p.stock_qty }); setModal('edit') }
   function openView(p) { setViewModal(p) }
   function startScanner() { setScanModal(true); setScanResult(null) }
   function openBarcode(p) {
@@ -443,6 +447,42 @@ export default function Inventory() {
   const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
   const margin = form.sell_price > 0 ? Math.round((form.sell_price - form.cost_price) / form.sell_price * 100) : 0
 
+  // ── Photo quality ─────────────────────────────────────────────────────────
+  // The product page shows the main photo across half a big screen, so a
+  // picture under ~1500px looks soft there. This measures every shop photo
+  // and lists the small ones, smallest first, so they can be replaced.
+  const SHARP_PX = 1500
+  const [photoCheck, setPhotoCheck] = useState(null)   // { busy, done, total, rows }
+  async function checkPhotos() {
+    const list = products.filter(p => !p.discontinued)
+      .flatMap(p => {
+        const imgs = Array.isArray(p.images) && p.images.length ? p.images : (p.photo_url ? [p.photo_url] : [])
+        return imgs.map((src, i) => ({ p, src, main: i === 0 }))
+      })
+    const missing = products.filter(p => !p.discontinued && !p.photo_url && !(Array.isArray(p.images) && p.images.length))
+    setPhotoCheck({ busy: true, done: 0, total: list.length, rows: [], missing })
+    const size = src => new Promise(res => {
+      const im = new Image()
+      im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight })
+      im.onerror = () => res(null)
+      im.src = src
+    })
+    const rows = []
+    let done = 0
+    for (let k = 0; k < list.length; k += 6) {
+      const batch = list.slice(k, k + 6)
+      const got = await Promise.all(batch.map(x => size(x.src)))
+      got.forEach((d, j) => {
+        const x = batch[j]
+        const longest = d ? Math.max(d.w, d.h) : 0
+        if (longest < SHARP_PX) rows.push({ ...x, w: d?.w || 0, h: d?.h || 0, longest, broken: !d })
+      })
+      done += batch.length
+      setPhotoCheck(c => c && { ...c, done, rows: [...rows].sort((a, b) => a.longest - b.longest) })
+    }
+    setPhotoCheck(c => c && { ...c, busy: false })
+  }
+
   const [stockFilter, setStockFilter] = useState('active') // 'active' | 'retired' | 'lowstock' | 'cleared'
   const [view, setView] = useState(() => localStorage.getItem('bnj_inv_view') || 'grid')
   const [selectMode, setSelectMode] = useState(false)
@@ -611,10 +651,41 @@ export default function Inventory() {
                 <button onClick={bulkPrint} disabled={!selected.size} style={{ fontSize: 11, padding: '4px 11px', border: 'none', borderRadius: 6, background: selected.size ? '#0d1b2a' : '#cbd2da', color: '#fff', cursor: selected.size ? 'pointer' : 'default', fontFamily: 'inherit', fontWeight: 600 }}>Print</button>
               </div>
             </div>
+            <Button variant="ghost" onClick={checkPhotos}><Camera size={15} /> Check photo quality</Button>
             <Button variant="ghost" onClick={printAllBarcodes}><Printer size={15} /> Print all</Button>
             <Button onClick={openAdd}><Plus size={15} /> Add product</Button>
           </div>
         } />
+
+      {photoCheck && (
+        <Modal title="Photo quality" onClose={() => setPhotoCheck(null)} width={620}>
+          <div style={{ fontSize: 13, color: '#666', marginBottom: 12, lineHeight: 1.55 }}>
+            {photoCheck.busy
+              ? <>Measuring photos… {photoCheck.done} / {photoCheck.total}</>
+              : photoCheck.rows.length
+                ? <><b>{photoCheck.rows.length}</b> of {photoCheck.total} photos are smaller than {SHARP_PX}px and look soft on the product page. Upload the original photo (ideally 2000px or more — straight from the supplier or camera, not a screenshot) to make them sharp.</>
+                : photoCheck.total ? <>All {photoCheck.total} photos are {SHARP_PX}px or bigger. 👍</> : <>No product photos to check yet.</>}
+          </div>
+          {photoCheck.missing?.length > 0 && !photoCheck.busy && (
+            <div style={{ fontSize: 12.5, color: '#b8740a', background: '#FFF6E2', borderRadius: 8, padding: '8px 12px', marginBottom: 10 }}>
+              {photoCheck.missing.length} active product{photoCheck.missing.length === 1 ? ' has' : 's have'} no photo at all: {photoCheck.missing.slice(0, 6).map(p => p.name).join(', ')}{photoCheck.missing.length > 6 ? '…' : ''}
+            </div>
+          )}
+          <div style={{ maxHeight: 440, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {photoCheck.rows.map((r, i) => (
+              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 9px', border: '1px solid #eee', borderRadius: 10 }}>
+                <img src={r.src} alt="" style={{ width: 44, height: 44, objectFit: 'contain', background: '#fff', borderRadius: 6, border: '1px solid #f0f0f0', flexShrink: 0 }} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: '#0d1b2a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.p.name}</div>
+                  <div style={{ fontSize: 11.5, color: '#999' }}>{r.main ? 'Main photo' : 'Extra photo'}</div>
+                </div>
+                <Badge color={r.broken ? 'red' : r.longest < 1000 ? 'red' : 'amber'}>{r.broken ? 'Broken' : `${r.w}×${r.h}`}</Badge>
+                <Button variant="ghost" onClick={() => { setPhotoCheck(null); openEdit(r.p) }}><Edit2 size={13} /> Replace</Button>
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
 
       {/* Inventory value band — what you'd receive if you sold all current stock */}
       <div className="inv-value-band" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, marginBottom: 18 }}>
@@ -1085,7 +1156,10 @@ export default function Inventory() {
           <ProductLocations rows={form.locations} onChange={rows => setForm(p => ({ ...p, locations: rows }))}
             stock={form.stock_qty} places={places} onPlaces={setPlaces} toast={toast} />
           <FormRow>
-            <Input label="Cost price (MVR)" type="number" step="0.01" value={form.cost_price} onChange={f('cost_price')} />
+            <Input label="Cost price (USD $)" type="number" step="0.01" min="0" value={usdCost} placeholder="0.00"
+              title={`Converted at 1 USD = ${usdRate.toFixed(2)} MVR (Settings)`}
+              onChange={e => { const v = e.target.value; setUsdCost(v); if (v !== '' && usdRate > 0) setForm(p => ({ ...p, cost_price: String(Math.round(parseFloat(v) * usdRate * 100) / 100) })) }} />
+            <Input label="Cost price (MVR)" type="number" step="0.01" value={form.cost_price} onChange={e => { setUsdCost(''); f('cost_price')(e) }} />
             <Input label="Sell price (MVR)" type="number" step="0.01" value={form.sell_price} onChange={f('sell_price')} />
           </FormRow>
           {form.sell_price > 0 && (

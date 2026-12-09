@@ -26,6 +26,7 @@ const crypto = require('crypto')
 const rateLimit = require('express-rate-limit')
 const db = require('../db')
 const r2 = require('../lib/r2')
+const { notifyShopper, SITE } = require('../lib/orderMail')
 
 const router = express.Router()
 
@@ -324,6 +325,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
           channel: 'Website', status: 'review', order_date: orderDate,
           invoice_number: invoice, payment_status: 'unpaid', payment_method: payLabel,
           transfer_slip_url: i === 0 ? slipUrl : null,
+          slip_status: cash ? null : 'review',
           fulfilment: 'delivery',
           delivery_fee: 0, delivery_fee_covered: false,
           special_request: i === 0 && o.giftWrap ? (o.giftNote ? `Gift wrapping — ${o.giftNote}` : 'Gift wrapping') : '',
@@ -337,6 +339,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
           product_id: null, product_name: 'Gift wrapping', qty: 1, unit_price: wrapFee, discount: 0,
           channel: 'Website', status: 'review', order_date: orderDate,
           invoice_number: invoice, payment_status: 'unpaid', payment_method: payLabel,
+          slip_status: cash ? null : 'review',
           fulfilment: 'delivery',
         })
       }
@@ -356,15 +359,156 @@ router.post('/checkout', placeLimit, async (req, res) => {
         )
       }
 
-      return { invoice, total, subtotal, discount, wrapFee, name: o.name }
+      const shown = lines.map(l => ({ name: l.name, qty: l.qty, price: l.price, line: l.line }))
+      if (wrapFee > 0) shown.push({ name: 'Gift wrapping', qty: 1, price: wrapFee, line: wrapFee })
+      return {
+        invoice, total, subtotal, discount, wrapFee, name: o.name,
+        date: orderDate, method: cash ? 'Cash on delivery' : 'Bank transfer',
+        delivery: boat ? `Boat — ${o.boatName}` : `Within Malé area — ${o.island}`,
+        lines: shown, email: o.email || null, phone: o.phone,
+      }
     })
 
+    // Tell the shopper — after the answer, so a slow mail server never holds
+    // up their confirmation page.
     res.json({ data: out, error: null })
+    notifyShopper(cash ? 'placed_cash' : 'placed_bank', out, conf.business || {}).catch(() => {})
   } catch (e) {
     if (e instanceof Refusal) return res.status(e.status).json({ data: null, error: { message: e.message } })
     console.error('[shop] checkout failed:', e.message)
     res.status(500).json({ data: null, error: { message: 'We could not place your order — please try again' } })
   }
+})
+
+// ── bank-transfer slip review ───────────────────────────────────────────────
+// Staff look at the slip in the back office and either confirm the payment or
+// ask for a new slip. Asking makes a one-off link; the shopper opens it, sees
+// only their order number and the amount, and uploads a fresh slip.
+
+const SLIP_LINK_DAYS = 14
+const slipLimit = rateLimit({
+  windowMs: 10 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false,
+  message: { data: null, error: { message: 'Too many tries — please wait a few minutes' } },
+})
+const fail = (res, e, what) => {
+  if (e instanceof Refusal) return res.status(e.status).json({ data: null, error: { message: e.message } })
+  console.error(`[shop] ${what} failed:`, e.message)
+  res.status(500).json({ data: null, error: { message: 'Something went wrong — please try again' } })
+}
+
+// Everything the messages need about one invoice, from the database.
+async function invoiceFacts(client, invoice) {
+  const { rows } = await client.query(
+    `select o.*, c.email as c_email, c.phone as c_phone, c.name as c_name
+       from orders o left join customers c on c.id = o.customer_id
+      where o.invoice_number = $1 order by o.created_at, o.id`, [invoice])
+  if (!rows.length) throw new Refusal('That order was not found', 404)
+  const live = rows.filter(r => r.status !== 'cancelled')
+  const total = round2(live.reduce((s, r) => s + num(r.total_price) - num(r.discount), 0))
+  const head = rows[0]
+  const noteEmail = (rows.map(r => r.notes || '').join(' ').match(/Email:\s*([^\s·]+@[^\s·]+)/) || [])[1]
+  return {
+    rows,
+    facts: {
+      invoice, total, name: head.c_name || head.customer_name,
+      email: head.c_email || noteEmail || null, phone: head.c_phone || null,
+      date: head.order_date instanceof Date ? head.order_date.toISOString().slice(0, 10) : head.order_date,
+      method: head.payment_method === 'Cash' ? 'Cash on delivery' : (head.payment_method || 'Bank transfer'),
+      lines: live.map(r => ({ name: r.product_name, qty: r.qty, price: num(r.unit_price), line: round2(num(r.total_price) - num(r.discount)) })),
+    },
+  }
+}
+
+// What happened, in words staff can act on.
+const sentWhere = n => {
+  if (n.email?.ok) return 'Email sent'
+  if (n.sms?.ok) return n.email ? `Email failed (${n.email.error}) — SMS sent instead` : 'No email on file — SMS sent'
+  const why = [n.email && `email: ${n.email.error}`, n.sms && `SMS: ${n.sms.error}`].filter(Boolean).join(', ')
+  return `Not sent${why ? ` (${why})` : ' — no email or phone on file'}`
+}
+
+// Staff: confirm the payment, or ask for a new slip.
+router.post('/slip-review', async (req, res) => {
+  try {
+    if (req.auth.role !== 'staff') throw new Refusal('Not allowed', 403)
+    const invoice = text(req.body?.invoice, 40)
+    const action = req.body?.action
+    const reason = text(req.body?.reason, 300)
+    if (!invoice) throw new Refusal('Which order?')
+    if (action !== 'ok' && action !== 'resend') throw new Refusal('Unknown action')
+    const conf = await settings()
+
+    if (action === 'ok') {
+      await db.query(
+        `update orders set slip_status = 'ok', payment_status = 'paid', paid_at = coalesce(paid_at, now()),
+                status = case when status = 'review' then 'created' else status end
+          where invoice_number = $1 and status <> 'cancelled'`, [invoice])
+      const { facts } = await invoiceFacts(db, invoice)
+      const n = await notifyShopper('confirmed', facts, conf.business || {})
+      return res.json({ data: { invoice, slip_status: 'ok', notified: sentWhere(n) }, error: null })
+    }
+
+    if (!reason) throw new Refusal('Say why the slip could not be accepted — the shopper sees it')
+    const token = crypto.randomBytes(24).toString('base64url')
+    const { facts } = await db.withTransaction(async client => {
+      const f = await invoiceFacts(client, invoice)
+      // An older link for the same order stops working: only the newest counts.
+      await client.query('update slip_requests set used_at = now() where invoice_number = $1 and used_at is null', [invoice])
+      await client.query('insert into slip_requests (token, invoice_number, reason) values ($1, $2, $3)', [token, invoice, reason])
+      await client.query(
+        `update orders set slip_status = 'resend', payment_status = 'unpaid', paid_at = null
+          where invoice_number = $1 and status <> 'cancelled'`, [invoice])
+      return f
+    })
+    const link = `${SITE()}/upload-slip?t=${token}`
+    const n = await notifyShopper('resend', { ...facts, reason, link }, conf.business || {})
+    res.json({ data: { invoice, slip_status: 'resend', link, notified: sentWhere(n) }, error: null })
+  } catch (e) { fail(res, e, 'slip review') }
+})
+
+async function openRequest(client, token, lock = false) {
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{20,64}$/.test(token)) throw new Refusal('This link is not valid', 404)
+  const { rows } = await client.query(
+    `select * from slip_requests where token = $1 ${lock ? 'for update' : ''}`, [token])
+  const r = rows[0]
+  if (!r) throw new Refusal('This link is not valid', 404)
+  if (r.used_at) throw new Refusal('This link has already been used — if you still need to send a slip, message us on WhatsApp', 410)
+  if (Date.now() - new Date(r.created_at).getTime() > SLIP_LINK_DAYS * 864e5) throw new Refusal('This link has expired — please message us on WhatsApp', 410)
+  return r
+}
+
+// Shopper: what the link is for. Only the order number, amount and reason.
+router.post('/slip-info', slipLimit, async (req, res) => {
+  try {
+    const r = await openRequest(db, req.body?.token)
+    const { facts } = await invoiceFacts(db, r.invoice_number)
+    res.json({ data: { invoice: facts.invoice, total: facts.total, reason: r.reason, name: String(facts.name || '').split(/\s+/)[0] }, error: null })
+  } catch (e) { fail(res, e, 'slip link') }
+})
+
+// Shopper: the new slip.
+router.post('/slip-upload', slipLimit, async (req, res) => {
+  try {
+    const slipUrl = await checkSlip(typeof req.body?.slipUrl === 'string' ? req.body.slipUrl.slice(0, 600) : '')
+    const amt = req.body?.slipAmount == null || req.body.slipAmount === '' ? null : num(req.body.slipAmount)
+    const conf = await settings()
+    const facts = await db.withTransaction(async client => {
+      const r = await openRequest(client, req.body?.token, true)
+      const { rows, facts } = await invoiceFacts(client, r.invoice_number)
+      const target = rows.find(x => x.transfer_slip_url) || rows.find(x => x.product_id) || rows[0]
+      const stamp = new Date().toLocaleString('en-GB', { timeZone: 'Indian/Maldives', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+      const note = `New slip uploaded ${stamp}${amt != null ? ` — shopper's device read ${money(amt)}${Math.abs(amt - facts.total) < 1 ? '' : ' (does not match the total)'}` : ''}; check the slip`
+      await client.query(
+        `update orders set transfer_slip_url = $2,
+                notes = case when coalesce(notes, '') = '' then $3 else notes || ' · ' || $3 end
+          where id = $1`, [target.id, slipUrl, note])
+      await client.query(`update orders set slip_status = 'review' where invoice_number = $1 and status <> 'cancelled'`, [r.invoice_number])
+      await client.query('update slip_requests set used_at = now() where token = $1', [r.token])
+      return facts
+    })
+    res.json({ data: { invoice: facts.invoice, total: facts.total }, error: null })
+    notifyShopper('received', facts, conf.business || {}).catch(() => {})
+  } catch (e) { fail(res, e, 'slip upload') }
 })
 
 module.exports = router

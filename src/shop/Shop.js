@@ -5,7 +5,7 @@ import {
   BRAND, previewAllowed, num, effPrice, DEFAULT_SETTINGS, mergeSettings,
   ShopContext, Header, Footer, ShopStyles, CartDrawer, readCart, writeCart, readWish, writeWish, Logo,
 } from './core'
-import { Home, ByAge, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, AccountPage, Wishlist, LISTS, PolicyPage } from './pages'
+import { Home, ByAge, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, UploadSlipPage, AccountPage, Wishlist, LISTS, PolicyPage } from './pages'
 import { POLICY_PAGES } from './policies'
 
 const parseLoc = () => ({ path: (window.location.pathname.replace(/\/+$/, '') || '/'), search: window.location.search })
@@ -162,6 +162,7 @@ export default function Shop() {
   else if (loc.path === '/cart') Page = CartPage
   else if (loc.path === '/checkout') Page = CheckoutPage
   else if (loc.path === '/order-confirmed') Page = OrderConfirmed
+  else if (loc.path === '/upload-slip') Page = UploadSlipPage
   else if (loc.path === '/wishlist') Page = Wishlist
   else if (loc.path === '/account') Page = AccountPage
   else if (POLICY_PAGES.some(pg => pg.path === loc.path)) Page = PolicyPage

@@ -4,8 +4,10 @@ import {
   BANK, money, num, dropMissingCol, onSale, effPrice,
   useShop, ProductImage, ProductCard, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo, readRecent, noteViewed, PayLogos
 } from './core'
+import { printHtml } from '../lib/printWindow'
+import { escapeHtml } from '../lib/escapeHtml'
 import {
-  ArrowLeft, CheckCircle2, Gift, Truck, ShieldCheck, BatteryCharging, Boxes,
+  ArrowLeft, CheckCircle2, Clock, Download, Mail, MessageSquare, Upload, Gift, Truck, ShieldCheck, BatteryCharging, Boxes,
   Sparkles, ShoppingCart, Trash2, LogOut, Star, Package, ChevronRight, Eye, EyeOff, Heart, Plus
 } from 'lucide-react'
 import { netOf, sumNet } from '../lib/money'
@@ -624,7 +626,7 @@ export function CheckoutPage() {
         payMethod, slipUrl: cash ? '' : slip?.url, slipAmount: cash ? null : slip?.amount ?? null,
       })
       if (error || !data) throw new Error(error?.message || 'Please try again')
-      setLastOrder({ invoice: data.invoice, total: data.total, name: data.name, matched: false, cash, email: null })
+      setLastOrder({ ...data, cash })
       clearCart()
       navigate('/order-confirmed')
     } catch (err) {
@@ -942,46 +944,158 @@ export function CheckoutPage() {
 }
 
 // ── Order confirmed ─────────────────────────────────────────────────────────────
+const prettyDay = d => {
+  const t = d ? new Date(String(d).length === 10 ? d + 'T12:00:00' : d) : new Date()
+  return t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+// A receipt the shopper can print or save as PDF. Everything in it is escaped,
+// and the print window runs no scripts.
+function receiptHtml(o, biz) {
+  const e = escapeHtml
+  const lines = (o.lines || []).map(l =>
+    `<tr><td>${e(l.name)} <span class="m">× ${Number(l.qty) || 1}</span></td><td class="r">${e(money(l.line))}</td></tr>`).join('')
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Receipt ${e(o.invoice)}</title>
+<style>body{font-family:-apple-system,'Segoe UI',Arial,sans-serif;color:#1a1206;max-width:560px;margin:30px auto;padding:0 20px}
+h1{font-size:20px;margin:18px 0 4px}.m{color:#8a8278}table{width:100%;border-collapse:collapse;margin-top:14px}
+td{padding:7px 0;font-size:14px;border-bottom:1px solid #f0ebe3}.r{text-align:right}.t td{font-weight:800;border:0;padding-top:12px;font-size:15px}
+.box{background:#faf7f2;border-radius:10px;padding:6px 14px;margin-top:16px}.box td{border:0}.f{margin-top:28px;font-size:12px;color:#8a8278;text-align:center}</style></head>
+<body><img src="${window.location.origin}/logo-full.png" alt="" style="width:140px">
+<h1>Receipt — ${e(o.invoice)}</h1><div class="m">${e(prettyDay(o.date))}</div>
+<table class="box"><tr><td class="m">Customer</td><td class="r">${e(o.name)}</td></tr>
+<tr><td class="m">Payment method</td><td class="r">${e(o.method || (o.cash ? 'Cash on delivery' : 'Bank transfer'))}</td></tr>
+<tr><td class="m">Payment status</td><td class="r">${o.cash ? 'To pay on delivery' : 'Under review'}</td></tr>
+${o.delivery ? `<tr><td class="m">Delivery</td><td class="r">${e(o.delivery)}</td></tr>` : ''}</table>
+<table>${lines}
+${Number(o.discount) > 0 ? `<tr><td class="m">Discount</td><td class="r">−${e(money(o.discount))}</td></tr>` : ''}
+<tr><td class="m">Delivery</td><td class="r">Free</td></tr>
+<tr class="t"><td>Total</td><td class="r">${e(money(o.total))}</td></tr></table>
+<div class="f">${e(biz.name || "Brick's & Joy")}${biz.reg_no ? ` · Reg. ${e(biz.reg_no)}` : ''}${biz.phone ? ` · ${e(biz.phone)}` : ''}${biz.email ? ` · ${e(biz.email)}` : ''}</div>
+</body></html>`
+}
+
 export function OrderConfirmed() {
-  const { lastOrder, navigate } = useShop()
+  const { lastOrder, navigate, settings } = useShop()
   useEffect(() => { if (!lastOrder) navigate('/') }, []) // eslint-disable-line
   if (!lastOrder) return null
-  const cash = lastOrder.cash
+  const o = lastOrder
+  const cash = o.cash
+  const biz = { ...DEFAULT_BUSINESS, ...(settings?.business || {}) }
+  const help = [biz.phone, biz.email].filter(Boolean).join(' · ')
   return (
     <div className="oc-page">
       <div className="oc-card">
-        <div className="oc-badge">
-          <span className="oc-ring" />
-          {/* little confetti bursting out from behind the tick */}
-          <span className="oc-confetti">
-            {['#FFB020', '#E24B4A', '#1D9E75', '#3B82F6', '#FF7AC6', '#FFD23F'].map((c, i) => (
-              <i key={i} style={{ background: c }} />
-            ))}
-          </span>
-          <CheckCircle2 size={46} color="#fff" strokeWidth={2.4} />
+        <div className={'oc-icon' + (cash ? '' : ' wait')}>
+          {cash ? <CheckCircle2 size={34} strokeWidth={2.2} /> : <Clock size={34} strokeWidth={2.2} />}
         </div>
-
-        <h1 className="oc-title">Thank you! 🎉</h1>
-        <p className="oc-sub">Your order <b>{lastOrder.invoice}</b> is placed successfully.</p>
+        <h1 className={'oc-title' + (cash ? '' : ' wait')}>{cash ? 'Order placed!' : 'Payment under review'}</h1>
+        <p className="oc-sub">
+          {cash
+            ? <>Thank you{o.name ? `, ${String(o.name).split(' ')[0]}` : ''}! Please have <b>{money(o.total)}</b> ready in cash for the delivery. We'll confirm your order shortly.</>
+            : <>Thank you{o.name ? `, ${String(o.name).split(' ')[0]}` : ''}! We've received your order and transfer slip. We'll check the payment and confirm your order shortly.</>}
+        </p>
 
         <div className="oc-detail">
-          <div className="oc-row">
-            <span>{cash ? 'Amount due (cash)' : 'Amount paid'}</span>
-            <b style={{ color: '#E24B4A', fontSize: 19 }}>{money(lastOrder.total)}</b>
+          <div className="oc-row oc-amt"><span>Amount</span><b>{money(o.total)}</b></div>
+          <div className="oc-row"><span>Order number</span><span className="oc-pill">{o.invoice}</span></div>
+          <div className="oc-row"><span>Payment method</span><b>{o.method || (cash ? 'Cash on delivery' : 'Bank transfer')}</b></div>
+          <div className="oc-row"><span>Date</span><b>{prettyDay(o.date)}</b></div>
+          {o.delivery && <div className="oc-row"><span>Delivery</span><b>{o.delivery}</b></div>}
+          <div className="oc-row"><span>Status</span>
+            <span className={'oc-status' + (cash ? ' ok' : '')}>{cash ? 'Order received' : 'Payment under review'}</span>
           </div>
-          <div className="oc-row">
-            <span>Status</span>
-            <span className="oc-status" style={{ color: '#b8740a', background: '#fdf3e2' }}>Under review</span>
-          </div>
-          <p className="oc-note">
-            {cash
-              ? <>We've received your order. Please have <b>{money(lastOrder.total)}</b> ready in cash for the delivery. Our team will review and confirm your order shortly on WhatsApp.</>
-              : <>We've received your order and payment slip. Our team will check the payment and confirm your order shortly — you'll hear from us on WhatsApp.</>}
-          </p>
         </div>
 
-        <button className="oc-btn" onClick={() => navigate('/')}>Continue shopping</button>
-        <button className="oc-link" onClick={() => navigate('/account')}>View my orders</button>
+        <div className="oc-sent">
+          {o.email
+            ? <><Mail size={15} /> Confirmation sent to <b>{o.email}</b></>
+            : <><MessageSquare size={15} /> Confirmation sent by SMS to <b>{o.phone}</b></>}
+        </div>
+
+        <button className="oc-btn" onClick={() => printHtml(receiptHtml(o, biz), { closeAfter: false })}><Download size={16} /> Download receipt</button>
+        <button className="oc-btn2" onClick={() => navigate('/')}><ArrowLeft size={16} /> Return to store</button>
+        {help && <div className="oc-help">Need help? Contact us at {help}</div>}
+      </div>
+    </div>
+  )
+}
+
+// ── Upload a new slip (from the link in the email / SMS) ───────────────────────
+export function UploadSlipPage() {
+  const { loc, navigate } = useShop()
+  const token = new URLSearchParams(loc.search || '').get('t') || ''
+  const [info, setInfo] = useState(null)
+  const [err, setErr] = useState('')
+  const [slip, setSlip] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+
+  useEffect(() => {
+    if (!token) { setErr('This link is not valid'); return }
+    supabase.shop('slip-info', { token }).then(({ data, error }) => {
+      if (error || !data) setErr(error?.message || 'This link is not valid')
+      else setInfo(data)
+    })
+  }, [token])
+
+  async function pick(file) {
+    if (!file) return
+    setErr(''); setBusy(true)
+    try {
+      const { url, name } = await uploadImage(file, { prefix: 'web-slip', preset: SLIP })
+      if (!url) throw new Error('Could not read that file')
+      setSlip({ url, name })
+      readSlip(file).then(r => { if (r?.amount != null) setSlip(s => (s && s.url === url ? { ...s, amount: r.amount } : s)) }).catch(() => {})
+    } catch (e) { setErr(e?.message || 'Could not upload the slip — please try again') }
+    finally { setBusy(false) }
+  }
+
+  async function send() {
+    if (!slip) return
+    setBusy(true); setErr('')
+    const { error } = await supabase.shop('slip-upload', { token, slipUrl: slip.url, slipAmount: slip.amount ?? null })
+    setBusy(false)
+    if (error) setErr(error.message || 'Please try again')
+    else setDone(true)
+  }
+
+  return (
+    <div className="oc-page">
+      <div className="oc-card">
+        {done ? (
+          <>
+            <div className="oc-icon wait"><Clock size={34} strokeWidth={2.2} /></div>
+            <h1 className="oc-title wait">Slip received</h1>
+            <p className="oc-sub">Thank you! We'll check the payment for order <b>{info?.invoice}</b> and confirm shortly.</p>
+            <button className="oc-btn2" onClick={() => navigate('/')}><ArrowLeft size={16} /> Return to store</button>
+          </>
+        ) : !info ? (
+          <>
+            <h1 className="oc-title" style={{ color: '#1a1206' }}>{err ? 'Link not available' : 'Loading…'}</h1>
+            {err && <p className="oc-sub">{err}</p>}
+            <button className="oc-btn2" onClick={() => navigate('/')}><ArrowLeft size={16} /> Return to store</button>
+          </>
+        ) : (
+          <>
+            <div className="oc-icon bad"><Upload size={32} strokeWidth={2.2} /></div>
+            <h1 className="oc-title bad">Upload your transfer slip</h1>
+            <p className="oc-sub">Hi {info.name || 'there'}, we couldn't confirm the payment for your order from the slip you sent. Please upload a clear slip.</p>
+            {info.reason && <div className="oc-reason"><b>Reason:</b> {info.reason}</div>}
+            <div className="oc-detail">
+              <div className="oc-row oc-amt"><span>Amount</span><b>{money(info.total)}</b></div>
+              <div className="oc-row"><span>Order number</span><span className="oc-pill">{info.invoice}</span></div>
+              <div className="oc-row"><span>Account number</span><b>{BANK.account}</b></div>
+              <div className="oc-row"><span>Account name</span><b>{BANK.name}</b></div>
+            </div>
+            <label className={'oc-drop' + (slip ? ' on' : '')}>
+              <input type="file" accept="image/*,.pdf" hidden disabled={busy} onChange={e => pick(e.target.files?.[0])} />
+              <Upload size={18} />
+              {busy && !slip ? 'Uploading…' : slip ? <>Attached: <b>{slip.name || 'slip'}</b> — tap to change</> : 'Choose slip (photo or PDF)'}
+            </label>
+            {err && <div className="oc-err">{err}</div>}
+            <button className="oc-btn" disabled={!slip || busy} onClick={send}>{busy && slip ? 'Sending…' : 'Send slip'}</button>
+          </>
+        )}
       </div>
     </div>
   )

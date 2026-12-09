@@ -381,6 +381,12 @@ export default function PurchaseOrders() {
             sku: cat?.sku || null,
             barcode: cat?.barcode || null,
             photo_url: row.image_url || cat?.image_url || null,
+            // Every photo the catalog has for it, main one first.
+            images: (() => {
+              const main = row.image_url || cat?.image_url
+              const all = [main, ...(Array.isArray(cat?.images) ? cat.images : [])].filter(Boolean)
+              return all.length ? [...new Set(all)] : null
+            })(),
           }
           let { error: insErr } = await supabase.from('products').insert(insertPayload)
           // Drop columns the products table may not have yet, then retry

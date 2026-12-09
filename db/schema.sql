@@ -940,3 +940,22 @@ update supplier_products set product_name = btrim(regexp_replace(regexp_replace(
          '\mpangale\M', 'Panigale', 'gi'),
          '\mrb20\M', 'RB20', 'gi'),
          '\moracle\s+red\s*bull\s+racing\M', 'Oracle Red Bull Racing', 'gi'), E' \t\r\n');
+
+-- ── Bank-transfer slip review ────────────────────────────────────────────────
+-- slip_status on a website order: review (staff to check) | resend (asked the
+-- shopper for a new slip) | ok (payment confirmed). Null for everything else.
+alter table orders add column if not exists slip_status text;
+-- One row per "please send a new slip" link. The token is the only key the
+-- shopper holds; the table is not exposed through the data API at all.
+create table if not exists slip_requests (
+  token text primary key,
+  invoice_number text not null,
+  reason text,
+  created_at timestamptz default now(),
+  used_at timestamptz
+);
+create index if not exists slip_requests_invoice_idx on slip_requests (invoice_number);
+
+-- A supplier catalog product can have several photos, like a shop product.
+-- image_url stays the main (first) one, so everything that reads it still works.
+alter table supplier_products add column if not exists images jsonb;
