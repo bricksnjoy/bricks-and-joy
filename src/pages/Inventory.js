@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { printHtml } from '../lib/printWindow'
 import { uploadImage, PRODUCT } from '../lib/uploadImage'
+import { fetchImageBlob, measureEdges, trimEdges } from '../lib/imageCompress'
 import { localToday } from '../lib/dates'
 import { getSettings } from '../lib/settings'
 import { logAudit } from '../lib/audit'
@@ -448,11 +449,14 @@ export default function Inventory() {
   const margin = form.sell_price > 0 ? Math.round((form.sell_price - form.cost_price) / form.sell_price * 100) : 0
 
   // ── Photo quality ─────────────────────────────────────────────────────────
-  // The product page shows the main photo across half a big screen, so a
-  // picture under ~1500px looks soft there. This measures every shop photo
-  // and lists the small ones, smallest first, so they can be replaced.
+  // The product page shows the main photo across half a big screen. Two things
+  // make it look poor there: a picture under ~1500px looks soft, and a picture
+  // with wide empty white edges shows the toy small in a corner. This measures
+  // every shop photo, lists the ones with either problem, and can crop the
+  // empty edges away in one go.
   const SHARP_PX = 1500
-  const [photoCheck, setPhotoCheck] = useState(null)   // { busy, done, total, rows }
+  const FULL = 0.88                  // the toy's box should fill at least this much
+  const [photoCheck, setPhotoCheck] = useState(null)   // { busy, done, total, rows, missing, fixing }
   async function checkPhotos() {
     const list = products.filter(p => !p.discontinued)
       .flatMap(p => {
@@ -461,26 +465,71 @@ export default function Inventory() {
       })
     const missing = products.filter(p => !p.discontinued && !p.photo_url && !(Array.isArray(p.images) && p.images.length))
     setPhotoCheck({ busy: true, done: 0, total: list.length, rows: [], missing })
-    const size = src => new Promise(res => {
-      const im = new Image()
-      im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight })
-      im.onerror = () => res(null)
-      im.src = src
-    })
+    const look = async src => {
+      try {
+        const blob = await fetchImageBlob(src)
+        const m = await measureEdges(blob)
+        return { w: m.w, h: m.h, fill: m.fill }
+      } catch {
+        // Could not read the pixels (another site's link) — the size alone still helps.
+        return await new Promise(res => {
+          const im = new Image()
+          im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight, fill: null })
+          im.onerror = () => res(null)
+          im.src = src
+        })
+      }
+    }
     const rows = []
     let done = 0
-    for (let k = 0; k < list.length; k += 6) {
-      const batch = list.slice(k, k + 6)
-      const got = await Promise.all(batch.map(x => size(x.src)))
+    for (let k = 0; k < list.length; k += 4) {
+      const batch = list.slice(k, k + 4)
+      const got = await Promise.all(batch.map(x => look(x.src)))
       got.forEach((d, j) => {
         const x = batch[j]
         const longest = d ? Math.max(d.w, d.h) : 0
-        if (longest < SHARP_PX) rows.push({ ...x, w: d?.w || 0, h: d?.h || 0, longest, broken: !d })
+        const small = longest < SHARP_PX
+        const empty = d?.fill != null && d.fill < FULL
+        if (!d || small || empty) rows.push({ ...x, w: d?.w || 0, h: d?.h || 0, longest, fill: d?.fill ?? null, small, empty, broken: !d })
       })
       done += batch.length
-      setPhotoCheck(c => c && { ...c, done, rows: [...rows].sort((a, b) => a.longest - b.longest) })
+      setPhotoCheck(c => c && { ...c, done, rows: [...rows].sort((a, b) => (a.fill ?? 1) - (b.fill ?? 1) || a.longest - b.longest) })
     }
     setPhotoCheck(c => c && { ...c, busy: false })
+  }
+
+  // Crop the empty edges off every listed photo: each is saved as a new file
+  // and swapped in on its product (the catalog and the rest follow by themselves).
+  async function trimAllPhotos() {
+    const todo = (photoCheck?.rows || []).filter(r => r.empty)
+    if (!todo.length) return
+    let fixed = 0, failed = 0
+    setPhotoCheck(c => c && { ...c, fixing: { done: 0, total: todo.length } })
+    const swaps = new Map()          // product id → Map(old src → new src)
+    for (const r of todo) {
+      try {
+        const t = await trimEdges(await fetchImageBlob(r.src), { minGain: 0.05 })
+        if (t) {
+          const { url } = await uploadImage(new File([t.blob], 'photo.jpg', { type: 'image/jpeg' }), { prefix: 'product', preset: { maxDim: 2000, quality: 0.92 } })
+          if (!url || url.startsWith('data:')) throw new Error('upload failed')
+          if (!swaps.has(r.p.id)) swaps.set(r.p.id, new Map())
+          swaps.get(r.p.id).set(r.src, url)
+          fixed++
+        }
+      } catch { failed++ }
+      setPhotoCheck(c => c && { ...c, fixing: { done: fixed + failed, total: todo.length } })
+    }
+    for (const [id, map] of swaps) {
+      const p = products.find(x => x.id === id)
+      if (!p) continue
+      const imgs = (Array.isArray(p.images) && p.images.length ? p.images : (p.photo_url ? [p.photo_url] : [])).map(u => map.get(u) || u)
+      const { error } = await supabase.from('products').update({ images: imgs, photo_url: imgs[0] || null }).eq('id', id)
+      if (error) failed++
+    }
+    if (fixed) logAudit('update', 'products', `Trimmed empty edges off ${fixed} photo${fixed === 1 ? '' : 's'}`)
+    toast[failed ? 'error' : 'success'](`${fixed} photo${fixed === 1 ? '' : 's'} trimmed${failed ? ` · ${failed} could not be read` : ''}`)
+    await load()
+    setPhotoCheck(null)
   }
 
   const [stockFilter, setStockFilter] = useState('active') // 'active' | 'retired' | 'lowstock' | 'cleared'
@@ -663,9 +712,16 @@ export default function Inventory() {
             {photoCheck.busy
               ? <>Measuring photos… {photoCheck.done} / {photoCheck.total}</>
               : photoCheck.rows.length
-                ? <><b>{photoCheck.rows.length}</b> of {photoCheck.total} photos are smaller than {SHARP_PX}px and look soft on the product page. Upload the original photo (ideally 2000px or more — straight from the supplier or camera, not a screenshot) to make them sharp.</>
-                : photoCheck.total ? <>All {photoCheck.total} photos are {SHARP_PX}px or bigger. 👍</> : <>No product photos to check yet.</>}
+                ? <><b>{photoCheck.rows.length}</b> of {photoCheck.total} photos need attention. <b>Empty edges</b> means the toy sits small inside a big white picture — “Trim empty edges” fixes those for you. <b>Low resolution</b> (under {SHARP_PX}px) looks soft — upload the original photo (2000px or more, from the supplier or camera, not a screenshot).</>
+                : photoCheck.total ? <>All {photoCheck.total} photos look good. 👍</> : <>No product photos to check yet.</>}
           </div>
+          {!photoCheck.busy && photoCheck.rows.some(r => r.empty) && (
+            <div style={{ marginBottom: 12 }}>
+              <Button onClick={trimAllPhotos} disabled={!!photoCheck.fixing}>
+                {photoCheck.fixing ? `Trimming… ${photoCheck.fixing.done} / ${photoCheck.fixing.total}` : `✂️ Trim empty edges (${photoCheck.rows.filter(r => r.empty).length})`}
+              </Button>
+            </div>
+          )}
           {photoCheck.missing?.length > 0 && !photoCheck.busy && (
             <div style={{ fontSize: 12.5, color: '#b8740a', background: '#FFF6E2', borderRadius: 8, padding: '8px 12px', marginBottom: 10 }}>
               {photoCheck.missing.length} active product{photoCheck.missing.length === 1 ? ' has' : 's have'} no photo at all: {photoCheck.missing.slice(0, 6).map(p => p.name).join(', ')}{photoCheck.missing.length > 6 ? '…' : ''}
@@ -679,7 +735,11 @@ export default function Inventory() {
                   <div style={{ fontSize: 13, fontWeight: 600, color: '#0d1b2a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.p.name}</div>
                   <div style={{ fontSize: 11.5, color: '#999' }}>{r.main ? 'Main photo' : 'Extra photo'}</div>
                 </div>
-                <Badge color={r.broken ? 'red' : r.longest < 1000 ? 'red' : 'amber'}>{r.broken ? 'Broken' : `${r.w}×${r.h}`}</Badge>
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  {r.broken && <Badge color="red">Broken</Badge>}
+                  {r.empty && <Badge color="amber">Empty edges · toy fills {Math.round(r.fill * 100)}%</Badge>}
+                  {r.small && !r.broken && <Badge color={r.longest < 1000 ? 'red' : 'amber'}>Low resolution · {r.w}×{r.h}</Badge>}
+                </div>
                 <Button variant="ghost" onClick={() => { setPhotoCheck(null); openEdit(r.p) }}><Edit2 size={13} /> Replace</Button>
               </div>
             ))}

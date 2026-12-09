@@ -21,7 +21,7 @@
 //           can be smaller still while looking the same on screen.
 
 import { supabase } from './supabase'
-import { compressImage, humanBytes } from './imageCompress'
+import { compressImage, humanBytes, trimEdges } from './imageCompress'
 
 export const SLIP = { maxDim: 1200, quality: 0.7 }
 export const PHOTO = { maxDim: 1000, quality: 0.82 }
@@ -66,12 +66,23 @@ export async function uploadImage(file, { prefix = 'file', preset = PHOTO, keepA
     const t = (file.type || '').split('/')[1]
     if (t) ext = t === 'jpeg' ? 'jpg' : t
   } else if (isImage(file)) {
-    try {
-      const { blob } = await compressImage(file, preset)
-      // Keep whichever is smaller — a picture already tiny can come back bigger
-      // once re-encoded, and there is no sense storing the worse one.
-      if (blob && blob.size < before) { body = blob; ext = 'jpg'; contentType = 'image/jpeg' }
-    } catch { /* unreadable image — store it as it came */ }
+    // A shop photo: crop away empty white edges first, so the toy fills the
+    // picture instead of sitting small in a corner of it.
+    if (preset === PRODUCT || preset?.trim) {
+      try {
+        const t = await trimEdges(file, { maxDim: preset.maxDim, quality: preset.quality })
+        if (t) { body = t.blob; ext = 'jpg'; contentType = 'image/jpeg' }
+      } catch { /* unreadable here — carry on with the original */ }
+    }
+    // Not trimmed: shrink it to the preset's size as before.
+    if (body === file) {
+      try {
+        const { blob } = await compressImage(file, preset)
+        // Keep whichever is smaller — a picture already tiny can come back bigger
+        // once re-encoded, and there is no sense storing the worse one.
+        if (blob && blob.size < before) { body = blob; ext = 'jpg'; contentType = 'image/jpeg' }
+      } catch { /* unreadable image — store it as it came */ }
+    }
   }
 
   // The bucket is public, because product photos have to be. That makes the

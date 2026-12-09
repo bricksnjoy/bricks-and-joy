@@ -88,3 +88,73 @@ export async function compressImage(blob, { maxDim = DEFAULTS.maxDim, quality = 
 export function worthCompressing(bytes) {
   return typeof bytes === 'number' && bytes > 160 * 1024   // ~160 KB
 }
+
+// ── Empty edges ───────────────────────────────────────────────────────────────
+// Supplier photos often put the toy in one corner of a big white (or see-through)
+// canvas. The shop shows the whole picture, so the toy comes out small. This
+// finds the toy — everything that isn't near-white or transparent — and crops
+// to it with a small even margin.
+
+// Read a picture's pixels. Our own storage is read through the API (same
+// origin), so the canvas is never "tainted" by a cross-site image.
+const API_BASE = (process.env.REACT_APP_API_URL || '/api').replace(/\/+$/, '')
+export async function fetchImageBlob(url) {
+  const path = storagePathFromUrl(url)
+  const src = path ? `${API_BASE}/storage/uploads/${encodeURIComponent(path)}` : url
+  const res = await fetch(src)
+  if (!res.ok) throw new Error(`Could not read the photo (${res.status})`)
+  return res.blob()
+}
+
+/**
+ * How much of the picture is empty edge, and the box the toy sits in.
+ * @returns {Promise<{w:number,h:number,box:{x:number,y:number,w:number,h:number},fill:number}>}
+ *   fill = the toy's box as a share of the whole picture (1 = no empty edges)
+ */
+export async function measureEdges(blob) {
+  const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' })
+  try {
+    const { width: W, height: H } = bmp
+    // Measured on a small copy — plenty to find the edges, and quick.
+    const s = Math.min(1, 400 / Math.max(W, H))
+    const w = Math.max(1, Math.round(W * s)), h = Math.max(1, Math.round(H * s))
+    const c = document.createElement('canvas'); c.width = w; c.height = h
+    const ctx = c.getContext('2d', { willReadFrequently: true })
+    ctx.drawImage(bmp, 0, 0, w, h)
+    const d = ctx.getImageData(0, 0, w, h).data
+    const solid = i => d[i + 3] > 24 && !(d[i] > 238 && d[i + 1] > 238 && d[i + 2] > 238)
+    let x0 = w, y0 = h, x1 = -1, y1 = -1
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (solid((y * w + x) * 4)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+    }
+    if (x1 < 0) return { w: W, h: H, box: { x: 0, y: 0, w: W, h: H }, fill: 1 }   // all white — leave it
+    const box = { x: Math.floor(x0 / s), y: Math.floor(y0 / s), w: Math.ceil((x1 - x0 + 1) / s), h: Math.ceil((y1 - y0 + 1) / s) }
+    // Judged on a square, the way the shop shows it.
+    const side = Math.max(box.w, box.h)
+    return { w: W, h: H, box, fill: Math.min(1, side / Math.max(W, H)) }
+  } finally { bmp.close?.() }
+}
+
+/**
+ * Crop away empty edges, leaving `margin` (share of the toy's size) around it.
+ * Returns null when there is nothing worth trimming.
+ */
+export async function trimEdges(blob, { margin = 0.06, minGain = 0.12, maxDim = 2000, quality = 0.92 } = {}) {
+  const m = await measureEdges(blob)
+  if (m.fill > 1 - minGain) return null
+  const pad = Math.round(Math.max(m.box.w, m.box.h) * margin)
+  const sx = Math.max(0, m.box.x - pad), sy = Math.max(0, m.box.y - pad)
+  const sw = Math.min(m.w - sx, m.box.w + pad * 2), sh = Math.min(m.h - sy, m.box.h + pad * 2)
+  const scale = Math.min(1, maxDim / Math.max(sw, sh))
+  const cw = Math.round(sw * scale), ch = Math.round(sh * scale)
+  const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' })
+  try {
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch
+    const ctx = c.getContext('2d')
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cw, ch)
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, cw, ch)
+    const out = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('Could not encode image')), 'image/jpeg', quality))
+    return { blob: out, before: m.fill, width: cw, height: ch }
+  } finally { bmp.close?.() }
+}
