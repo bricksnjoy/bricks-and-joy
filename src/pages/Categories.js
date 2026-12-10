@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { PageHeader, Card, Button, Input, Modal, Spinner, useToast, Toasts } from '../components/UI'
 import { Tag, Plus, Edit2, Trash2, Package, AlertTriangle } from 'lucide-react'
-import { SHOP_CATEGORIES, categoryRank } from '../lib/shopCategories'
+import { categoryRank, KINDS } from '../lib/shopCategories'
 
 const PRESET_COLORS = ['#FFA500','#7F77DD','#1D9E75','#378ADD','#E24B4A','#0F6E56','#f57f17','#29b6f6','#c62828','#6a1b9a']
 
@@ -30,30 +30,21 @@ export default function Categories() {
     let catData = cats.data || []
     const prodData = prods.data || []
 
-    // Every category in use anywhere is listed here: the shop's collections,
-    // the starters Inventory offers, and any a product is filed under. Missing
-    // ones are added once; one deleted here afterwards stays deleted (each
-    // name is only ever added automatically one time).
+    // Any category a product is filed under but this page doesn't have yet is
+    // added, so every category in use shows here. Nothing else is added: the
+    // list is the owner's.
     if (!cats.error) {
       const key = s => String(s || '').trim().toLowerCase()
       const have = new Set(catData.map(c => key(c.name)))
-      let seeded = []
-      try { seeded = JSON.parse(localStorage.getItem('bnj_cats_seeded') || '[]') } catch {}
-      const done = new Set(seeded.map(key))
-      const used = prodData.map(p => String(p.category || '').trim()).filter(Boolean)
-      const want = []
-      ;[...SHOP_CATEGORIES, ...DEFAULT_CATS].forEach(n => { if (!have.has(key(n)) && !done.has(key(n))) want.push(n) })
-      used.forEach(n => { if (!have.has(key(n)) && !want.some(w => key(w) === key(n))) want.push(n) })
-      const uniq = [...new Map(want.map(n => [key(n), n])).values()]
-      if (uniq.length) {
-        const rows = uniq.map((name, i) => ({ name, color: PRESET_COLORS[(catData.length + i) % PRESET_COLORS.length] }))
+      const missing = [...new Map(prodData.map(p => String(p.category || '').trim()).filter(Boolean).filter(n => !have.has(key(n))).map(n => [key(n), n])).values()]
+      if (missing.length) {
+        const rows = missing.map((name, i) => ({ name, color: PRESET_COLORS[(catData.length + i) % PRESET_COLORS.length] }))
         const { error } = await supabase.from('categories').insert(rows)
         if (!error) {
           const again = await supabase.from('categories').select('*').order('name')
           if (!again.error) catData = again.data || catData
         }
       }
-      try { localStorage.setItem('bnj_cats_seeded', JSON.stringify([...new Set([...seeded, ...SHOP_CATEGORIES, ...DEFAULT_CATS])])) } catch {}
     }
     catData = [...catData].sort((a, b) => categoryRank(a.name) - categoryRank(b.name) || String(a.name).localeCompare(String(b.name)))
 
@@ -230,7 +221,7 @@ export default function Categories() {
                       <div style={{ fontSize: 11, color: '#bbb', marginTop: 1 }}>
                         <Package size={10} style={{ display: 'inline', marginRight: 3 }} />
                         {productCounts[cat.name] || 0} product{productCounts[cat.name] !== 1 ? 's' : ''}
-                        {categoryRank(cat.name) < SHOP_CATEGORIES.length && <span style={{ marginLeft: 6, background: '#FFF3DC', color: '#b8740a', borderRadius: 99, padding: '1px 7px', fontWeight: 700, fontSize: 10 }}>Shop collection</span>}
+                        {categoryRank(cat.name) < KINDS.flatMap(k => k.names).length && <span style={{ marginLeft: 6, background: '#FFF3DC', color: '#b8740a', borderRadius: 99, padding: '1px 7px', fontWeight: 700, fontSize: 10 }}>Shop collection</span>}
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>

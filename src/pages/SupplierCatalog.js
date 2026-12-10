@@ -18,6 +18,7 @@ import QRCode from 'qrcode'
 import * as XLSX from 'xlsx'
 import JSZip from 'jszip'
 import { toNumber } from '../lib/parseNum'
+import { loadCategories, ensureCategory } from '../lib/categories'
 
 // A number for the database, or nothing. `whole` rounds to an integer, for the
 // columns that count things rather than measure them.
@@ -311,14 +312,21 @@ export default function SupplierCatalog() {
   const ADD_NEW = '__add_new__'
   const uniq = arr => [...new Set(arr.filter(Boolean).map(v => String(v).trim()).filter(Boolean))]
   // Three more full passes over the catalog that only change when it does
-  const dynCategories = useMemo(() => uniq([...CATEGORIES, ...catalog.map(c => c.category)]), [catalog]) // eslint-disable-line
+  // The categories on the Categories page (only while it has none: the starters and what the catalog uses)
+  const [managedCats, setManagedCats] = useState(null)
+  useEffect(() => { loadCategories(catalog).then(setManagedCats).catch(() => {}) }, [catalog.length]) // eslint-disable-line
+  const dynCategories = useMemo(() => managedCats || uniq([...CATEGORIES, ...catalog.map(c => c.category)]), [managedCats, catalog]) // eslint-disable-line
   const dynAges = useMemo(() => uniq([...AGE_RANGES, ...catalog.map(c => c.age_range)]), [catalog]) // eslint-disable-line
   const dynUnits = useMemo(() => uniq([...UNITS, ...catalog.map(c => c.unit)]), [catalog]) // eslint-disable-line
   // When the user picks "➕ Add new…", prompt for a value and use it
   const pickOrAdd = (field, value, label) => {
     if (value === ADD_NEW) {
       const v = window.prompt(`New ${label}:`)
-      if (v && v.trim()) setForm(p => ({ ...p, [field]: v.trim() }))
+      if (v && v.trim()) {
+        setForm(p => ({ ...p, [field]: v.trim() }))
+        // A new category goes on the Categories page, so it's offered everywhere
+        if (field === 'category') ensureCategory(v.trim()).then(() => setManagedCats(c => c && !c.includes(v.trim()) ? [...c, v.trim()].sort((a, b) => a.localeCompare(b)) : c))
+      }
       return
     }
     setForm(p => ({ ...p, [field]: value }))

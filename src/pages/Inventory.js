@@ -14,8 +14,8 @@ import QRCode from 'qrcode'
 import BarcodeScanner from '../components/BarcodeScanner'
 import { restockPredictions, costHistoryByProduct } from '../lib/insights'
 import { groupAdjacent, familyRuns, sizeOf, splitName } from '../lib/variants'
-import { loadCategories, ensureCategory, BUILT_IN } from '../lib/categories'
-import { suggestCategory, SHOP_CATEGORIES } from '../lib/shopCategories'
+import { loadCategories, ensureCategory } from '../lib/categories'
+import { suggestCategory } from '../lib/shopCategories'
 import { adjustStock } from '../lib/stock'
 import { loadLocations, cleanSplit, DEFAULT_LOCATIONS } from '../lib/stockLocations'
 import ProductLocations from '../components/ProductLocations'
@@ -49,7 +49,7 @@ function genBarcode(name, id) {
 
 export default function Inventory() {
   const [products, setProducts] = useState([])
-  const [categories, setCategories] = useState(BUILT_IN)   // every category worth offering
+  const [categories, setCategories] = useState([])   // the categories on the Categories page
   const [suppliers, setSuppliers] = useState([])
   const [customers, setCustomers] = useState([])
   const [orders, setOrders] = useState([])
@@ -137,7 +137,7 @@ export default function Inventory() {
 
   function openAdd() { setUsdCost(''); 
     const bc = genBarcode('new', Date.now())
-    setForm({ ...EMPTY, barcode: bc })
+    setForm({ ...EMPTY, category: categories.includes(EMPTY.category) ? EMPTY.category : (categories[0] || EMPTY.category), barcode: bc })
     setModal('add') 
   }
   function openEdit(p) { setUsdCost(''); setForm({ ...EMPTY, ...p, sizes: p.sizes || '', tags: p.tags || '', variant_group: p.variant_group || '', variant_label: p.variant_label || '', images: Array.isArray(p.images) && p.images.length ? p.images : (p.photo_url ? [p.photo_url] : []), locations: Array.isArray(p.locations) ? p.locations : [], _origStock: p.stock_qty }); setModal('edit') }
@@ -540,7 +540,7 @@ export default function Inventory() {
   const [sortCats, setSortCats] = useState(null)   // { rows: [{ p, to, on }], saving }
   function openSortCats() {
     const rows = products.filter(p => !p.discontinued).map(p => {
-      const guess = suggestCategory(p)
+      const guess = suggestCategory(p, categories)
       return { p, to: guess || p.category || '', on: !!guess && guess !== p.category }
     }).sort((a, b) => Number(b.on) - Number(a.on) || String(a.to).localeCompare(String(b.to)) || a.p.name.localeCompare(b.p.name))
     setSortCats({ rows, saving: false })
@@ -737,13 +737,13 @@ export default function Inventory() {
         } />
 
       {sortCats && (() => {
-        const options = Array.from(new Set([...SHOP_CATEGORIES, ...categories])).filter(Boolean)
+        const options = categories.filter(Boolean)
         const picked = sortCats.rows.filter(r => r.on && r.to && r.to !== r.p.category).length
         const setRow = (i, patch) => setSortCats(s => ({ ...s, rows: s.rows.map((r, j) => j === i ? { ...r, ...patch } : r) }))
         return (
           <Modal title="Sort into shop categories" onClose={() => setSortCats(null)} width={680}>
             <div style={{ fontSize: 13, color: '#666', marginBottom: 12, lineHeight: 1.55 }}>
-              Each product has a suggestion from its name. Cars are sized by <b>pieces</b> (1,500+ big, 500–1,499 medium, under 500 small), or by price when pieces aren't filled in.
+              Each product has a suggestion from its name, chosen from the categories on the Categories page. Cars are sized by <b>pieces</b> (1,500+ big, 500–1,499 medium, under 500 small), or by price when pieces aren't filled in.
               Change any that are wrong, untick ones to leave alone, then save. On the shop, each category becomes a tile shoppers can tap to swipe through.
             </div>
             <div style={{ maxHeight: 460, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1239,7 +1239,7 @@ export default function Inventory() {
             <Input label="Product name *" value={form.name} onChange={f('name')} placeholder="e.g. LEGO Classic Set" style={{ gridColumn: 'span 2' }} />
           </FormRow>
           <FormRow>
-            <Select label="Category" value={form.category} onChange={f('category')} options={categories} />
+            <Select label="Category" value={form.category} onChange={f('category')} options={form.category && !categories.includes(form.category) ? [form.category, ...categories] : categories} />
             <Select label="Age range" value={form.age_range} onChange={f('age_range')} options={AGE_RANGES} />
           </FormRow>
           <FormRow>

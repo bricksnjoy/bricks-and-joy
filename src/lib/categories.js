@@ -6,8 +6,8 @@
 // arriving through an import could not be picked or filtered by. So the page
 // managed a list nothing else read.
 //
-// The list is now everything from all three places at once: what the Categories
-// page manages, the built-in starters, and whatever products already use.
+// The list is what the Categories page manages. Only while that page has none
+// yet are the built-in starters and the categories products already use offered.
 
 import { supabase } from './supabase'
 
@@ -27,14 +27,20 @@ const key = s => clean(s).toLowerCase().replace(/\s+/g, ' ')
  * @returns {Promise<string[]>}
  */
 export async function loadCategories(products = []) {
-  let managed = []
+  let managed = [], ok = false
   const { data, error } = await supabase.from('categories').select('name')
-  if (!error) managed = (data || []).map(c => clean(c.name)).filter(Boolean)
+  if (!error) { ok = true; managed = (data || []).map(c => clean(c.name)).filter(Boolean) }
 
+  // The Categories page decides: once it has any, only those are offered.
+  if (ok && managed.length) {
+    const seen = new Map()
+    managed.forEach(n => { if (!seen.has(key(n))) seen.set(key(n), n) })
+    return [...seen.values()].sort((a, b) => a.localeCompare(b))
+  }
+  // Nothing set up there yet: the starters and whatever products already use
   const used = products.map(p => clean(p.category)).filter(Boolean)
   const seen = new Map()
-  // Managed names win the spelling contest — that page is where they're decided
-  ;[...managed, ...BUILT_IN, ...used].forEach(n => { if (!seen.has(key(n))) seen.set(key(n), n) })
+  ;[...BUILT_IN, ...used].forEach(n => { if (!seen.has(key(n))) seen.set(key(n), n) })
   return [...seen.values()].sort((a, b) => a.localeCompare(b))
 }
 
