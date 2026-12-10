@@ -1285,8 +1285,6 @@ export function AccountPage() {
   const progress = next ? Math.min(100, ((points - tier.min) / (next.min - tier.min)) * 100) : 100
   const perks = TIERS.slice(0, tierIdx + 1).flatMap(t => t.perks)
 
-  const whatsapp = settings?.whatsapp
-  const instagram = settings?.instagram
   return (
     <div className="acctp">
       {/* full-width hero: name/menu · points · benefits */}
@@ -1366,13 +1364,6 @@ export function AccountPage() {
               </div>
             )}
           </div>
-
-          {(whatsapp || instagram) && (
-            <a className="acctp-panel acctp-row" href={whatsapp ? `https://wa.me/${whatsapp.replace(/\D/g, '')}` : instagram} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
-              <div><div className="t">NEED HELP?</div><div className="s">Message us{whatsapp ? ' on WhatsApp' : ' on Instagram'}</div></div>
-              <ChevronRight size={18} color="#bbb" />
-            </a>
-          )}
 
           <button className="acctp-panel acctp-row" onClick={signOut}>
             <div><div className="t" style={{ color: '#E24B4A' }}>SIGN OUT</div><div className="s">{user.email}</div></div>

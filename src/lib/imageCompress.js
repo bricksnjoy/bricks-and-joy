@@ -135,6 +135,68 @@ export async function measureEdges(blob) {
   } finally { bmp.close?.() }
 }
 
+// Unsharp mask: brings back edge crispness lost to enlarging or soft
+// compression. A light blur is subtracted from the picture and the difference
+// added back; tiny differences (flat areas, JPEG noise) are left alone so the
+// noise is not sharpened along with the detail.
+export function sharpenCanvas(canvas, { amount = 0.7, threshold = 3 } = {}) {
+  const { width: w, height: h } = canvas
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  const img = ctx.getImageData(0, 0, w, h)
+  const src = img.data
+  const tmp = new Float32Array(w * h * 3)
+  const blur = new Float32Array(w * h * 3)
+  // [1 2 1]/4 across, then down — a small Gaussian.
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const l = Math.max(0, x - 1), r = Math.min(w - 1, x + 1)
+    for (let c = 0; c < 3; c++) tmp[(y * w + x) * 3 + c] = (src[(y * w + l) * 4 + c] + 2 * src[(y * w + x) * 4 + c] + src[(y * w + r) * 4 + c]) / 4
+  }
+  for (let y = 0; y < h; y++) {
+    const u = Math.max(0, y - 1), d = Math.min(h - 1, y + 1)
+    for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) blur[(y * w + x) * 3 + c] = (tmp[(u * w + x) * 3 + c] + 2 * tmp[(y * w + x) * 3 + c] + tmp[(d * w + x) * 3 + c]) / 4
+  }
+  for (let i = 0, j = 0; i < src.length; i += 4, j += 3) {
+    for (let c = 0; c < 3; c++) {
+      const diff = src[i + c] - blur[j + c]
+      if (Math.abs(diff) > threshold) src[i + c] = Math.max(0, Math.min(255, src[i + c] + amount * diff))
+    }
+  }
+  ctx.putImageData(img, 0, 0)
+}
+
+/**
+ * Make a photo look its best on the product page: crop away empty edges (when
+ * there are enough to matter), enlarge a small picture to `minSide` with the
+ * browser's best resampling, and sharpen what was enlarged.
+ * Returns null when the photo is already big and tight enough to leave alone.
+ */
+export async function enhancePhoto(blob, { margin = 0.05, minGain = 0.08, minSide = 1600, maxDim = 2000, quality = 0.92 } = {}) {
+  const m = await measureEdges(blob)
+  const trim = m.fill <= 1 - minGain
+  let sx = 0, sy = 0, sw = m.w, sh = m.h
+  if (trim) {
+    const pad = Math.round(Math.max(m.box.w, m.box.h) * margin)
+    sx = Math.max(0, m.box.x - pad); sy = Math.max(0, m.box.y - pad)
+    sw = Math.min(m.w - sx, m.box.w + pad * 2); sh = Math.min(m.h - sy, m.box.h + pad * 2)
+  }
+  const small = Math.max(sw, sh) < minSide
+  if (!trim && !small) return null
+  const scale = Math.min(maxDim / Math.max(sw, sh), Math.max(1, minSide / Math.max(sw, sh)))
+  const cw = Math.round(sw * scale), ch = Math.round(sh * scale)
+  const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' })
+  try {
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch
+    const ctx = c.getContext('2d', { willReadFrequently: true })
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cw, ch)
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, cw, ch)
+    // The more it was enlarged, the more it needs sharpening (within reason).
+    if (scale > 1.05) sharpenCanvas(c, { amount: Math.min(1.1, 0.45 + 0.35 * (scale - 1)), threshold: 3 })
+    const out = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('Could not encode image')), 'image/jpeg', quality))
+    return { blob: out, width: cw, height: ch, trimmed: trim, enlarged: scale > 1.05 }
+  } finally { bmp.close?.() }
+}
+
 /**
  * Crop away empty edges, leaving `margin` (share of the toy's size) around it.
  * Returns null when there is nothing worth trimming.

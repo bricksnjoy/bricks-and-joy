@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { printHtml } from '../lib/printWindow'
 import { uploadImage, PRODUCT } from '../lib/uploadImage'
-import { fetchImageBlob, measureEdges, trimEdges } from '../lib/imageCompress'
+import { fetchImageBlob, measureEdges, enhancePhoto } from '../lib/imageCompress'
 import { localToday } from '../lib/dates'
 import { getSettings } from '../lib/settings'
 import { logAudit } from '../lib/audit'
@@ -501,14 +501,14 @@ export default function Inventory() {
   // Crop the empty edges off every listed photo: each is saved as a new file
   // and swapped in on its product (the catalog and the rest follow by themselves).
   async function trimAllPhotos() {
-    const todo = (photoCheck?.rows || []).filter(r => r.empty)
+    const todo = (photoCheck?.rows || []).filter(r => (r.empty || r.small) && !r.broken)
     if (!todo.length) return
     let fixed = 0, failed = 0
     setPhotoCheck(c => c && { ...c, fixing: { done: 0, total: todo.length } })
     const swaps = new Map()          // product id → Map(old src → new src)
     for (const r of todo) {
       try {
-        const t = await trimEdges(await fetchImageBlob(r.src), { minGain: 0.05 })
+        const t = await enhancePhoto(await fetchImageBlob(r.src), { minGain: 0.05, minSide: 2000 })
         if (t) {
           const { url } = await uploadImage(new File([t.blob], 'photo.jpg', { type: 'image/jpeg' }), { prefix: 'product', preset: { maxDim: 2000, quality: 0.92 } })
           if (!url || url.startsWith('data:')) throw new Error('upload failed')
@@ -526,8 +526,8 @@ export default function Inventory() {
       const { error } = await supabase.from('products').update({ images: imgs, photo_url: imgs[0] || null }).eq('id', id)
       if (error) failed++
     }
-    if (fixed) logAudit('update', 'products', `Trimmed empty edges off ${fixed} photo${fixed === 1 ? '' : 's'}`)
-    toast[failed ? 'error' : 'success'](`${fixed} photo${fixed === 1 ? '' : 's'} trimmed${failed ? ` · ${failed} could not be read` : ''}`)
+    if (fixed) logAudit('update', 'products', `Trimmed and enhanced ${fixed} photo${fixed === 1 ? '' : 's'}`)
+    toast[failed ? 'error' : 'success'](`${fixed} photo${fixed === 1 ? '' : 's'} trimmed & enhanced${failed ? ` · ${failed} could not be read` : ''}`)
     await load()
     setPhotoCheck(null)
   }
@@ -712,14 +712,15 @@ export default function Inventory() {
             {photoCheck.busy
               ? <>Measuring photos… {photoCheck.done} / {photoCheck.total}</>
               : photoCheck.rows.length
-                ? <><b>{photoCheck.rows.length}</b> of {photoCheck.total} photos need attention. <b>Empty edges</b> means the toy sits small inside a big white picture — “Trim empty edges” fixes those for you. <b>Low resolution</b> (under {SHARP_PX}px) looks soft — upload the original photo (2000px or more, from the supplier or camera, not a screenshot).</>
+                ? <><b>{photoCheck.rows.length}</b> of {photoCheck.total} photos need attention. <b>Empty edges</b> means the toy sits small inside a big white picture — <b>Low resolution</b> (under {SHARP_PX}px) looks soft. “Trim & enhance all” fixes both as well as it can — for the very best result, upload the supplier's original photo (2000px or more, not a screenshot).</>
                 : photoCheck.total ? <>All {photoCheck.total} photos look good. 👍</> : <>No product photos to check yet.</>}
           </div>
-          {!photoCheck.busy && photoCheck.rows.some(r => r.empty) && (
+          {!photoCheck.busy && photoCheck.rows.some(r => (r.empty || r.small) && !r.broken) && (
             <div style={{ marginBottom: 12 }}>
               <Button onClick={trimAllPhotos} disabled={!!photoCheck.fixing}>
-                {photoCheck.fixing ? `Trimming… ${photoCheck.fixing.done} / ${photoCheck.fixing.total}` : `✂️ Trim empty edges (${photoCheck.rows.filter(r => r.empty).length})`}
+                {photoCheck.fixing ? `Working… ${photoCheck.fixing.done} / ${photoCheck.fixing.total}` : `✨ Trim & enhance all (${photoCheck.rows.filter(r => (r.empty || r.small) && !r.broken).length})`}
               </Button>
+              <div style={{ fontSize: 11.5, color: '#999', marginTop: 6 }}>Crops empty edges, enlarges small photos to 2000px and sharpens them. Each is saved as a new file — the originals are kept.</div>
             </div>
           )}
           {photoCheck.missing?.length > 0 && !photoCheck.busy && (

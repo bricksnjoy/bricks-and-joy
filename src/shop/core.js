@@ -156,8 +156,8 @@ export const useShop = () => useContext(ShopContext)
 
 // ── small components ───────────────────────────────────────────────────────────
 // Supplier photos often leave the toy small in a corner of a big white canvas.
-// On the product page the picture is cropped to the toy in the browser before it
-// is shown (our own storage is read through the API, so the pixels can be read).
+// On the product page the picture is cropped to the toy — and a small one
+// enlarged and sharpened — in the browser before it is shown (our own storage is read through the API, so the pixels can be read).
 // Done once per photo per visit; anything that cannot be read is shown as it is.
 const trimmedCache = new Map()
 function useTrimmed(src, on) {
@@ -167,9 +167,10 @@ function useTrimmed(src, on) {
     let live = true
     if (!trimmedCache.has(src)) {
       const job = { url: null }
-      job.p = import('../lib/imageCompress').then(async ({ fetchImageBlob, trimEdges, storagePathFromUrl }) => {
+      job.p = import('../lib/imageCompress').then(async ({ fetchImageBlob, enhancePhoto, storagePathFromUrl }) => {
         if (!storagePathFromUrl(src)) return null          // another site's link: leave it
-        const t = await trimEdges(await fetchImageBlob(src), { margin: 0.05, minGain: 0.08, maxDim: 2000, quality: 0.92 })
+        // Cropped to the toy, and a small picture enlarged and sharpened.
+        const t = await enhancePhoto(await fetchImageBlob(src), { minSide: 1600 })
         return t ? URL.createObjectURL(t.blob) : null
       }).catch(() => null).then(u => { job.url = u; return u })
       trimmedCache.set(src, job)
@@ -409,6 +410,8 @@ export function Footer() {
         <div>
           <div className="sh-fh">Contact</div>
           <a href="/about" onClick={go('/about')}>About & contact</a>
+          {/* Help goes straight to a chat when WhatsApp is set, otherwise to the contact details. */}
+          {wa ? <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">Need help?</a> : <a href="/about" onClick={go('/about')}>Need help?</a>}
           {biz.phone && <a href={`tel:${String(biz.phone).replace(/[^\d+]/g, '')}`}>{biz.phone}</a>}
           {biz.email && <a href={`mailto:${biz.email}`}>{biz.email}</a>}
           {wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">WhatsApp</a>}
