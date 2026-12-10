@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X, ChevronLeft, ChevronRight, ChevronDown, LayoutGrid, Package } from 'lucide-react'
+import { X, ChevronLeft, ChevronRight, LayoutGrid, Package } from 'lucide-react'
 import { useShop, money, effPrice, onSale, isSoldOut } from './core'
 
 // The shop's collections.
 //
-//   Lineup    — the All Toys page: the categories as a list that opens one
-//               at a time, beside a large picture of the open one's best set.
+//   Lineup    — the All Toys page: one collection at a time, its best set
+//               large with its name and the ways in underneath.
 //   Showcase  — a category, full screen: its sets in a row on a backdrop in
 //               the collection's colour, and then one at a time, large, with
 //               the name written huge behind it. Arrows, a swipe, the keyboard
@@ -345,16 +345,35 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
 }
 
 // ── The All Toys page: the collections ───────────────────────────────────────
-// One panel: the categories as a list down the left, one open at a time with a
-// line about it, its price and the ways in; on the right, large, the set that
-// stands for the open category. On a phone the picture sits inside the open
-// row instead.
+// One panel, one collection at a time: its best set large, and under it the
+// name, a line about it, the price and the ways in. Arrows, the dots, a swipe
+// or the keyboard move along.
 export function Lineup({ colls, onOpen }) {
-  const [open, setOpen] = useState(0)
-  const c = colls[Math.min(open, colls.length - 1)]
-  // Start cutting every cover out now, so switching rows shows it at once
+  const [idx, setIdx] = useState(0)
+  const [dir, setDir] = useState(1)
+  const touch = useRef(null)
+  const n = colls.length
+  const go = useCallback(d => { setDir(d); setIdx(i => (i + d + n) % n) }, [n])
+  // Start cutting every cover out now, so moving along shows it at once
   useEffect(() => { colls.forEach(x => job(x.cover?.photo_url)) }, [colls])
+  useEffect(() => {
+    const key = e => {
+      if (/input|textarea|select/i.test(e.target?.tagName || '')) return
+      if (e.key === 'ArrowRight') go(1)
+      if (e.key === 'ArrowLeft') go(-1)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [go])
+  const c = colls[Math.min(idx, n - 1)]
   if (!c) return null
+  const onStart = e => { touch.current = e.touches[0].clientX }
+  const onEnd = e => {
+    if (touch.current == null) return
+    const dx = e.changedTouches[0].clientX - touch.current
+    touch.current = null
+    if (Math.abs(dx) > 45) go(dx < 0 ? 1 : -1)
+  }
   return (
     <section className="ln">
       <style>{SHOWCASE_CSS}</style>
@@ -362,36 +381,25 @@ export function Lineup({ colls, onOpen }) {
         <h1 className="ln-title">Explore the collection.</h1>
         <span className="ln-sub">{colls.reduce((a, x) => a + x.n, 0)} sets in {colls.length} collections</span>
       </div>
-      <div className="ln-panel">
-        <div className="ln-list">
-          {colls.map((x, i) => {
-            const on = i === open
-            return (
-              <div key={x.name} className={'ln-row' + (on ? ' on' : '')}>
-                <button className="ln-rowhead" aria-expanded={on} onClick={() => setOpen(on ? -1 : i)}>
-                  <span className="ln-name">{x.name}</span>
-                  <ChevronDown className="ln-chev" size={22} strokeWidth={1.8} />
-                </button>
-                <div className="ln-body" aria-hidden={!on}>
-                  <div className="ln-inner">
-                    <button className="ln-mpic" onClick={() => onOpen(x.name)} aria-label={`Explore ${x.name}`} tabIndex={on ? 0 : -1}>
-                      {on && <Toy p={x.cover} className="ln-toy" />}
-                    </button>
-                    <p className="ln-blurb">{x.blurb}</p>
-                    <p className="ln-from">{x.n} {x.n === 1 ? 'set' : 'sets'} · from {money(x.from)}</p>
-                    <div className="ln-btns">
-                      <button className="ln-explore" tabIndex={on ? 0 : -1} onClick={() => onOpen(x.name)}>Explore</button>
-                      <button className="ln-swipe" tabIndex={on ? 0 : -1} onClick={() => onOpen(x.name, 0)}>Swipe through ›</button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-        <button className="ln-stage" onClick={() => open >= 0 && onOpen(c.name)} aria-label={open >= 0 ? `Explore ${c.name}` : 'Collections'}>
-          {open >= 0 && <Toy key={c.name} p={c.cover} className="ln-hero" />}
+      <div className="ln-panel" onTouchStart={onStart} onTouchEnd={onEnd}>
+        {n > 1 && <button className="ln-side ln-prev" aria-label="Previous collection" onClick={() => go(-1)}><ChevronLeft size={26} strokeWidth={1.6} /></button>}
+        <button className="ln-stage" onClick={() => onOpen(c.name)} aria-label={`Explore ${c.name}`}>
+          <Toy key={c.name} p={c.cover} className={`ln-hero ${dir > 0 ? 'from-right' : 'from-left'}`} />
         </button>
+        {n > 1 && <button className="ln-side ln-next" aria-label="Next collection" onClick={() => go(1)}><ChevronRight size={26} strokeWidth={1.6} /></button>}
+        <div className="ln-info" key={`i${c.name}`}>
+          <div className="ln-count">{String(idx + 1).padStart(2, '0')} / {String(n).padStart(2, '0')}</div>
+          <h2 className="ln-name">{c.name}</h2>
+          <p className="ln-blurb">{c.blurb}</p>
+          <p className="ln-from">{c.n} {c.n === 1 ? 'set' : 'sets'} · from {money(c.from)}</p>
+          <div className="ln-btns">
+            <button className="ln-explore" onClick={() => onOpen(c.name)}>Explore</button>
+            <button className="ln-swipe" onClick={() => onOpen(c.name, 0)}>Swipe through ›</button>
+          </div>
+          {n > 1 && <div className="ln-dots">
+            {colls.map((x, i) => <button key={x.name} aria-label={x.name} title={x.name} className={i === idx ? 'on' : ''} onClick={() => { setDir(i >= idx ? 1 : -1); setIdx(i) }} />)}
+          </div>}
+        </div>
       </div>
     </section>
   )
@@ -457,37 +465,36 @@ export const SHOWCASE_CSS = `
 .ln-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:28px}
 .ln-title{font-size:clamp(30px,4.2vw,52px);font-weight:700;letter-spacing:-.02em;margin:0;color:#1d1d1f;line-height:1.05}
 .ln-sub{font-size:14px;color:#6e6e73;font-weight:500}
-.ln-panel{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:clamp(24px,4vw,64px);align-items:center;background:#f2efe9;border-radius:28px;padding:clamp(28px,4vw,56px) 0 clamp(28px,4vw,56px) clamp(28px,4.5vw,70px);overflow:hidden;min-height:560px}
-.ln-list{display:flex;flex-direction:column}
-.ln-row{border-bottom:1px solid #d9d3c7}
-.ln-row:last-child{border-bottom:0}
-.ln-rowhead{width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;border:0;background:none;padding:18px 0;cursor:pointer;font:inherit;color:#1d1d1f;text-align:left}
-.ln-name{font-size:clamp(19px,1.6vw,23px);font-weight:600;letter-spacing:-.01em;line-height:1.2}
-.ln-chev{flex:0 0 auto;color:#1d1d1f;transition:transform .35s cubic-bezier(.2,.8,.2,1)}
-.ln-row.on .ln-chev{transform:rotate(180deg)}
-.ln-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .4s cubic-bezier(.2,.8,.2,1)}
-.ln-row.on .ln-body{grid-template-rows:1fr}
-.ln-inner{overflow:hidden;min-height:0;opacity:0;transition:opacity .3s ease}
-.ln-row.on .ln-inner{opacity:1;transition-delay:.1s}
-.ln-blurb{font-size:15px;color:#1d1d1f;margin:0;line-height:1.5;max-width:300px}
-.ln-from{font-size:13.5px;color:#6e6e73;margin:10px 0 16px}
-.ln-btns{display:flex;align-items:center;gap:18px;padding-bottom:24px}
+.ln-panel{position:relative;display:flex;flex-direction:column;align-items:center;background:#f2efe9;border-radius:28px;padding:clamp(28px,4vw,52px) clamp(56px,8vw,110px) clamp(26px,3.5vw,44px);overflow:hidden;touch-action:pan-y}
+.ln-stage{width:100%;height:clamp(260px,46vh,500px);border:0;background:none;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.ln-hero{width:100%;height:100%}
+.ln-hero.is-cut img{filter:drop-shadow(0 26px 28px rgba(40,30,10,.25))}
+.ln-hero img{transition:transform .6s cubic-bezier(.2,.8,.2,1),opacity .4s}
+.ln-stage:hover .ln-hero img{transform:scale(1.03)}
+.ln-hero.from-right{animation:lnInR .6s cubic-bezier(.2,.8,.2,1)}
+.ln-hero.from-left{animation:lnInL .6s cubic-bezier(.2,.8,.2,1)}
+@keyframes lnInR{from{opacity:0;transform:translateX(60px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes lnInL{from{opacity:0;transform:translateX(-60px) scale(.96)}to{opacity:1;transform:none}}
+.ln-info{display:flex;flex-direction:column;align-items:center;text-align:center;margin-top:clamp(14px,2.5vw,26px);animation:scRise .5s .05s cubic-bezier(.2,.8,.2,1) both}
+.ln-count{font-size:11.5px;letter-spacing:.2em;color:#86868b;font-weight:700}
+.ln-name{font-size:clamp(24px,2.6vw,34px);font-weight:700;letter-spacing:-.01em;margin:6px 0 6px;color:#1d1d1f;line-height:1.15}
+.ln-blurb{font-size:15.5px;color:#1d1d1f;margin:0;line-height:1.45;max-width:420px}
+.ln-from{font-size:13.5px;color:#6e6e73;margin:8px 0 18px}
+.ln-btns{display:flex;align-items:center;gap:18px}
 .ln-explore{border:0;border-radius:999px;background:#0071e3;color:#fff;font:inherit;font-weight:600;font-size:15px;padding:10px 22px;cursor:pointer}
 .ln-explore:hover{background:#0077ed}
 .ln-swipe{border:0;background:none;color:#0066cc;font:inherit;font-size:15px;cursor:pointer;padding:0}
 .ln-swipe:hover{text-decoration:underline}
-.ln-mpic{display:none}
-.ln-stage{align-self:stretch;border:0;background:none;padding:0 clamp(20px,3vw,48px) 0 0;cursor:pointer;display:flex;align-items:center;justify-content:center;min-height:460px}
-.ln-hero{width:100%;height:100%;max-height:520px;animation:lnIn .6s cubic-bezier(.2,.8,.2,1)}
-.ln-hero.is-cut img{filter:drop-shadow(0 26px 28px rgba(40,30,10,.25))}
-.ln-stage:hover .ln-hero img{transform:scale(1.03)}
-.ln-hero img{transition:transform .6s cubic-bezier(.2,.8,.2,1),opacity .4s}
-@keyframes lnIn{from{opacity:0;transform:translateX(40px) scale(.96)}to{opacity:1;transform:none}}
-@media (max-width:820px){
-  .ln-panel{grid-template-columns:1fr;padding:12px 22px;min-height:0;border-radius:22px}
-  .ln-stage{display:none}
-  .ln-mpic{display:block;width:100%;aspect-ratio:4/3;border:0;background:none;padding:4px 0 12px;cursor:pointer}
-  .ln-toy{width:100%;height:100%}
-  .ln-toy.is-cut img{filter:drop-shadow(0 16px 18px rgba(40,30,10,.22))}
+.ln-dots{display:flex;gap:7px;margin-top:22px;flex-wrap:wrap;justify-content:center}
+.ln-dots button{width:8px;height:8px;border-radius:50%;border:0;padding:0;background:#c9c2b5;cursor:pointer;transition:all .3s}
+.ln-dots button.on{width:26px;border-radius:4px;background:#1d1d1f}
+.ln-side{position:absolute;top:calc(clamp(28px,4vw,52px) + clamp(260px,46vh,500px) / 2);transform:translateY(-50%);width:46px;height:46px;border-radius:50%;border:0;background:rgba(255,255,255,.85);color:#1d1d1f;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 14px rgba(40,30,10,.12);z-index:2}
+.ln-side:hover{background:#fff}
+.ln-prev{left:clamp(12px,2vw,28px)}
+.ln-next{right:clamp(12px,2vw,28px)}
+@media (max-width:640px){
+  .ln-panel{padding:22px 18px 24px;border-radius:22px}
+  .ln-stage{height:clamp(220px,38vh,320px)}
+  .ln-side{display:none}
 }
 `
