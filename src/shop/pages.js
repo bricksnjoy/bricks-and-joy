@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import {
   BANK, money, num, dropMissingCol, onSale, effPrice,
-  useShop, ProductImage, ProductCard, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo, readRecent, noteViewed, PayLogos
+  useShop, ProductImage, ProductCard, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo, readRecent, noteViewed, PayLogos,
+  isSoldOut, inStockFirst
 } from './core'
 import { printHtml } from '../lib/printWindow'
 import { escapeHtml } from '../lib/escapeHtml'
@@ -69,8 +70,8 @@ export const byBest = (a, b) => bestRank(a) - bestRank(b) || num(b.avg_rating) -
 
 export function Home() {
   const { products, loading, navigate, settings } = useShop()
-  const fresh = useMemo(() => products.filter(isNew).sort((a, b) => new Date(b.created_at) - new Date(a.created_at)), [products])
-  const best = useMemo(() => [...products].sort(byBest), [products])
+  const fresh = useMemo(() => inStockFirst(products.filter(isNew).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))), [products])
+  const best = useMemo(() => inStockFirst([...products].sort(byBest)), [products])
   if (loading) return <Loading />
   // The hero's New arrivals and Best sellers buttons scroll down to them
   // rather than leaving the page
@@ -102,18 +103,20 @@ function Tile({ p, style }) {
   const { navigate, wishlist, toggleWish, addToCart } = useShop()
   const loved = (wishlist || []).includes(p.id)
   const stop = fn => e => { e.stopPropagation(); fn() }
+  const out = isSoldOut(p)
   return (
-    <div className="na-item" style={style} onClick={() => navigate(`/product/${p.id}`)}>
+    <div className={'na-item' + (out ? ' sold' : '')} style={style} onClick={() => navigate(`/product/${p.id}`)}>
       <div className="na-pic">
+        {out && <span className="sh-soldout">Sold out</span>}
         <ProductImage src={p.photo_url} name={p.name} style={{ width: '100%', height: '100%', padding: '9%' }} />
         <div className="na-acts">
           <button className={'na-act' + (loved ? ' on' : '')} onClick={stop(() => toggleWish(p.id))}
             aria-label={loved ? 'Remove from wishlist' : 'Add to wishlist'} title={loved ? 'In your wishlist' : 'Add to wishlist'}>
             <Heart size={15} strokeWidth={1.8} fill={loved ? 'currentColor' : 'none'} />
           </button>
-          <button className="na-act" onClick={stop(() => addToCart(p, 1))} aria-label={`Add ${p.name} to cart`} title="Add to cart">
+          {!out && <button className="na-act" onClick={stop(() => addToCart(p, 1))} aria-label={`Add ${p.name} to cart`} title="Add to cart">
             <Plus size={16} strokeWidth={2} />
-          </button>
+          </button>}
         </div>
       </div>
       <div className="na-name">{p.name}</div>
@@ -264,13 +267,16 @@ export function Listing() {
   // One card per category: its sets, the cheapest price, and a cover — the
   // featured set, else the dearest one with a photo (usually the showpiece)
   const colls = useMemo(() => cats.map(c => {
-    const items = products.filter(p => p.category === c)
-    const withPic = items.filter(p => p.photo_url)
+    const items = inStockFirst(products.filter(p => p.category === c))
+    // The cover and the "from" price come from toys that can be bought, when any can
+    const buyable = items.filter(p => !isSoldOut(p))
+    const pool = buyable.length ? buyable : items
+    const withPic = pool.filter(p => p.photo_url)
     const cover = withPic.find(p => p.featured) || [...withPic].sort((a, b) => effPrice(b) - effPrice(a))[0] || items[0]
-    const from = Math.min(...items.map(p => effPrice(p)).filter(v => v > 0))
+    const from = Math.min(...pool.map(p => effPrice(p)).filter(v => v > 0))
     return { name: c, n: items.length, items, cover, from: isFinite(from) ? from : 0, blurb: BLURBS[c.toLowerCase()] || items.slice(0, 2).map(p => p.name).join(', ') + (items.length > 2 ? ' and more.' : '.') }
   }), [cats, products])
-  const showItems = useMemo(() => show ? products.filter(p => p.category === show) : [], [show, products])
+  const showItems = useMemo(() => show ? inStockFirst(products.filter(p => p.category === show)) : [], [show, products])
   const openColl = (name, start) => {
     const p = new URLSearchParams(loc.search)
     p.set('show', name)
@@ -301,7 +307,7 @@ export function Listing() {
     else if (sort === 'price-desc') r = [...r].sort((a, b) => num(b.sell_price) - num(a.sell_price))
     else if (sort === 'rating') r = [...r].sort((a, b) => num(b.avg_rating) - num(a.avg_rating) || num(b.review_count) - num(a.review_count))
     else if (sort === 'best') r = [...r].sort(byBest)
-    return r
+    return inStockFirst(r)
   }, [products, q, cat, brand, age, sort, minP, maxP, preset])
 
   const hasFilters = q || cat || brand || age || minP || maxP
@@ -414,8 +420,9 @@ export function ProductPage() {
 
         <div className="pd-info">
           <div className="pd-col">
-            {(isNew(p) || sale || p.badge) && (
+            {(isNew(p) || sale || p.badge || soldOut) && (
               <div className="pd-badges">
+                {soldOut && <span className="pd-badge sold">Sold out</span>}
                 {isNew(p) && <span className="pd-badge new">New</span>}
                 {sale && <span className="pd-badge sale">Save {Math.round((1 - num(p.sale_price) / num(p.sell_price)) * 100)}%</span>}
                 {p.badge && <span className="pd-badge">{p.badge}</span>}
@@ -487,7 +494,7 @@ export function CartPage() {
     if (seen.length) return { title: 'Recently viewed', list: seen.slice(0, 4) }
     const wanted = new Set(cart.map(c => products.find(p => p.id === c.id)?.category).filter(Boolean))
     const rank = p => (wanted.has(p.category) ? 0 : p.featured ? 1 : 2)
-    return { title: 'You might also like', list: products.filter(p => !inCart.has(p.id)).sort((a, b) => rank(a) - rank(b)).slice(0, 4) }
+    return { title: 'You might also like', list: products.filter(p => !inCart.has(p.id) && !isSoldOut(p)).sort((a, b) => rank(a) - rank(b)).slice(0, 4) }
   }, [cart, products])
 
   const total = cartSubtotal

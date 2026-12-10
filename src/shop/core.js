@@ -101,12 +101,19 @@ export const noteViewed = id => { try { localStorage.setItem(RECENT_KEY, JSON.st
 // kind of toy as what is in it, then featured ones — never what is already in it
 export function suggestFor(cart, products, n = 6) {
   const inCart = new Set(cart.map(c => c.id))
-  const seen = readRecent().map(id => products.find(p => p.id === id)).filter(p => p && !inCart.has(p.id))
+  const seen = readRecent().map(id => products.find(p => p.id === id)).filter(p => p && !inCart.has(p.id) && !isSoldOut(p))
   const wanted = new Set(cart.map(c => products.find(p => p.id === c.id)?.category).filter(Boolean))
   const rank = p => (wanted.has(p.category) ? 0 : p.featured ? 1 : 2)
-  const rest = products.filter(p => !inCart.has(p.id) && !seen.includes(p)).sort((a, b) => rank(a) - rank(b))
+  const rest = products.filter(p => !inCart.has(p.id) && !seen.includes(p) && !isSoldOut(p)).sort((a, b) => rank(a) - rank(b))
   return [...seen, ...rest].slice(0, n)
 }
+
+// Out of stock. Sold-out toys stay on the shop, marked as sold out and with no
+// way to add them to the cart, so people can still see and save them; retired
+// (discontinued) toys never reach the shop at all.
+export const isSoldOut = p => !(Number(p?.stock_qty) > 0)
+// Keep a list's own order but move sold-out toys after the ones on the shelf.
+export const inStockFirst = list => [...list.filter(p => !isSoldOut(p)), ...list.filter(isSoldOut)]
 
 // Sale-price helpers
 export const onSale = p => p && num(p.sale_price) > 0 && num(p.sale_price) < num(p.sell_price)
@@ -235,14 +242,16 @@ export function VideoEmbed({ url }) {
 export function ProductCard({ p }) {
   const { navigate, addToCart, wishlist, toggleWish, settings } = useShop()
   const low = Number(p.stock_qty) > 0 && Number(p.stock_qty) <= 3
+  const out = isSoldOut(p)
   const sale = onSale(p)
   const wished = wishlist?.includes(p.id)
   const tag = p.badge || (sale ? `Save ${Math.round((1 - num(p.sale_price) / num(p.sell_price)) * 100)}%` : null)
   return (
-    <div className="sh-card" onClick={() => navigate(`/product/${p.id}`)}>
+    <div className={'sh-card' + (out ? ' sold' : '')} onClick={() => navigate(`/product/${p.id}`)}>
       <div className="sh-photo">
+        {out && <span className="sh-soldout">Sold out</span>}
         <ProductImage src={p.photo_url} name={p.name} className="sh-photo-img" style={{ width: '100%', height: '100%', padding: 0 }} />
-        {tag && <span className="sh-tag" style={sale && !p.badge ? { background: '#E24B4A' } : undefined}>{tag}</span>}
+        {tag && !out && <span className="sh-tag" style={sale && !p.badge ? { background: '#E24B4A' } : undefined}>{tag}</span>}
         <button className="sh-heart" title={wished ? 'Remove from wishlist' : 'Save to wishlist'} onClick={e => { e.stopPropagation(); toggleWish(p.id) }}>
           <Heart size={17} color={wished ? '#E24B4A' : '#9a9186'} fill={wished ? '#E24B4A' : 'none'} />
         </button>
@@ -254,8 +263,8 @@ export function ProductCard({ p }) {
         {low && settings?.show_stock && <span className="sh-low">Only {p.stock_qty} left</span>}
         <div className="sh-buyrow">
           <span className="sh-price">{money(effPrice(p))}{sale && <span className="sh-was">{money(p.sell_price)}</span>}</span>
-          <button className="sh-buy" title="Add to cart" onClick={e => { e.stopPropagation(); addToCart(p) }}>
-            Add
+          <button className="sh-buy" title={out ? 'Sold out' : 'Add to cart'} disabled={out} onClick={e => { e.stopPropagation(); addToCart(p) }}>
+            {out ? 'Sold out' : 'Add'}
           </button>
         </div>
       </div>
@@ -665,6 +674,9 @@ export function ShopStyles() {
     .sh-announce{ background:#0d1b2a; color:#fff; text-align:center; font-size:13px; font-weight:600; padding:8px 14px; }
     .sh-add{ margin-top:8px; border:none; background:#FFF1D6; color:#b8740a; font-weight:700; font-size:12.5px; padding:9px; border-radius:10px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; }
     .sh-add:hover{ background:#ffe6b8; }
+    .sh-soldout{ position:absolute; top:10px; left:10px; z-index:2; background:#5c5650; color:#fff; font-size:10.5px; font-weight:800; padding:4px 9px; border-radius:99px; text-transform:uppercase; letter-spacing:0.4px; pointer-events:none; }
+    .sh-card.sold .sh-photo img, .na-item.sold .na-pic img{ opacity:.55; filter:grayscale(.6); }
+    .sh-card.sold .sh-buy, .sh-buy:disabled{ background:#e7e1d6; color:#7a7268; box-shadow:none; cursor:not-allowed; transform:none; }
     .sh-tag{ position:absolute; top:10px; left:10px; background:#0d1b2a; color:#fff; font-size:10.5px; font-weight:800; padding:4px 9px; border-radius:99px; text-transform:uppercase; letter-spacing:0.4px; }
     /* Kept off the picture until the cursor arrives, the way the back office
        holds its card actions back — but always there on a touchscreen, where
@@ -884,6 +896,7 @@ export function ShopStyles() {
     .pd-badges{ display:flex; gap:8px; margin-bottom:16px; }
     .pd-badge{ font-size:13px; font-weight:500; padding:7px 16px; border-radius:6px; background:#1d1a16; color:#FAF6EE; }
     .pd-badge.new{ background:#C64F2D; color:#fff; }
+    .pd-badge.sold{ background:#5c5650; color:#fff; }
     .pd-badge.sale{ background:#E24B4A; color:#fff; }
     .pd-top{ display:flex; align-items:center; justify-content:space-between; gap:12px; }
     .pd-code{ font-size:12.5px; letter-spacing:.12em; text-transform:uppercase; color:#6d6458; }

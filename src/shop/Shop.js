@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { ShoppingBag } from 'lucide-react'
 import {
-  BRAND, previewAllowed, num, effPrice, DEFAULT_SETTINGS, mergeSettings,
+  BRAND, previewAllowed, num, effPrice, DEFAULT_SETTINGS, mergeSettings, isSoldOut, inStockFirst,
   ShopContext, Header, Footer, ShopStyles, CartDrawer, readCart, writeCart, readWish, writeWish, Logo,
 } from './core'
 import { Home, ByAge, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, UploadSlipPage, AccountPage, Wishlist, LISTS, PolicyPage } from './pages'
@@ -64,12 +64,14 @@ export default function Shop() {
 
   async function load() {
     setLoading(true)
-    const { data, error } = await supabase.from('shop_products').select('*').gt('stock_qty', 0).order('created_at', { ascending: false })
+    // Sold-out toys are loaded too and shown as sold out (retired ones are
+    // left out by the view); they sit after the toys that are on the shelf.
+    const { data, error } = await supabase.from('shop_products').select('*').order('created_at', { ascending: false })
     if (error) {
       if (/relation|does not exist|schema cache|permission/i.test(error.message)) setNeedsSetup(true)
       setProducts([])
     } else {
-      setNeedsSetup(false); setProducts(data || [])
+      setNeedsSetup(false); setProducts(inStockFirst(data || []))
       // The cart lives in this browser, prices included, so it can be stale or
       // edited by hand. Bring every line back in line with the shop: today's
       // price and name, capped at what is on the shelf, dropped if it is gone.
@@ -78,7 +80,7 @@ export default function Shop() {
       const live = new Map((data || []).map(p => [p.id, p]))
       setCart(c => c.flatMap(i => {
         const p = live.get(i.id)
-        if (!p) return []
+        if (!p || isSoldOut(p)) return []
         const max = Math.max(1, Number(p.stock_qty) || 1)
         const qty = Math.max(1, Math.min(max, Math.floor(Number(i.qty)) || 1))
         return [{ ...i, name: p.name, price: effPrice(p), photo_url: p.photo_url, stock_qty: p.stock_qty, qty }]
@@ -89,6 +91,7 @@ export default function Shop() {
 
   // cart ops
   const addToCart = useCallback((p, qty = 1) => {
+    if (isSoldOut(p)) return
     setCart(c => {
       const ex = c.find(i => i.id === p.id)
       const max = Number(p.stock_qty) || 99

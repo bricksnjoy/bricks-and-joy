@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X, ChevronLeft, ChevronRight, LayoutGrid, Package } from 'lucide-react'
-import { useShop, money, effPrice, onSale } from './core'
+import { useShop, money, effPrice, onSale, isSoldOut } from './core'
 
 // The shop's collections.
 //
@@ -274,7 +274,7 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
             <div className="sc-price">{money(effPrice(p))}{sale && <s>{money(p.sell_price)}</s>}</div>
             <div className="sc-actions">
               {count > 1 && <button className="sc-nav" aria-label="Previous" onClick={() => go(-1)}><ChevronLeft size={20} /></button>}
-              <button className="sc-add" onClick={() => addToCart(p)}>Add to cart</button>
+              <button className="sc-add" disabled={isSoldOut(p)} onClick={() => addToCart(p)}>{isSoldOut(p) ? 'Sold out' : 'Add to cart'}</button>
               {count > 1 && <button className="sc-nav" aria-label="Next" onClick={() => go(1)}><ChevronRight size={20} /></button>}
             </div>
             <button className="sc-more" onClick={() => navigate(`/product/${p.id}`)}>View details</button>
@@ -399,6 +399,7 @@ export const SHOWCASE_CSS = `
 .sc-nav{width:38px;height:38px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .sc-add{border:0;border-radius:999px;background:#fff;color:#1d1a16;font:inherit;font-weight:800;font-size:13px;letter-spacing:.08em;text-transform:uppercase;padding:12px 26px;cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.25)}
 .sc-add:active{transform:scale(.97)}
+.sc-add:disabled{opacity:.6;cursor:not-allowed;transform:none}
 .sc-more{margin-top:10px;background:none;border:0;color:#fff;opacity:.75;font:inherit;font-size:12.5px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .sc-dots{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap;justify-content:center;max-width:80vw}
 .sc-dots button{width:18px;height:3px;border:0;border-radius:2px;background:rgba(255,255,255,.3);padding:0;cursor:pointer;transition:all .3s}
