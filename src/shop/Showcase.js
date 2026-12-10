@@ -52,24 +52,70 @@ async function makeCutout(src) {
   const img = ctx.getImageData(0, 0, w, h)
   const d = img.data
   const N = w * h
-  // Paper: light and colourless (a little grey allowed — studio white rarely is pure)
+  // Paper: the studio backdrop — near-pure white (or see-through). Kept tight:
+  // a looser test also swallowed the toy's own white plastic where it meets
+  // the backdrop (a white camera body, a white eye, photo prints).
+  const lum = i => (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3
   const paper = i => {
     const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]
-    return d[i * 4 + 3] < 24 || (Math.min(r, g, b) > 218 && Math.max(r, g, b) - Math.min(r, g, b) < 26)
+    return d[i * 4 + 3] < 24 || (Math.min(r, g, b) > 247 && Math.max(r, g, b) - Math.min(r, g, b) < 8)
+  }
+  // Shadow: light and grey. It is cleared only where it fades smoothly out of
+  // the backdrop — a soft floor shadow or reflection changes a little from one
+  // pixel to the next, while a white part meets the backdrop at an edge.
+  const shade = i => {
+    const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]
+    return Math.min(r, g, b) > 196 && Math.max(r, g, b) - Math.min(r, g, b) < 18
   }
   const bg = new Uint8Array(N)
   const stack = new Int32Array(N)
   let sp = 0
-  const seed = i => { if (!bg[i] && paper(i)) { bg[i] = 1; stack[sp++] = i } }
-  for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x) }
-  for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1) }
-  while (sp) {
-    const i = stack[--sp], x = i % w
-    if (x > 0) seed(i - 1)
-    if (x < w - 1) seed(i + 1)
-    if (i >= w) seed(i - w)
-    if (i < N - w) seed(i + w)
+  const flood = ok => {
+    while (sp) {
+      const i = stack[--sp], x = i % w
+      if (x > 0) ok(i - 1, i)
+      if (x < w - 1) ok(i + 1, i)
+      if (i >= w) ok(i - w, i)
+      if (i < N - w) ok(i + w, i)
+    }
   }
+  // 1. The backdrop itself, from the picture's edges
+  const take = j => { if (!bg[j] && paper(j)) { bg[j] = 1; stack[sp++] = j } }
+  for (let x = 0; x < w; x++) { take(x); take((h - 1) * w + x) }
+  for (let y = 0; y < h; y++) { take(y * w); take(y * w + w - 1) }
+  flood(take)
+  // 2. Floor shadows and reflections: only under the toy (its lower part), and
+  //    only where they fade smoothly out of the backdrop
+  let top = h, bottom = -1
+  for (let i = 0; i < N; i++) if (!bg[i]) { const y = (i - (i % w)) / w; if (y < top) top = y; if (y > bottom) bottom = y }
+  const floor = top + Math.round((bottom - top) * 0.45)
+  // In each column, the lowest pixel that is clearly toy (not backdrop, not
+  // pale grey). A shadow lies below it; a white door with a black sill or a
+  // tyre underneath it does not.
+  const base = new Int32Array(w).fill(-1)
+  for (let i = 0; i < N; i++) if (!bg[i] && !shade(i)) { const x = i % w; base[x] = (i - x) / w }
+  // Taken over a few neighbouring columns, so a pale base under the toy is
+  // kept whole rather than in stripes
+  const reach = Math.max(2, Math.round(w * 0.012))
+  const lowest = base.slice()
+  for (let x = 0; x < w; x++) for (let k = Math.max(0, x - reach); k <= Math.min(w - 1, x + reach); k++) if (lowest[k] > base[x]) base[x] = lowest[k]
+  const under = j => { const x = j % w; return (j - x) / w > base[x] && j >= floor * w }
+  const soft = (j, from) => {
+    if (bg[j] || !under(j) || !shade(j) || Math.abs(lum(j) - lum(from)) > 2) return
+    bg[j] = 1; stack[sp++] = j
+  }
+  for (let i = floor * w; i < N; i++) if (bg[i]) stack[sp++] = i
+  flood(soft)
+  // 3. What is left of a grey studio floor under the toy becomes a see-through
+  //    shadow: the darker it was, the more it shows, so it sits on the backdrop
+  //    like a real shadow instead of a pale slab
+  const ghost = new Uint8Array(N)
+  const dim = (j) => {
+    if (bg[j] || ghost[j] || !under(j) || !shade(j)) return
+    ghost[j] = 1; stack[sp++] = j
+  }
+  for (let i = floor * w; i < N; i++) if (bg[i]) { const x = i % w; if ((x > 0 && !bg[i - 1]) || (x < w - 1 && !bg[i + 1]) || (i >= w && !bg[i - w]) || (i < N - w && !bg[i + w])) stack[sp++] = i }
+  flood(dim)
   // White trapped inside the toy — under a car's rear wing, between its
   // wheels — never touches the edge, so the flood above can't reach it. Each
   // such pocket is cleared too when it is plain studio white: very light,
@@ -105,6 +151,11 @@ async function makeCutout(src) {
   let x0 = w, y0 = h, x1 = -1, y1 = -1
   for (let i = 0; i < N; i++) {
     if (bg[i]) { d[i * 4 + 3] = 0; continue }
+    if (ghost[i]) {
+      d[i * 4 + 3] = Math.round(Math.min(110, (255 - lum(i)) * 2.2))
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 20
+      continue
+    }
     const x = i % w, y = (i - x) / w
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
     const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]
