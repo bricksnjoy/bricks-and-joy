@@ -15,6 +15,7 @@ import BarcodeScanner from '../components/BarcodeScanner'
 import { restockPredictions, costHistoryByProduct } from '../lib/insights'
 import { groupAdjacent, familyRuns, sizeOf, splitName } from '../lib/variants'
 import { loadCategories, ensureCategory, BUILT_IN } from '../lib/categories'
+import { suggestCategory, SHOP_CATEGORIES } from '../lib/shopCategories'
 import { adjustStock } from '../lib/stock'
 import { loadLocations, cleanSplit, DEFAULT_LOCATIONS } from '../lib/stockLocations'
 import ProductLocations from '../components/ProductLocations'
@@ -532,6 +533,34 @@ export default function Inventory() {
     setPhotoCheck(null)
   }
 
+  // Sort the range into the shop's collections (F1 Cars, Big/Medium/Small
+  // Cars, Flower Bouquets, Flowers). Each product gets a suggestion from its
+  // name, piece count and price; the owner changes any that are wrong and
+  // saves. Nothing changes until Save.
+  const [sortCats, setSortCats] = useState(null)   // { rows: [{ p, to, on }], saving }
+  function openSortCats() {
+    const rows = products.filter(p => !p.discontinued).map(p => {
+      const guess = suggestCategory(p)
+      return { p, to: guess || p.category || '', on: !!guess && guess !== p.category }
+    }).sort((a, b) => Number(b.on) - Number(a.on) || String(a.to).localeCompare(String(b.to)) || a.p.name.localeCompare(b.p.name))
+    setSortCats({ rows, saving: false })
+  }
+  async function saveSortCats() {
+    const todo = sortCats.rows.filter(r => r.on && r.to && r.to !== r.p.category)
+    if (!todo.length) { setSortCats(null); return }
+    setSortCats(s => ({ ...s, saving: true }))
+    let ok = 0, bad = 0
+    for (const name of new Set(todo.map(r => r.to))) await ensureCategory(name)
+    for (const r of todo) {
+      const { error } = await supabase.from('products').update({ category: r.to }).eq('id', r.p.id)
+      if (error) bad++; else ok++
+    }
+    if (ok) logAudit('update', 'products', `Moved ${ok} product${ok === 1 ? '' : 's'} into shop categories`)
+    toast[bad ? 'error' : 'success'](`${ok} product${ok === 1 ? '' : 's'} moved${bad ? ` · ${bad} could not be saved` : ''}`)
+    setSortCats(null)
+    await load()
+  }
+
   const [stockFilter, setStockFilter] = useState('active') // 'active' | 'retired' | 'lowstock' | 'cleared'
   const [view, setView] = useState(() => localStorage.getItem('bnj_inv_view') || 'grid')
   const [selectMode, setSelectMode] = useState(false)
@@ -700,11 +729,47 @@ export default function Inventory() {
                 <button onClick={bulkPrint} disabled={!selected.size} style={{ fontSize: 11, padding: '4px 11px', border: 'none', borderRadius: 6, background: selected.size ? '#0d1b2a' : '#cbd2da', color: '#fff', cursor: selected.size ? 'pointer' : 'default', fontFamily: 'inherit', fontWeight: 600 }}>Print</button>
               </div>
             </div>
+            <Button variant="ghost" onClick={openSortCats}><Layers size={15} /> Sort into categories</Button>
             <Button variant="ghost" onClick={checkPhotos}><Camera size={15} /> Check photo quality</Button>
             <Button variant="ghost" onClick={printAllBarcodes}><Printer size={15} /> Print all</Button>
             <Button onClick={openAdd}><Plus size={15} /> Add product</Button>
           </div>
         } />
+
+      {sortCats && (() => {
+        const options = Array.from(new Set([...SHOP_CATEGORIES, ...categories])).filter(Boolean)
+        const picked = sortCats.rows.filter(r => r.on && r.to && r.to !== r.p.category).length
+        const setRow = (i, patch) => setSortCats(s => ({ ...s, rows: s.rows.map((r, j) => j === i ? { ...r, ...patch } : r) }))
+        return (
+          <Modal title="Sort into shop categories" onClose={() => setSortCats(null)} width={680}>
+            <div style={{ fontSize: 13, color: '#666', marginBottom: 12, lineHeight: 1.55 }}>
+              Each product has a suggestion from its name. Cars are sized by <b>pieces</b> (1,500+ big, 500–1,499 medium, under 500 small), or by price when pieces aren't filled in.
+              Change any that are wrong, untick ones to leave alone, then save. On the shop, each category becomes a tile shoppers can tap to swipe through.
+            </div>
+            <div style={{ maxHeight: 460, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {sortCats.rows.map((r, i) => (
+                <div key={r.p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 9px', border: '1px solid ' + (r.on ? '#f5c46a' : '#eee'), background: r.on ? '#FFFBF2' : '#fff', borderRadius: 10 }}>
+                  <input type="checkbox" checked={r.on} onChange={e => setRow(i, { on: e.target.checked })} />
+                  {r.p.photo_url ? <img src={r.p.photo_url} alt="" style={{ width: 40, height: 40, objectFit: 'contain', background: '#fff', borderRadius: 6, flexShrink: 0 }} /> : <Package size={22} color="#ccc" />}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#0d1b2a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.p.name}</div>
+                    <div style={{ fontSize: 11.5, color: '#999' }}>Now: {r.p.category || '—'}{Number(r.p.pieces) > 0 ? ` · ${Number(r.p.pieces).toLocaleString()} pcs` : ''} · MVR {Number(r.p.sell_price || 0).toLocaleString()}</div>
+                  </div>
+                  <select value={r.to} onChange={e => setRow(i, { to: e.target.value, on: e.target.value !== r.p.category })}
+                    style={{ fontSize: 12.5, padding: '6px 8px', borderRadius: 8, border: '1px solid #ddd', fontFamily: 'inherit', maxWidth: 180 }}>
+                    {!options.includes(r.to) && <option value={r.to}>{r.to || '—'}</option>}
+                    {options.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+              <Button variant="ghost" onClick={() => setSortCats(null)}>Cancel</Button>
+              <Button onClick={saveSortCats} disabled={sortCats.saving || !picked}>{sortCats.saving ? 'Saving…' : `Save ${picked} change${picked === 1 ? '' : 's'}`}</Button>
+            </div>
+          </Modal>
+        )
+      })()}
 
       {photoCheck && (
         <Modal title="Photo quality" onClose={() => setPhotoCheck(null)} width={620}>

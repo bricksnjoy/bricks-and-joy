@@ -14,6 +14,8 @@ import { netOf, sumNet } from '../lib/money'
 import { uploadImage, SLIP } from '../lib/uploadImage'
 import { readSlip } from '../lib/slipOcr'
 import CarReveal from './CarReveal'
+import Showcase, { SHOWCASE_CSS } from './Showcase'
+import { categoryRank } from '../lib/shopCategories'
 import { POLICY_PAGES, policyText, PolicyBody, DEFAULT_BUSINESS } from './policies'
 
 // Google "G" mark (inline so it works under the strict CSP)
@@ -242,7 +244,14 @@ export function Listing() {
   }
 
   const brands = useMemo(() => Array.from(new Set(products.map(p => p.brand).filter(Boolean))).sort(), [products])
-  const cats = useMemo(() => Array.from(new Set(products.map(p => p.category).filter(Boolean))).sort(), [products])
+  const cats = useMemo(() => Array.from(new Set(products.map(p => p.category).filter(Boolean))).sort((a, b) => categoryRank(a) - categoryRank(b) || a.localeCompare(b)), [products])
+  const show = params.get('show') || ''
+  // One tile per collection, pictured by its newest set that has a photo
+  const colls = useMemo(() => cats.map(c => {
+    const inCat = products.filter(p => p.category === c)
+    return { name: c, n: inCat.length, pic: (inCat.find(p => p.featured && p.photo_url) || inCat.find(p => p.photo_url))?.photo_url }
+  }), [cats, products])
+  const showItems = useMemo(() => show ? products.filter(p => p.category === show) : [], [show, products])
 
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase()
@@ -271,6 +280,19 @@ export function Listing() {
         {q ? `Results for “${q}”` : age ? `Toys for ages ${age}` : cat || preset?.title || 'All toys'}
       </h1>
 
+      <style>{SHOWCASE_CSS}</style>
+      {colls.length > 1 && !q && (
+        <div className="sh-colls" role="list">
+          {colls.map(c => (
+            <button key={c.name} role="listitem" className={`sh-coll${cat === c.name ? ' on' : ''}`} onClick={() => setParam('show', c.name)}>
+              <span className="sh-coll-pic">{c.pic ? <img src={c.pic} alt="" loading="lazy" /> : <Package size={30} color="#e9b048" />}</span>
+              <span className="sh-coll-name">{c.name}</span>
+              <span className="sh-coll-n">{c.n} {c.n === 1 ? 'set' : 'sets'}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="sh-toolbar">
         <select className="sh-sel" value={cat} onChange={e => setParam('cat', e.target.value)}>
           <option value="">All categories</option>
@@ -289,12 +311,14 @@ export function Listing() {
           <option value="best">Best sellers</option>
         </select>
         {hasFilters && <button className="sh-chip" onClick={() => navigate(base)}>Clear filters</button>}
+        {cat && list.length > 0 && <button className="sh-swipe" onClick={() => setParam('show', cat)}>▶ Swipe through {cat}</button>}
         <span style={{ marginLeft: 'auto', color: '#9a9186', fontSize: 13 }}>{list.length} item{list.length === 1 ? '' : 's'}</span>
       </div>
 
       {list.length === 0 ? (
         <div className="sh-empty"><Package size={40} color="#e5dcc9" /><div style={{ marginTop: 10, fontWeight: 600 }}>Nothing matches these filters.</div></div>
       ) : <div className="sh-rack"><div className="sh-grid">{list.map(p => <ProductCard key={p.id} p={p} />)}</div></div>}
+      {showItems.length > 0 && <Showcase key={show} title={show} items={showItems} onClose={() => setParam('show', '')} />}
     </div>
   )
 }
