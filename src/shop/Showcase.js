@@ -14,7 +14,8 @@ import { useShop, money, effPrice, onSale } from './core'
 //
 // Every photo is made ready in the browser: enlarged and sharpened when small,
 // cut out of its white background (the white that touches the picture's edge
-// becomes see-through; white inside the toy stays), and cropped tight to the
+// becomes see-through, and so does plain backdrop white caught inside the toy;
+// the toy's own white parts stay), and cropped tight to the
 // toy, so every toy shows at the same size. The toy's strongest colour is
 // picked out for its backdrop. Photos on other sites come through the shop's
 // image relay so their pixels can be read too.
@@ -68,6 +69,36 @@ async function makeCutout(src) {
     if (x < w - 1) seed(i + 1)
     if (i >= w) seed(i - w)
     if (i < N - w) seed(i + w)
+  }
+  // White trapped inside the toy — under a car's rear wing, between its
+  // wheels — never touches the edge, so the flood above can't reach it. Each
+  // such pocket is cleared too when it is plain studio white: very light,
+  // colourless and flat. White plastic is shaded, so it varies far more than
+  // the backdrop and stays; a pocket too small to see is left alone.
+  const blank = i => {
+    const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]
+    return d[i * 4 + 3] < 24 || (Math.min(r, g, b) > 234 && Math.max(r, g, b) - Math.min(r, g, b) < 14)
+  }
+  const done = new Uint8Array(N)
+  const pocket = new Int32Array(N)
+  const minArea = Math.max(80, Math.round(N * 0.00008))
+  for (let s0 = 0; s0 < N; s0++) {
+    if (bg[s0] || done[s0] || !blank(s0)) continue
+    let n = 0, sum = 0, sq = 0
+    done[s0] = 1; stack[sp++] = s0
+    while (sp) {
+      const i = stack[--sp], x = i % w
+      pocket[n++] = i
+      const v = (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3
+      sum += v; sq += v * v
+      const next = j => { if (!bg[j] && !done[j] && blank(j)) { done[j] = 1; stack[sp++] = j } }
+      if (x > 0) next(i - 1)
+      if (x < w - 1) next(i + 1)
+      if (i >= w) next(i - w)
+      if (i < N - w) next(i + w)
+    }
+    const mean = sum / n, sd = Math.sqrt(Math.max(0, sq / n - mean * mean))
+    if (n >= minArea && mean >= 246 && sd <= 3.5) for (let k = 0; k < n; k++) bg[pocket[k]] = 1
   }
   // Clear the paper; soften the toy's rim so it isn't jagged; find the toy's box
   const hues = new Float64Array(36)

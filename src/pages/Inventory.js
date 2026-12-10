@@ -47,6 +47,38 @@ function genBarcode(name, id) {
   return prefix + num
 }
 
+// Below this many pixels on its longer side a photo shows soft on the shop's
+// product page, which fills half a large screen.
+const SHARP_PX = 1200
+
+// The longer side of a picture file, in pixels (null if it can't be read).
+async function photoSide(file) {
+  try {
+    const b = await createImageBitmap(file)
+    const n = Math.max(b.width, b.height); b.close?.()
+    return n
+  } catch { return null }
+}
+
+// A gallery thumbnail that says how big the photo really is, in red when it
+// is too small to look sharp — so a blurry photo can be spotted and replaced.
+function PhotoThumb({ src, main }) {
+  const [px, setPx] = useState(null)
+  const low = px != null && px < SHARP_PX
+  return (
+    <>
+      <img src={src} alt="" onLoad={e => setPx(Math.max(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight))}
+        style={{ width: 84, height: 84, borderRadius: 12, objectFit: 'cover', border: low ? '2px solid #c62828' : main ? '2px solid #FFA500' : '1px solid #eee' }} />
+      {px != null && (
+        <span title={low ? 'Too small — will look blurry on the shop' : 'Big enough to look sharp'}
+          style={{ position: 'absolute', top: 3, left: 3, background: low ? '#c62828' : 'rgba(46,125,50,0.9)', color: '#fff', fontSize: 9, fontWeight: 700, padding: '2px 5px', borderRadius: 5 }}>
+          {low ? `Blurry · ${px}px` : `${px}px`}
+        </span>
+      )}
+    </>
+  )
+}
+
 export default function Inventory() {
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])   // the categories on the Categories page
@@ -182,13 +214,19 @@ export default function Inventory() {
     const files = Array.from(e.target.files || [])
     if (!files.length) return
     setUploading(true)
+    const hadPhotos = (form.images || []).length > 0
+    const small = []
     for (const file of files) {
+      const px = await photoSide(file)
+      if (px && px < SHARP_PX) small.push(`${file.name} (${px}px)`)
       const { url } = await uploadImage(file, { prefix: 'product', preset: PRODUCT })
       if (url) addImage(url)
     }
     setUploading(false)
     e.target.value = ''
     toast.success('Photo(s) uploaded!')
+    if (small.length) toast.error(`Too small to look sharp: ${small.join(', ')}. Use a photo at least ${SHARP_PX.toLocaleString('en-US')}px wide — the original from the camera or supplier, not one saved from a website.`)
+    if (hadPhotos) toast.info('New photos go at the end. Press "Set main" on one to show it first on the shop, and remove the old one if it is blurry.')
   }
 
   async function save() {
@@ -1222,7 +1260,7 @@ export default function Inventory() {
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
               {(form.images || []).map((src, idx) => (
                 <div key={idx} style={{ position: 'relative' }}>
-                  <img src={src} alt="" style={{ width: 84, height: 84, borderRadius: 12, objectFit: 'cover', border: idx === 0 ? '2px solid #FFA500' : '1px solid #eee' }} />
+                  <PhotoThumb src={src} main={idx === 0} />
                   {idx === 0 && <span style={{ position: 'absolute', bottom: 3, left: 3, background: '#FFA500', color: '#fff', fontSize: 9, fontWeight: 700, padding: '2px 5px', borderRadius: 5 }}>MAIN</span>}
                   {idx !== 0 && <button type="button" onClick={() => makeMainImage(idx)} title="Set as main" style={{ position: 'absolute', bottom: 3, left: 3, background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: 9, fontWeight: 600, padding: '2px 5px', borderRadius: 5, border: 'none', cursor: 'pointer' }}>Set main</button>}
                   <button type="button" onClick={() => removeImage(idx)} style={{ position: 'absolute', top: -6, right: -6, background: '#c62828', border: 'none', borderRadius: '50%', width: 20, height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#fff' }}><X size={11} /></button>
@@ -1233,7 +1271,7 @@ export default function Inventory() {
                 <input type="file" accept="image/*" multiple onChange={uploadPhoto} style={{ display: 'none' }} disabled={uploading} />
               </label>
             </div>
-            <p style={{ fontSize: 11, color: '#aaa', margin: '8px 0 0' }}>First photo is the main one shown on cards. Add several — customers can flip through them on the product page.</p>
+            <p style={{ fontSize: 11, color: '#aaa', margin: '8px 0 0' }}>First photo is the main one shown on cards. Add several — customers can flip through them on the product page. The number on each photo is its width in pixels: under {SHARP_PX.toLocaleString('en-US')} looks blurry on the shop.</p>
           </div>
           <FormRow>
             <Input label="Product name *" value={form.name} onChange={f('name')} placeholder="e.g. LEGO Classic Set" style={{ gridColumn: 'span 2' }} />
