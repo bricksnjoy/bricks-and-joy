@@ -876,6 +876,8 @@ export function ShopStyles() {
     .pd-pic{ background:#fff; height:calc(100vh - var(--sh-head-h, 77px)); min-height:480px; }
     /* never stretched past the photo's own size: a small photo stays sharp */
     .pd-pic img{ object-fit:contain !important; }
+    .pd-pic{ position:relative; }
+    .pd-size{ position:absolute; left:16px; bottom:16px; display:inline-flex; align-items:center; gap:6px; padding:7px 12px; border-radius:999px; background:rgba(255,255,255,.94); border:1px solid #e5dcc9; color:#1d1a16; font-size:13px; font-weight:600; box-shadow:0 2px 8px rgba(0,0,0,.08); pointer-events:none; max-width:calc(100% - 32px); }
     .pd-info{ position:sticky; top:var(--sh-head-h, 77px); height:calc(100vh - var(--sh-head-h, 77px)); min-height:480px; overflow-y:auto; display:flex; padding:clamp(28px, 4vw, 64px) clamp(24px, 4vw, 72px); box-sizing:border-box; scrollbar-width:none; }
     .pd-info::-webkit-scrollbar{ display:none; }
     .pd-col{ width:100%; max-width:470px; margin:auto; color:#1d1a16; }
