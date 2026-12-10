@@ -9,7 +9,7 @@ import { printHtml } from '../lib/printWindow'
 import { escapeHtml } from '../lib/escapeHtml'
 import {
   ArrowLeft, CheckCircle2, Clock, Download, Mail, MessageSquare, Upload, Gift, Truck, ShieldCheck, BatteryCharging, Boxes,
-  Sparkles, ShoppingCart, Trash2, LogOut, Star, Package, ChevronRight, Eye, EyeOff, Heart, Plus, Ruler
+  Sparkles, ShoppingCart, Trash2, LogOut, Star, Package, ChevronRight, Eye, EyeOff, Heart, Plus
 } from 'lucide-react'
 import { netOf, sumNet } from '../lib/money'
 import { uploadImage, SLIP } from '../lib/uploadImage'
@@ -405,16 +405,7 @@ export function ProductPage() {
             past while the details beside them stay put */}
         <div className="pd-media">
           {(gallery.length ? gallery : [main]).map((src, i) => (
-            <div key={i} className="pd-pic">
-              <ProductImage trim src={src} name={i ? '' : p.name} style={{ width: '100%', height: '100%', padding: '4%' }} />
-              {/* The toy's real size on the first picture, so nobody has to
-                  scroll to the details to find out how big it is */}
-              {i === 0 && String(p.dimensions || '').trim() && (
-                <span className="pd-size" title="Product size">
-                  <Ruler size={14} strokeWidth={1.75} />{String(p.dimensions).trim()}
-                </span>
-              )}
-            </div>
+            <div key={i} className="pd-pic"><ProductImage trim src={src} name={i ? '' : p.name} style={{ width: '100%', height: '100%', padding: '4%' }} /></div>
           ))}
         </div>
 
