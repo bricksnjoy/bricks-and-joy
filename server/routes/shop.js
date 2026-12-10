@@ -513,5 +513,53 @@ router.post('/slip-upload', slipLimit, async (req, res) => {
   } catch (e) { fail(res, e, 'slip upload') }
 })
 
+// ── Product photos kept on other sites ─────────────────────────────────────────
+// The shop cuts each toy out of its white background in the browser, which
+// needs the picture's pixels — and a browser may not read a picture from
+// another site. So a product photo that lives elsewhere (a supplier's page) is
+// passed through here. Only addresses that really are a product's photo are
+// fetched, never anything on a private network, and only pictures come back.
+const dns = require('dns').promises
+const net = require('net')
+const imgLimit = rateLimit({ windowMs: 60 * 1000, max: Number(process.env.IMG_PROXY_PER_MIN || 240), standardHeaders: true, legacyHeaders: false })
+const privateIp = ip => {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number)
+    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224
+  }
+  const v = ip.toLowerCase()
+  return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80') || v.startsWith('::ffff:') && privateIp(v.slice(7))
+}
+async function safeUrl(raw) {
+  let u
+  try { u = new URL(raw) } catch { return null }
+  if (!['http:', 'https:'].includes(u.protocol) || (u.port && !['80', '443'].includes(u.port)) || u.username || u.password) return null
+  const addrs = net.isIP(u.hostname) ? [{ address: u.hostname }] : await dns.lookup(u.hostname, { all: true }).catch(() => [])
+  if (!addrs.length || addrs.some(a => privateIp(a.address))) return null
+  return u
+}
+router.get('/img', imgLimit, async (req, res) => {
+  const raw = String(req.query.u || '').slice(0, 2000)
+  try {
+    const known = await db.query(
+      `select 1 from products where photo_url = $1 or (jsonb_typeof(images) = 'array' and images ? $1) limit 1`, [raw])
+    if (!known.rows.length) return res.status(404).end()
+    let url = await safeUrl(raw)
+    let r
+    for (let hop = 0; url && hop < 4; hop++) {
+      r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10000), headers: { 'user-agent': 'Mozilla/5.0 (compatible; shop-image-fetch)', accept: 'image/*' } })
+      if (r.status >= 300 && r.status < 400 && r.headers.get('location')) { url = await safeUrl(new URL(r.headers.get('location'), url).toString()); r = null; continue }
+      break
+    }
+    if (!r || !r.ok) return res.status(502).end()
+    const type = String(r.headers.get('content-type') || '')
+    if (!/^image\/(jpeg|png|webp|gif|avif)/i.test(type)) return res.status(415).end()
+    const buf = Buffer.from(await r.arrayBuffer())
+    if (buf.length > 12 * 1024 * 1024) return res.status(413).end()
+    res.set({ 'Content-Type': type, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" })
+    res.send(buf)
+  } catch (e) { res.status(502).end() }
+})
+
 module.exports = router
 module.exports._test = { readOrder, effPrice, SLIP_KEY }

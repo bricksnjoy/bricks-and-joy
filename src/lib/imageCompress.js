@@ -100,7 +100,10 @@ export function worthCompressing(bytes) {
 const API_BASE = (process.env.REACT_APP_API_URL || '/api').replace(/\/+$/, '')
 export async function fetchImageBlob(url) {
   const path = storagePathFromUrl(url)
-  const src = path ? `${API_BASE}/storage/uploads/${encodeURIComponent(path)}` : url
+  // Another site's picture comes through our shop's image relay, which only
+  // passes on pictures that are a product's photo
+  const src = path ? `${API_BASE}/storage/uploads/${encodeURIComponent(path)}`
+    : /^https?:\/\//i.test(String(url)) ? `${API_BASE}/shop/img?u=${encodeURIComponent(url)}` : url
   const res = await fetch(src)
   if (!res.ok) throw new Error(`Could not read the photo (${res.status})`)
   return res.blob()

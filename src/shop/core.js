@@ -168,7 +168,7 @@ function useTrimmed(src, on) {
     if (!trimmedCache.has(src)) {
       const job = { url: null }
       job.p = import('../lib/imageCompress').then(async ({ fetchImageBlob, enhancePhoto, storagePathFromUrl }) => {
-        if (!storagePathFromUrl(src)) return null          // another site's link: leave it
+        if (!storagePathFromUrl(src) && !/^https?:\/\//i.test(src)) return null   // not a picture we can fetch
         // Cropped to the toy, and a small picture enlarged and sharpened.
         const t = await enhancePhoto(await fetchImageBlob(src), { minSide: 1600 })
         return t ? URL.createObjectURL(t.blob) : null
@@ -309,7 +309,7 @@ export function Header() {
   const over = loc.path === '/' && !scrolled && !menu && !searchOpen
   const go = to => { setMenu(false); setSearchOpen(false); navigate(to) }
   const submit = () => { const t = term.trim(); go(t ? `/products?q=${encodeURIComponent(t)}` : '/products') }
-  const links = [['/shop-by-age', 'Shop by Age'], ['/products', 'All Toys']]
+  const links = [['/products', 'All Toys']]
   return (
     <header ref={head} className={'sh-head' + (over ? ' over' : '')}>
       <div className="sh-head-grid">
@@ -528,7 +528,7 @@ export function ShopStyles() {
   return <style>{CAR_REVEAL_CSS + `
     @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&display=swap');
     .sh * { box-sizing:border-box; }
-    .sh { font-family:'Poppins',sans-serif; background:#F2E7CB; min-height:100vh; color:#0d1b2a; display:flex; flex-direction:column; }
+    .sh { font-family:'Poppins',sans-serif; background:#FAF6EE; min-height:100vh; color:#0d1b2a; display:flex; flex-direction:column; }
     .sh button { font-family:inherit; }
     .sh a { color:inherit; }
     @keyframes shSpin{to{transform:rotate(360deg)}}
@@ -791,13 +791,13 @@ export function ShopStyles() {
     .na-price{ margin-top:3px; font-size:13px; color:#6d6458; }
     .na-price s{ margin-left:6px; color:#a59a8b; }
     .na-more{ margin-top:clamp(28px, 3vw, 40px); background:none; border:1px solid #1d1a16; color:#1d1a16; border-radius:980px; padding:12px 30px; font:inherit; font-size:14px; cursor:pointer; transition:background .2s, color .2s; }
-    .na-more:hover{ background:#1d1a16; color:#F2E7CB; }
+    .na-more:hover{ background:#1d1a16; color:#FAF6EE; }
     .na-empty{ margin-top:24px; color:#6d6458; font-size:14px; }
 
     /* The car between the shelves (see DriveOff) */
     .do{ --h:clamp(100px, 11vw, 180px); position:relative; height:calc(var(--h) * 1.5); overflow:hidden; margin:clamp(8px, 2vw, 24px) 0;
       background:linear-gradient(180deg, rgba(255,255,255,.05), transparent 30%, transparent 70%, rgba(0,0,0,.25)), #2a2520; }
-    .do::before, .do::after{ content:''; position:absolute; left:0; right:0; height:3px; background:repeating-linear-gradient(90deg, #C64F2D 0 26px, #F2E7CB 26px 52px); opacity:.85; }
+    .do::before, .do::after{ content:''; position:absolute; left:0; right:0; height:3px; background:repeating-linear-gradient(90deg, #C64F2D 0 26px, #FAF6EE 26px 52px); opacity:.85; }
     .do::before{ top:0; } .do::after{ bottom:0; }
     /* Parked half off the edge, ticking over */
     .do-car{ position:absolute; z-index:2; top:calc(var(--h) * .25); left:calc(100% - var(--h)); height:var(--h); aspect-ratio:2/1; padding:0; border:none; background:none; cursor:pointer; will-change:transform; }
@@ -818,7 +818,7 @@ export function ShopStyles() {
       -webkit-mask:linear-gradient(90deg, transparent, #000 10%); mask:linear-gradient(90deg, transparent, #000 10%); }
     .do-track.t{ top:calc(var(--h) * .34); } .do-track.b{ bottom:calc(var(--h) * .34); }
     .do-words{ position:absolute; left:0; right:0; top:50%; translate:0 -50%; display:flex; justify-content:center; align-items:center; gap:clamp(18px, 4vw, 64px); flex-wrap:wrap; padding:0 16px; }
-    .do-words span{ display:inline-flex; align-items:center; gap:9px; font-size:clamp(12.5px, 1.05vw, 15px); font-weight:500; letter-spacing:.02em; color:#F2E7CB; white-space:nowrap; }
+    .do-words span{ display:inline-flex; align-items:center; gap:9px; font-size:clamp(12.5px, 1.05vw, 15px); font-weight:500; letter-spacing:.02em; color:#FAF6EE; white-space:nowrap; }
     .do-words svg{ color:#FF8C42; flex-shrink:0; }
     .do-words i{ width:4px; height:4px; border-radius:50%; background:#C64F2D; }
     .do-hint{ position:absolute; z-index:3; right:calc(var(--h) + 16px); top:50%; translate:0 -50%; font-size:11.5px; font-weight:500; letter-spacing:.04em; color:rgba(242,231,203,.7); pointer-events:none; animation:shFade .6s 1s both; }
@@ -880,7 +880,7 @@ export function ShopStyles() {
     .pd-info::-webkit-scrollbar{ display:none; }
     .pd-col{ width:100%; max-width:470px; margin:auto; color:#1d1a16; }
     .pd-badges{ display:flex; gap:8px; margin-bottom:16px; }
-    .pd-badge{ font-size:13px; font-weight:500; padding:7px 16px; border-radius:6px; background:#1d1a16; color:#F2E7CB; }
+    .pd-badge{ font-size:13px; font-weight:500; padding:7px 16px; border-radius:6px; background:#1d1a16; color:#FAF6EE; }
     .pd-badge.new{ background:#C64F2D; color:#fff; }
     .pd-badge.sale{ background:#E24B4A; color:#fff; }
     .pd-top{ display:flex; align-items:center; justify-content:space-between; gap:12px; }

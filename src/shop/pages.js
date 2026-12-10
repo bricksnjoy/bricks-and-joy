@@ -14,7 +14,7 @@ import { netOf, sumNet } from '../lib/money'
 import { uploadImage, SLIP } from '../lib/uploadImage'
 import { readSlip } from '../lib/slipOcr'
 import CarReveal from './CarReveal'
-import Showcase, { SHOWCASE_CSS } from './Showcase'
+import Showcase, { Lineup } from './Showcase'
 import { categoryRank } from '../lib/shopCategories'
 import { POLICY_PAGES, policyText, PolicyBody, DEFAULT_BUSINESS } from './policies'
 
@@ -224,6 +224,20 @@ export const LISTS = {
   '/best-sellers': { title: 'Best sellers', sort: 'best' },
 }
 
+// A line under each category on the All Toys page
+const BLURBS = {
+  'f1 racing': 'Race-day legends, brick by brick.', 'f1 cars': 'Race-day legends, brick by brick.',
+  'supercars': 'Big, detailed and unmistakable.', 'big cars': 'Big, detailed and unmistakable.',
+  'classic & sports cars': 'Timeless curves, built to display.', 'medium cars': 'Timeless curves, built to display.',
+  'mini racers': 'Small builds. Full speed.', 'small cars': 'Small builds. Full speed.',
+  'motorbikes': 'Two wheels. Every detail.', 'motorbikes & cycles': 'Two wheels. Every detail.', 'cycles': 'Two wheels. Every detail.',
+  'bouquets': 'Flowers that never fade.', 'flower bouquets': 'Flowers that never fade.',
+  'botanicals': 'Plants that never need watering.', 'flowers': 'Plants that never need watering.',
+  'icons & display': 'Statement pieces for the shelf.',
+  'buildings': 'Little worlds to build and explore.',
+  'airplanes': 'Take flight from your shelf.', 'planes & space': 'Take flight from your shelf.',
+}
+
 export function Listing() {
   const { products, loading, loc, navigate } = useShop()
   const preset = LISTS[loc.path]
@@ -246,12 +260,30 @@ export function Listing() {
   const brands = useMemo(() => Array.from(new Set(products.map(p => p.brand).filter(Boolean))).sort(), [products])
   const cats = useMemo(() => Array.from(new Set(products.map(p => p.category).filter(Boolean))).sort((a, b) => categoryRank(a) - categoryRank(b) || a.localeCompare(b)), [products])
   const show = params.get('show') || ''
-  // One tile per collection, pictured by its newest set that has a photo
+  const at = params.get('at')
+  // One card per category: its sets, the cheapest price, and a cover — the
+  // featured set, else the dearest one with a photo (usually the showpiece)
   const colls = useMemo(() => cats.map(c => {
-    const inCat = products.filter(p => p.category === c)
-    return { name: c, n: inCat.length, pic: (inCat.find(p => p.featured && p.photo_url) || inCat.find(p => p.photo_url))?.photo_url }
+    const items = products.filter(p => p.category === c)
+    const withPic = items.filter(p => p.photo_url)
+    const cover = withPic.find(p => p.featured) || [...withPic].sort((a, b) => effPrice(b) - effPrice(a))[0] || items[0]
+    const from = Math.min(...items.map(p => effPrice(p)).filter(v => v > 0))
+    return { name: c, n: items.length, items, cover, from: isFinite(from) ? from : 0, blurb: BLURBS[c.toLowerCase()] || items.slice(0, 2).map(p => p.name).join(', ') + (items.length > 2 ? ' and more.' : '.') }
   }), [cats, products])
   const showItems = useMemo(() => show ? products.filter(p => p.category === show) : [], [show, products])
+  const openColl = (name, start) => {
+    const p = new URLSearchParams(loc.search)
+    p.set('show', name)
+    if (start != null) p.set('at', String(start)); else p.delete('at')
+    navigate(`${base}?${p.toString()}`)
+  }
+  const closeColl = () => {
+    const p = new URLSearchParams(loc.search)
+    p.delete('show'); p.delete('at')
+    navigate(`${base}${p.toString() ? '?' + p.toString() : ''}`)
+  }
+  // All Toys opens on the categories; a search, an age or a chosen category lists sets
+  const landing = !preset && !q && !cat && !age && !brand && !minP && !maxP && colls.length > 0
 
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase()
@@ -274,24 +306,17 @@ export function Listing() {
 
   const hasFilters = q || cat || brand || age || minP || maxP
   if (loading) return <Loading />
+  if (landing) return (
+    <div className="sh-wrap">
+      <Lineup colls={colls} onOpen={openColl} />
+      {showItems.length > 0 && <Showcase key={show + (at || '')} title={show} items={showItems} startAt={at != null && at !== '' ? Math.max(0, Math.min(showItems.length - 1, Number(at) || 0)) : null} onClose={closeColl} />}
+    </div>
+  )
   return (
     <div className="sh-wrap">
       <h1 className="sh-h2" style={{ fontSize: 24 }}>
         {q ? `Results for “${q}”` : age ? `Toys for ages ${age}` : cat || preset?.title || 'All toys'}
       </h1>
-
-      <style>{SHOWCASE_CSS}</style>
-      {colls.length > 1 && !q && (
-        <div className="sh-colls" role="list">
-          {colls.map(c => (
-            <button key={c.name} role="listitem" className={`sh-coll${cat === c.name ? ' on' : ''}`} onClick={() => setParam('show', c.name)}>
-              <span className="sh-coll-pic">{c.pic ? <img src={c.pic} alt="" loading="lazy" /> : <Package size={30} color="#e9b048" />}</span>
-              <span className="sh-coll-name">{c.name}</span>
-              <span className="sh-coll-n">{c.n} {c.n === 1 ? 'set' : 'sets'}</span>
-            </button>
-          ))}
-        </div>
-      )}
 
       <div className="sh-toolbar">
         <select className="sh-sel" value={cat} onChange={e => setParam('cat', e.target.value)}>
@@ -311,14 +336,14 @@ export function Listing() {
           <option value="best">Best sellers</option>
         </select>
         {hasFilters && <button className="sh-chip" onClick={() => navigate(base)}>Clear filters</button>}
-        {cat && list.length > 0 && <button className="sh-swipe" onClick={() => setParam('show', cat)}>▶ Swipe through {cat}</button>}
+        {cat && list.length > 0 && <button className="sh-swipe" onClick={() => openColl(cat)}>▶ Swipe through {cat}</button>}
         <span style={{ marginLeft: 'auto', color: '#9a9186', fontSize: 13 }}>{list.length} item{list.length === 1 ? '' : 's'}</span>
       </div>
 
       {list.length === 0 ? (
         <div className="sh-empty"><Package size={40} color="#e5dcc9" /><div style={{ marginTop: 10, fontWeight: 600 }}>Nothing matches these filters.</div></div>
       ) : <div className="sh-rack"><div className="sh-grid">{list.map(p => <ProductCard key={p.id} p={p} />)}</div></div>}
-      {showItems.length > 0 && <Showcase key={show} title={show} items={showItems} onClose={() => setParam('show', '')} />}
+      {showItems.length > 0 && <Showcase key={show + (at || '')} title={show} items={showItems} startAt={at != null && at !== '' ? Math.max(0, Math.min(showItems.length - 1, Number(at) || 0)) : null} onClose={closeColl} />}
     </div>
   )
 }

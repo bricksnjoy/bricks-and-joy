@@ -1,17 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { X, ChevronLeft, ChevronRight, LayoutGrid } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { X, ChevronLeft, ChevronRight, LayoutGrid, Package } from 'lucide-react'
 import { useShop, money, effPrice, onSale } from './core'
 
-// A collection, one toy at a time, full screen. It opens on the whole row of
-// them under the collection's name; choose one and it slides in large, on a
-// backdrop coloured from the toy itself, with the collection's name written
-// huge behind it. Arrows, a swipe, the keyboard or the dots move along.
+// The shop's collections.
 //
-// Our photos are toys on white. On a coloured backdrop the white has to go, so
-// each photo is cut out in the browser: the white that touches the picture's
-// edge is made see-through (white inside the toy stays), and the toy's own
-// strongest colour is taken for the backdrop. Photos from another site cannot
-// be read, so those keep a soft white card instead.
+//   Lineup    — the All Toys page: one large card per category, side by side
+//               like a phone maker's model lineup, each showing its best set.
+//   Showcase  — a category, full screen: its sets in a row on a backdrop in
+//               the collection's colour, and then one at a time, large, with
+//               the name written huge behind it. Arrows, a swipe, the keyboard
+//               or the dots move along.
+//
+// Every photo is made ready in the browser: enlarged and sharpened when small,
+// cut out of its white background (the white that touches the picture's edge
+// becomes see-through; white inside the toy stays), and cropped tight to the
+// toy, so every toy shows at the same size. The toy's strongest colour is
+// picked out for its backdrop. Photos on other sites come through the shop's
+// image relay so their pixels can be read too.
 
 const cutCache = new Map()
 
@@ -30,24 +36,25 @@ function rgbToHsl(r, g, b) {
 }
 
 async function makeCutout(src) {
-  const { fetchImageBlob, enhancePhoto, storagePathFromUrl } = await import('../lib/imageCompress')
-  if (!storagePathFromUrl(src)) return null
+  const { fetchImageBlob, enhancePhoto } = await import('../lib/imageCompress')
   const raw = await fetchImageBlob(src)
-  const better = await enhancePhoto(raw, { minSide: 1400, maxDim: 1600 }).catch(() => null)
-  const bmp = await createImageBitmap(better?.blob || raw)
-  const scale = Math.min(1, 1400 / Math.max(bmp.width, bmp.height))
+  const better = await enhancePhoto(raw, { minSide: 1600, maxDim: 2000, minGain: 0.02 }).catch(() => null)
+  const bmp = await createImageBitmap(better?.blob || raw, { imageOrientation: 'from-image' })
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height))
   const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale)
   const c = document.createElement('canvas')
   c.width = w; c.height = h
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', { willReadFrequently: true })
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(bmp, 0, 0, w, h)
+  bmp.close?.()
   const img = ctx.getImageData(0, 0, w, h)
   const d = img.data
   const N = w * h
-  // Paper white: light and colourless
+  // Paper: light and colourless (a little grey allowed — studio white rarely is pure)
   const paper = i => {
     const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]
-    return d[i * 4 + 3] < 24 || (Math.min(r, g, b) > 226 && Math.max(r, g, b) - Math.min(r, g, b) < 22)
+    return d[i * 4 + 3] < 24 || (Math.min(r, g, b) > 218 && Math.max(r, g, b) - Math.min(r, g, b) < 26)
   }
   const bg = new Uint8Array(N)
   const stack = new Int32Array(N)
@@ -62,26 +69,33 @@ async function makeCutout(src) {
     if (i >= w) seed(i - w)
     if (i < N - w) seed(i + w)
   }
-  const cleared = bg.reduce((a, v) => a + v, 0)
-  if (cleared < N * 0.04) return { url: URL.createObjectURL(better?.blob || raw), color: null, cut: false }
-  // Clear the background; soften the pixels along its edge so the toy isn't jagged
+  // Clear the paper; soften the toy's rim so it isn't jagged; find the toy's box
   const hues = new Float64Array(36)
+  let x0 = w, y0 = h, x1 = -1, y1 = -1
   for (let i = 0; i < N; i++) {
     if (bg[i]) { d[i * 4 + 3] = 0; continue }
-    const x = i % w
-    const nearBg = (x > 0 && bg[i - 1]) || (x < w - 1 && bg[i + 1]) || (i >= w && bg[i - w]) || (i < N - w && bg[i + w])
+    const x = i % w, y = (i - x) / w
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
     const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]
+    const nearBg = (x > 0 && bg[i - 1]) || (x < w - 1 && bg[i + 1]) || (i >= w && bg[i - w]) || (i < N - w && bg[i + w])
     if (nearBg) {
       const light = Math.min(r, g, b)
-      if (light > 200) d[i * 4 + 3] = Math.round(255 * Math.max(0.25, (255 - light) / 55))
+      if (light > 190) d[i * 4 + 3] = Math.round(255 * Math.max(0.2, (255 - light) / 65))
     }
     if ((i & 3) === 0) {
       const [hh, s, l] = rgbToHsl(r, g, b)
       if (s > 0.25 && l > 0.12 && l < 0.85) hues[Math.floor(hh / 10) % 36] += s * (1 - Math.abs(l - 0.5))
     }
   }
+  if (x1 < 0) return null
   ctx.putImageData(img, 0, 0)
-  // The strongest hue, smoothed with its neighbours
+  // Crop tight to the toy (a hair of room for the shadow), so all toys share one size
+  const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.02)
+  const cx = Math.max(0, x0 - pad), cy = Math.max(0, y0 - pad)
+  const cw = Math.min(w - cx, x1 - x0 + 1 + pad * 2), ch = Math.min(h - cy, y1 - y0 + 1 + pad * 2)
+  const out = document.createElement('canvas')
+  out.width = cw; out.height = ch
+  out.getContext('2d').drawImage(c, cx, cy, cw, ch, 0, 0, cw, ch)
   let best = -1, bestV = 0
   for (let k = 0; k < 36; k++) {
     const v = hues[k] + 0.5 * (hues[(k + 35) % 36] + hues[(k + 1) % 36])
@@ -89,53 +103,57 @@ async function makeCutout(src) {
   }
   const total = hues.reduce((a, v) => a + v, 0)
   const color = best >= 0 && bestV > total * 0.08 ? best * 10 + 5 : null
-  const blob = await new Promise(r => c.toBlob(r, 'image/png'))
-  return { url: URL.createObjectURL(blob), color, cut: true }
+  const blob = await new Promise(r => out.toBlob(r, 'image/png'))
+  return { url: URL.createObjectURL(blob), color }
 }
 
-function useCutout(src) {
+function job(src) {
+  if (!src) return null
+  if (!cutCache.has(src)) {
+    const j = { res: undefined }
+    j.p = makeCutout(src).catch(() => null).then(r => { j.res = r; return r })
+    cutCache.set(src, j)
+  }
+  return cutCache.get(src)
+}
+
+export function useCutout(src) {
   const [res, setRes] = useState(() => (src && cutCache.get(src)?.res) || null)
   useEffect(() => {
-    if (!src) return
+    const j = job(src)
+    if (!j) return
     let live = true
-    if (!cutCache.has(src)) {
-      const job = { res: null }
-      job.p = makeCutout(src).catch(() => null).then(r => { job.res = r; return r })
-      cutCache.set(src, job)
-    }
-    const job = cutCache.get(src)
-    if (job.res) setRes(job.res)
-    else { setRes(null); job.p.then(r => { if (live) setRes(r) }) }
+    if (j.res !== undefined) setRes(j.res)
+    else { setRes(null); j.p.then(r => { if (live) setRes(r) }) }
     return () => { live = false }
   }, [src])
   return res
 }
 
-// Start the work for photos the shopper is about to see
-const warm = src => { if (src && !cutCache.has(src)) { const job = { res: null }; job.p = makeCutout(src).catch(() => null).then(r => { job.res = r; return r }); cutCache.set(src, job) } }
-
 // A calm, deep backdrop for each toy, from its own colour where we know it
 const FALLBACK_HUES = [350, 18, 145, 210, 265, 40, 190, 320]
-const backdrop = (hue, i) => {
+export const backdrop = (hue, i = 0) => {
   const h = hue == null ? FALLBACK_HUES[i % FALLBACK_HUES.length] : hue
-  return { base: `hsl(${h} 46% 26%)`, glow: `hsl(${h} 58% 40%)`, ink: `hsl(${h} 60% 62% / .16)` }
+  return { base: `hsl(${h} 46% 24%)`, glow: `hsl(${h} 55% 38%)`, ink: `hsl(${h} 60% 62% / .16)`, soft: `linear-gradient(160deg, hsl(${h} 45% 93%), hsl(${h} 40% 82%))` }
 }
 
-function Toy({ p, className, onClick }) {
-  const cut = useCutout(p.photo_url)
-  if (!p.photo_url) return <div className={`${className} sc-nopic`} onClick={onClick}>{p.name}</div>
-  const url = cut?.url || p.photo_url
+// The toy, cut out. Until it's ready the photo shows faintly, then the cutout fades in.
+export function Toy({ p, src, className = '', onClick }) {
+  const url0 = src || p?.photo_url
+  const cut = useCutout(url0)
+  if (!url0) return <div className={`${className} sc-nopic`} onClick={onClick}><Package size={40} strokeWidth={1.2} /></div>
   return (
-    <div className={`${className}${cut?.cut ? ' is-cut' : ' is-card'}`} onClick={onClick}>
-      <img src={url} alt={p.name} draggable={false} />
+    <div className={`${className} sc-toy${cut ? ' is-cut' : ' is-wait'}`} onClick={onClick}>
+      <img src={cut?.url || url0} alt={p?.name || ''} draggable={false} />
     </div>
   )
 }
 
-export default function Showcase({ title, items, onClose }) {
+// ── One category, full screen ────────────────────────────────────────────────
+export default function Showcase({ title, items, onClose, startAt = null }) {
   const { addToCart, navigate } = useShop()
-  const [mode, setMode] = useState('row')         // 'row' | 'one'
-  const [idx, setIdx] = useState(0)
+  const [mode, setMode] = useState(startAt == null ? 'row' : 'one')
+  const [idx, setIdx] = useState(startAt || 0)
   const [dir, setDir] = useState(1)
   const [hues, setHues] = useState({})
   const touch = useRef(null)
@@ -146,8 +164,7 @@ export default function Showcase({ title, items, onClose }) {
   // Learn each toy's colour as its cutout arrives
   useEffect(() => {
     let live = true
-    items.forEach(it => { warm(it.photo_url) })
-    items.forEach(it => cutCache.get(it.photo_url)?.p?.then(r => { if (live && r) setHues(h => (h[it.id] === r.color ? h : { ...h, [it.id]: r.color })) }))
+    items.forEach(it => job(it.photo_url)?.p.then(r => { if (live && r) setHues(h => (h[it.id] === r.color ? h : { ...h, [it.id]: r.color })) }))
     return () => { live = false }
   }, [items])
 
@@ -156,21 +173,21 @@ export default function Showcase({ title, items, onClose }) {
     setDir(step >= 0 ? 1 : -1)
     setIdx(i => (i + step + count) % count)
   }, [count])
-  const pick = i => { setDir(i >= idx ? 1 : -1); setIdx(i); setMode('one') }
+  const pick = i => { setDir(1); setIdx(i); setMode('one') }
 
   useEffect(() => {
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const key = e => {
-      if (e.key === 'Escape') { if (mode === 'one') setMode('row'); else onClose() }
+      if (e.key === 'Escape') { if (mode === 'one' && startAt == null) setMode('row'); else onClose() }
       if (mode === 'one' && e.key === 'ArrowRight') go(1)
       if (mode === 'one' && e.key === 'ArrowLeft') go(-1)
     }
     window.addEventListener('keydown', key)
     return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', key) }
-  }, [mode, go, onClose])
+  }, [mode, go, onClose, startAt])
 
-  const onDown = e => { touch.current = { x: e.clientX, y: e.clientY, t: Date.now() } }
+  const onDown = e => { touch.current = { x: e.clientX, y: e.clientY } }
   const onUp = e => {
     const s = touch.current; touch.current = null
     if (!s || mode !== 'one') return
@@ -180,18 +197,21 @@ export default function Showcase({ title, items, onClose }) {
 
   const word = useMemo(() => String(title || '').toUpperCase(), [title])
   if (!count) return null
-  const look = mode === 'one' ? backdrop(hues[p.id], idx) : { base: '#f3efe8', glow: '#ffffff', ink: 'rgba(30,20,10,.06)' }
+  // The row takes the colour of the category's first set; one set, its own colour
+  const firstHue = items.map(it => hues[it.id]).find(h => h != null)
+  const look = mode === 'one' ? backdrop(hues[p.id], idx) : backdrop(firstHue, 0)
   const sale = onSale(p)
 
-  return (
+  return createPortal(
     <div className={`sc-root sc-${mode}`} role="dialog" aria-label={title}
       style={{ '--sc-base': look.base, '--sc-glow': look.glow, '--sc-ink': look.ink }}
       onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => { touch.current = null }}>
+      <style>{SHOWCASE_CSS}</style>
       <div className="sc-word" aria-hidden="true">{word}</div>
 
       <div className="sc-top">
         {mode === 'one'
-          ? <button className="sc-btn sc-back" onClick={() => setMode('row')}><LayoutGrid size={16} /> All {title}</button>
+          ? <button className="sc-btn" onClick={() => setMode('row')}><LayoutGrid size={16} /> All {title}</button>
           : <span className="sc-kicker">{count} {count === 1 ? 'set' : 'sets'}</span>}
         <button className="sc-btn sc-close" aria-label="Close" onClick={onClose}><X size={20} /></button>
       </div>
@@ -200,7 +220,7 @@ export default function Showcase({ title, items, onClose }) {
         <div className="sc-rowwrap">
           <div className="sc-eyebrow">Bricks &amp; Joy collection</div>
           <h2 className="sc-title">{title}</h2>
-          <div className="sc-row">
+          <div className={`sc-row${count > 4 ? ' many' : ''}`}>
             {items.map((it, i) => (
               <button key={it.id} className="sc-tile" onClick={() => pick(i)} style={{ animationDelay: `${Math.min(i, 10) * 60}ms` }}>
                 <Toy p={it} className="sc-tile-pic" />
@@ -214,7 +234,8 @@ export default function Showcase({ title, items, onClose }) {
       ) : (
         <>
           <div className="sc-stage">
-            <Toy key={p.id} p={p} className={`sc-hero ${dir > 0 ? 'from-right' : 'from-left'}`} onClick={() => { if (Date.now() - swiped.current > 400) navigate(`/product/${p.id}`) }} />
+            <Toy key={p.id} p={p} className={`sc-hero ${dir > 0 ? 'from-right' : 'from-left'}`}
+              onClick={() => { if (Date.now() - swiped.current > 400) navigate(`/product/${p.id}`) }} />
           </div>
           <div className="sc-info" key={`i${p.id}`}>
             <div className="sc-count">{title} · {String(idx + 1).padStart(2, '0')} / {String(count).padStart(2, '0')}</div>
@@ -231,75 +252,159 @@ export default function Showcase({ title, items, onClose }) {
             </div>}
           </div>
           {count > 1 && <>
-          <button className="sc-side sc-prev" aria-label="Previous" onClick={() => go(-1)}><ChevronLeft size={34} strokeWidth={1.3} /></button>
-          <button className="sc-side sc-next" aria-label="Next" onClick={() => go(1)}><ChevronRight size={34} strokeWidth={1.3} /></button>
+            <button className="sc-side sc-prev" aria-label="Previous" onClick={() => go(-1)}><ChevronLeft size={36} strokeWidth={1.2} /></button>
+            <button className="sc-side sc-next" aria-label="Next" onClick={() => go(1)}><ChevronRight size={36} strokeWidth={1.2} /></button>
           </>}
         </>
       )}
-    </div>
+    </div>,
+    document.body
   )
 }
 
+// ── The All Toys page: the lineup of categories ──────────────────────────────
+export function Lineup({ colls, onOpen }) {
+  const track = useRef(null)
+  const [edge, setEdge] = useState({ start: true, end: false })
+  const measure = () => {
+    const t = track.current
+    if (!t) return
+    setEdge({ start: t.scrollLeft < 8, end: t.scrollLeft + t.clientWidth > t.scrollWidth - 8 })
+  }
+  useEffect(() => { measure(); window.addEventListener('resize', measure); return () => window.removeEventListener('resize', measure) }, [colls.length])
+  const step = d => {
+    const t = track.current
+    if (!t) return
+    const card = t.querySelector('.ln-card')
+    t.scrollBy({ left: d * ((card?.offsetWidth || 300) + 18) * (window.innerWidth > 900 ? 2 : 1), behavior: 'smooth' })
+  }
+  return (
+    <section className="ln">
+      <style>{SHOWCASE_CSS}</style>
+      <div className="ln-head">
+        <h1 className="ln-title">Explore the collection.</h1>
+        <span className="ln-sub">{colls.reduce((a, c) => a + c.n, 0)} sets in {colls.length} collections</span>
+      </div>
+      <div className="ln-track" ref={track} onScroll={measure}>
+        {colls.map((c, i) => <LineupCard key={c.name} c={c} i={i} onOpen={onOpen} />)}
+      </div>
+      <div className="ln-arrows">
+        <button aria-label="Previous" disabled={edge.start} onClick={() => step(-1)}><ChevronLeft size={20} /></button>
+        <button aria-label="Next" disabled={edge.end} onClick={() => step(1)}><ChevronRight size={20} /></button>
+      </div>
+    </section>
+  )
+}
+
+function LineupCard({ c, i, onOpen }) {
+  const cut = useCutout(c.cover?.photo_url)
+  const look = backdrop(cut?.color, i)
+  return (
+    <article className="ln-card" style={{ animationDelay: `${Math.min(i, 8) * 70}ms` }}>
+      <button className="ln-pic" style={{ background: look.soft }} onClick={() => onOpen(c.name)} aria-label={`Explore ${c.name}`}>
+        <Toy p={c.cover} className="ln-toy" />
+      </button>
+      <div className="ln-dots" aria-hidden="true">
+        {c.items.slice(0, 5).map(it => <MiniDot key={it.id} p={it} />)}
+        {c.items.length > 5 && <span className="ln-more">+{c.items.length - 5}</span>}
+      </div>
+      <h2 className="ln-name">{c.name}</h2>
+      <p className="ln-blurb">{c.blurb}</p>
+      <p className="ln-from">{c.n} {c.n === 1 ? 'set' : 'sets'} · from {money(c.from)}</p>
+      <div className="ln-btns">
+        <button className="ln-explore" onClick={() => onOpen(c.name)}>Explore</button>
+        <button className="ln-swipe" onClick={() => onOpen(c.name, 0)}>Swipe through ›</button>
+      </div>
+    </article>
+  )
+}
+
+function MiniDot({ p }) {
+  return <span className="ln-dot">{p.photo_url ? <img src={p.photo_url} alt="" loading="lazy" /> : null}</span>
+}
+
 export const SHOWCASE_CSS = `
-.sc-root{position:fixed;inset:0;z-index:400;overflow:hidden;color:#fff;background:radial-gradient(120% 90% at 50% 40%,var(--sc-glow) 0%,var(--sc-base) 62%);transition:background .7s ease;touch-action:pan-y;user-select:none;-webkit-user-select:none;font-family:inherit;animation:scFade .35s ease}
-.sc-root.sc-row{color:#1d1a16;overflow-y:auto}
+.sc-root{position:fixed;inset:0;z-index:400;overflow:hidden;color:#fff;background:radial-gradient(120% 90% at 50% 40%,var(--sc-glow) 0%,var(--sc-base) 62%);transition:background .7s ease;touch-action:pan-y;user-select:none;-webkit-user-select:none;font-family:'Poppins',system-ui,sans-serif;animation:scFade .35s ease}
+.sc-root.sc-row{overflow-y:auto}
 @keyframes scFade{from{opacity:0}to{opacity:1}}
 .sc-word{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);white-space:nowrap;font-weight:900;letter-spacing:-.02em;line-height:.85;font-size:clamp(90px,19vw,330px);color:var(--sc-ink);pointer-events:none;transition:color .7s ease}
-.sc-row .sc-word{top:62%}
+.sc-row .sc-word{top:60%}
 .sc-top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:18px 22px;z-index:3}
-.sc-btn{display:inline-flex;align-items:center;gap:7px;border:1px solid currentColor;border-color:rgba(127,127,127,.35);background:rgba(255,255,255,.08);color:inherit;border-radius:999px;padding:8px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;backdrop-filter:blur(6px)}
+.sc-btn{display:inline-flex;align-items:center;gap:7px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.1);color:#fff;border-radius:999px;padding:8px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;backdrop-filter:blur(6px)}
 .sc-close{padding:8px}
-.sc-kicker{font-size:12px;letter-spacing:.18em;text-transform:uppercase;opacity:.6;font-weight:700}
-.sc-rowwrap{position:relative;z-index:2;min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:80px 0 40px}
-.sc-eyebrow{font-size:11.5px;letter-spacing:.24em;text-transform:uppercase;opacity:.55;font-weight:700}
-.sc-title{font-size:clamp(26px,3.6vw,44px);letter-spacing:.06em;text-transform:uppercase;font-weight:500;margin:8px 0 26px;text-align:center}
-.sc-row{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;padding:6px max(22px,calc(50vw - 560px)) 14px;max-width:100vw;box-sizing:border-box;scrollbar-width:none}
-.sc-row::-webkit-scrollbar{display:none}
-.sc-row>:first-child{margin-left:auto}.sc-row>:last-child{margin-right:auto}
-.sc-tile{flex:0 0 auto;width:clamp(170px,22vw,240px);scroll-snap-align:center;border:0;background:none;padding:0;cursor:pointer;font:inherit;color:inherit;display:flex;flex-direction:column;align-items:center;gap:6px;animation:scRise .55s cubic-bezier(.2,.8,.2,1) both}
+.sc-kicker{font-size:12px;letter-spacing:.18em;text-transform:uppercase;opacity:.7;font-weight:700}
+.sc-rowwrap{position:relative;z-index:2;width:100%;min-height:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:84px 0 40px}
+.sc-eyebrow{font-size:11.5px;letter-spacing:.24em;text-transform:uppercase;opacity:.7;font-weight:700;text-align:center}
+.sc-title{font-size:clamp(28px,4vw,52px);letter-spacing:.06em;text-transform:uppercase;font-weight:600;margin:8px 0 30px;text-align:center}
+.sc-row{width:100%;box-sizing:border-box;display:flex;justify-content:center;gap:clamp(14px,2vw,28px);padding:6px 24px 14px}
+.sc-row.many{justify-content:flex-start;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.sc-row.many::-webkit-scrollbar{display:none}
+.sc-row.many>:first-child{margin-left:auto}.sc-row.many>:last-child{margin-right:auto}
+.sc-tile{flex:0 0 auto;width:clamp(200px,22vw,300px);scroll-snap-align:center;border:0;background:none;padding:0;cursor:pointer;font:inherit;color:#fff;display:flex;flex-direction:column;align-items:center;gap:6px;animation:scRise .55s cubic-bezier(.2,.8,.2,1) both}
 @keyframes scRise{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
-.sc-tile-pic{width:100%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.sc-tile-pic{width:100%;aspect-ratio:1;transition:transform .35s cubic-bezier(.2,.8,.2,1)}
 .sc-tile:hover .sc-tile-pic{transform:translateY(-8px) scale(1.04)}
-.sc-tile-pic img{max-width:100%;max-height:100%;object-fit:contain;filter:drop-shadow(0 14px 16px rgba(0,0,0,.18))}
-.sc-tile-pic.is-card{background:#fff;border-radius:16px}
-.sc-tile-name{font-size:13.5px;font-weight:700;text-align:center;line-height:1.25}
-.sc-tile-price{font-size:12.5px;opacity:.6;font-weight:600}
-.sc-hint{margin-top:18px;font-size:12px;opacity:.5;letter-spacing:.06em}
-.sc-stage{position:absolute;left:0;right:0;top:70px;bottom:clamp(190px,30vh,240px);display:flex;align-items:center;justify-content:center;z-index:2;pointer-events:none}
-.sc-hero{height:88%;width:min(86vw,860px);display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer}
-.sc-hero img{max-width:100%;max-height:100%;object-fit:contain;filter:drop-shadow(0 30px 30px rgba(0,0,0,.35));pointer-events:none}
-.sc-hero.is-card img{background:#fff;border-radius:20px;padding:4%;box-sizing:border-box}
+.sc-tile-name{font-size:14px;font-weight:700;text-align:center;line-height:1.25;margin-top:4px}
+.sc-tile-price{font-size:13px;opacity:.75;font-weight:600}
+.sc-hint{margin-top:22px;font-size:12px;opacity:.6;letter-spacing:.06em}
+.sc-toy{display:flex;align-items:center;justify-content:center}
+.sc-toy img{width:100%;height:100%;object-fit:contain;transition:opacity .4s ease,filter .4s ease}
+.sc-toy.is-cut img{filter:drop-shadow(0 18px 22px rgba(0,0,0,.35))}
+.sc-toy.is-wait img{opacity:0}
+.sc-nopic{display:flex;align-items:center;justify-content:center;opacity:.5}
+.sc-stage{position:absolute;left:0;right:0;top:70px;bottom:clamp(190px,28vh,236px);display:flex;align-items:center;justify-content:center;z-index:2;pointer-events:none}
+.sc-hero{height:100%;width:min(88vw,1100px);pointer-events:auto;cursor:pointer}
+.sc-hero.is-cut img{filter:drop-shadow(0 34px 34px rgba(0,0,0,.4))}
 .sc-hero.from-right{animation:scInR .65s cubic-bezier(.2,.8,.2,1)}
 .sc-hero.from-left{animation:scInL .65s cubic-bezier(.2,.8,.2,1)}
 @keyframes scInR{from{opacity:0;transform:translateX(42vw) rotate(4deg) scale(.9)}to{opacity:1;transform:none}}
 @keyframes scInL{from{opacity:0;transform:translateX(-42vw) rotate(-4deg) scale(.9)}to{opacity:1;transform:none}}
-.sc-nopic{font-size:22px;font-weight:700;opacity:.7}
 .sc-info{position:absolute;left:0;right:0;bottom:0;padding:0 20px clamp(18px,4vh,34px);display:flex;flex-direction:column;align-items:center;text-align:center;z-index:3;animation:scRise .5s .08s cubic-bezier(.2,.8,.2,1) both}
-.sc-count{font-size:11px;letter-spacing:.22em;text-transform:uppercase;opacity:.65;font-weight:700}
+.sc-count{font-size:11px;letter-spacing:.22em;text-transform:uppercase;opacity:.7;font-weight:700}
 .sc-name{font-size:clamp(18px,2.4vw,26px);letter-spacing:.08em;text-transform:uppercase;font-weight:600;margin-top:6px;max-width:760px}
-.sc-price{font-size:14px;opacity:.85;margin-top:4px;font-weight:600}
+.sc-price{font-size:14px;opacity:.9;margin-top:4px;font-weight:600}
 .sc-price s{opacity:.55;margin-left:8px;font-weight:400}
 .sc-actions{display:flex;align-items:center;gap:14px;margin-top:14px}
 .sc-nav{width:38px;height:38px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .sc-add{border:0;border-radius:999px;background:#fff;color:#1d1a16;font:inherit;font-weight:800;font-size:13px;letter-spacing:.08em;text-transform:uppercase;padding:12px 26px;cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.25)}
 .sc-add:active{transform:scale(.97)}
-.sc-more{margin-top:10px;background:none;border:0;color:#fff;opacity:.7;font:inherit;font-size:12.5px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.sc-more{margin-top:10px;background:none;border:0;color:#fff;opacity:.75;font:inherit;font-size:12.5px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .sc-dots{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap;justify-content:center;max-width:80vw}
 .sc-dots button{width:18px;height:3px;border:0;border-radius:2px;background:rgba(255,255,255,.3);padding:0;cursor:pointer;transition:all .3s}
 .sc-dots button.on{width:34px;background:#fff}
-.sc-side{position:absolute;top:44%;transform:translateY(-50%);z-index:3;background:none;border:0;color:#fff;opacity:.55;cursor:pointer;padding:14px}
+.sc-side{position:absolute;top:44%;transform:translateY(-50%);z-index:3;background:none;border:0;color:#fff;opacity:.6;cursor:pointer;padding:14px}
 .sc-side:hover{opacity:1}
 .sc-prev{left:max(6px,2vw)}
 .sc-next{right:max(6px,2vw)}
-@media (max-width:640px){.sc-side{display:none}.sc-word{top:38%}.sc-stage{bottom:230px}}
-.sh-colls{display:flex;gap:12px;overflow-x:auto;padding:4px 2px 14px;margin-bottom:6px;scrollbar-width:none}
-.sh-colls::-webkit-scrollbar{display:none}
-.sh-coll{flex:0 0 auto;width:150px;border:1px solid #efe6d6;background:#fff;border-radius:16px;padding:10px 10px 12px;cursor:pointer;font:inherit;display:flex;flex-direction:column;align-items:center;gap:6px;transition:transform .2s,box-shadow .2s;color:#1d1a16}
-.sh-coll:hover{transform:translateY(-3px);box-shadow:0 10px 22px rgba(80,50,10,.1)}
-.sh-coll.on{border-color:#f5a623;box-shadow:0 0 0 2px #f5a62355}
-.sh-coll-pic{width:100%;height:96px;display:flex;align-items:center;justify-content:center}
-.sh-coll-pic img{max-width:100%;max-height:100%;object-fit:contain}
-.sh-coll-name{font-weight:800;font-size:13.5px}
-.sh-coll-n{font-size:11.5px;color:#9a9186;font-weight:600}
-.sh-swipe{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:999px;background:#1d1a16;color:#fff;font:inherit;font-weight:700;font-size:13px;padding:9px 16px;cursor:pointer}
+@media (max-width:640px){.sc-side{display:none}.sc-word{top:38%}.sc-stage{bottom:230px}.sc-tile{width:62vw}.sc-row{justify-content:flex-start;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.sc-row>:first-child{margin-left:auto}.sc-row>:last-child{margin-right:auto}}
+
+.ln{padding:clamp(28px,5vw,64px) 0 40px}
+.ln-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:28px}
+.ln-title{font-size:clamp(30px,4.2vw,52px);font-weight:700;letter-spacing:-.02em;margin:0;color:#1d1d1f;line-height:1.05}
+.ln-sub{font-size:14px;color:#6e6e73;font-weight:500}
+.ln-track{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:4px 2px 18px;margin:0 -2px}
+.ln-track::-webkit-scrollbar{display:none}
+.ln-card{flex:0 0 auto;width:clamp(260px,26vw,320px);scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;text-align:center;animation:scRise .6s cubic-bezier(.2,.8,.2,1) both}
+.ln-pic{width:100%;aspect-ratio:29/31;border:0;border-radius:22px;padding:9%;box-sizing:border-box;cursor:pointer;display:block;transition:transform .35s cubic-bezier(.2,.8,.2,1),box-shadow .35s}
+.ln-pic:hover{transform:translateY(-4px);box-shadow:0 18px 40px rgba(40,30,10,.14)}
+.ln-toy{width:100%;height:100%}
+.ln-toy.is-cut img{filter:drop-shadow(0 16px 18px rgba(0,0,0,.22))}
+.ln-pic:hover .ln-toy img{transform:scale(1.04)}
+.ln-toy img{transition:transform .5s cubic-bezier(.2,.8,.2,1),opacity .4s}
+.ln-dots{display:flex;gap:6px;align-items:center;justify-content:center;margin:16px 0 6px;min-height:22px}
+.ln-dot{width:22px;height:22px;border-radius:50%;overflow:hidden;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.08);display:inline-flex}
+.ln-dot img{width:100%;height:100%;object-fit:cover}
+.ln-more{font-size:11px;color:#86868b;font-weight:600}
+.ln-name{font-size:clamp(22px,2vw,28px);font-weight:700;letter-spacing:-.01em;margin:6px 0 4px;color:#1d1d1f}
+.ln-blurb{font-size:14.5px;font-weight:600;color:#1d1d1f;margin:0;line-height:1.35;min-height:2.7em;max-width:270px}
+.ln-from{font-size:13px;color:#6e6e73;margin:10px 0 18px}
+.ln-btns{display:flex;align-items:center;gap:18px}
+.ln-explore{border:0;border-radius:999px;background:#0071e3;color:#fff;font:inherit;font-weight:600;font-size:15px;padding:11px 22px;cursor:pointer}
+.ln-explore:hover{background:#0077ed}
+.ln-swipe{border:0;background:none;color:#0066cc;font:inherit;font-size:15px;cursor:pointer;padding:0}
+.ln-swipe:hover{text-decoration:underline}
+.ln-arrows{display:flex;justify-content:flex-end;gap:12px;margin-top:6px}
+.ln-arrows button{width:38px;height:38px;border-radius:50%;border:0;background:rgba(0,0,0,.08);color:#1d1d1f;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.ln-arrows button:disabled{opacity:.35;cursor:default}
+@media (max-width:640px){.ln-card{width:78vw}.ln-arrows{display:none}}
 `
