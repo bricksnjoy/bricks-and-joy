@@ -366,8 +366,8 @@ const usePhone = () => {
 // Where a set sits in the row by its distance from the middle: left edge of
 // its centre and width, as shares of the row, and how far it fades
 const SLOTS = {
-  wide:  { 0: [0, 30, 1], 1: [27, 18.6, 1], 2: [44.1, 12, 0.9] },
-  phone: { 0: [0, 56, 1], 1: [44, 30, 0.95] },
+  wide:  { 0: [0, 38, 1], 1: [30.5, 17, 0.95], 2: [45.5, 10.5, 0.8] },
+  phone: { 0: [0, 68, 1], 1: [46, 25, 0.9] },
 }
 
 export function Lineup({ colls, onOpen }) {
@@ -532,15 +532,23 @@ export const SHOWCASE_CSS = `
 .ln-name{font-size:clamp(26px,3.4vw,46px);letter-spacing:.06em;text-transform:uppercase;font-weight:600;margin:8px 0 0;line-height:1.1}
 .ln-name button{all:unset;cursor:pointer;text-underline-offset:6px;text-decoration-thickness:2px}
 .ln-name button:hover,.ln-name button:focus-visible{text-decoration-line:underline}
-.ln-row{position:relative;z-index:3;width:min(calc(100% - 150px),1180px);height:clamp(190px,24vw,330px);margin-top:clamp(10px,2vw,26px);touch-action:pan-y;animation:scFade .45s ease}
-.ln-item{position:absolute;top:50%;transform:translate(-50%,-50%);aspect-ratio:4/3;border:0;background:none;padding:0;cursor:pointer;transition:left .55s cubic-bezier(.2,.8,.2,1),width .55s cubic-bezier(.2,.8,.2,1),opacity .45s ease}
+.ln-row{position:relative;z-index:3;width:min(calc(100% - 150px),1180px);height:clamp(220px,28vw,390px);margin-top:clamp(10px,2vw,26px);touch-action:pan-y;animation:scFade .45s ease}
+.ln-item{position:absolute;top:50%;transform:translate(-50%,-50%);aspect-ratio:4/3;border:0;background:none;padding:0;cursor:pointer;filter:brightness(.88) saturate(.9);transition:left .9s cubic-bezier(.22,1,.36,1),width .9s cubic-bezier(.22,1,.36,1),opacity .7s ease,filter .7s ease}
+.ln-item.mid{filter:none}
+.ln-item.mid .ln-toy{animation:lnFloat 5s ease-in-out infinite}
+@keyframes lnFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+.ln-word{animation:lnWord 1.1s cubic-bezier(.22,1,.36,1) both}
+@keyframes lnWord{from{opacity:0;letter-spacing:.06em}to{opacity:1}}
+@supports (animation-timeline: view()){.ln-panel{animation:lnReveal linear both;animation-timeline:view();animation-range:entry 0% entry 55%}}
+@keyframes lnReveal{from{opacity:.25;transform:translateY(70px) scale(.96)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.ln-item,.ln-item.mid .ln-toy,.ln-word,.ln-panel,.ln-info{animation:none!important;transition:none!important}}
 .ln-item.jump{transition:none}
 .ln-toy{width:100%;height:100%}
 .ln-toy.is-cut img{filter:drop-shadow(0 16px 18px rgba(0,0,0,.35))}
 .ln-item.mid .ln-toy.is-cut img{filter:drop-shadow(0 28px 28px rgba(0,0,0,.42))}
 .ln-item.mid:hover .ln-toy img{transform:scale(1.04)}
-.ln-toy img{transition:transform .5s cubic-bezier(.2,.8,.2,1),opacity .4s}
-.ln-info{position:relative;z-index:3;text-align:center;margin-top:clamp(6px,1.2vw,14px);animation:scRise .45s cubic-bezier(.2,.8,.2,1) both;padding:0 20px}
+.ln-toy img{transition:transform .7s cubic-bezier(.22,1,.36,1),opacity .5s}
+.ln-info{position:relative;z-index:3;text-align:center;margin-top:clamp(6px,1.2vw,14px);animation:scRise .8s cubic-bezier(.22,1,.36,1) .12s both;padding:0 20px}
 .ln-iname{font-size:clamp(15px,1.4vw,18px);font-weight:700;letter-spacing:.02em}
 .ln-iprice{font-size:14px;opacity:.85;margin-top:3px;font-weight:600}
 .ln-iprice s{opacity:.55;margin-left:8px;font-weight:400}
