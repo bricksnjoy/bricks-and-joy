@@ -443,14 +443,14 @@ const POLICY_LINKS = [
 // ── slide-out cart / bag ────────────────────────────────────────────────────────
 // Two columns, like a boutique's bag: what is in it on the left with the total
 // and the buttons, and things to add on the right, each one tap away.
-// The ways we take money, as marks people recognise. Drawn here rather than
-// loaded so they are crisp at any size and never a broken image.
+// The ways we take money, as marks people recognise (public/pay)
 export function PayLogos({ className = 'pay-logos' }) {
   return (
-    <div className={className} aria-label="We accept Visa, Mastercard, BML transfer and cash">
-      <span className="pl visa" title="Visa"><svg viewBox="0 0 64 22" aria-hidden="true"><text x="32" y="17.5" textAnchor="middle" fontFamily="Arial Black,Arial,sans-serif" fontWeight="900" fontStyle="italic" fontSize="19" fill="#1A1F71" letterSpacing="-0.5">VISA</text></svg></span>
-      <span className="pl mc" title="Mastercard"><svg viewBox="0 0 40 26" aria-hidden="true"><circle cx="15" cy="13" r="10" fill="#EB001B" /><circle cx="25" cy="13" r="10" fill="#F79E1B" /><path d="M20 4.34a10 10 0 0 1 0 17.32a10 10 0 0 1 0-17.32z" fill="#FF5F00" /></svg></span>
-      <span className="pl bml" title="BML transfer"><b>BML</b><i>Transfer</i></span>
+    <div className={className} aria-label="We accept Visa, Mastercard, American Express, BML Pay and cash">
+      <span className="pl visa" title="Visa"><img src="/pay/visa.png" alt="" /></span>
+      <span className="pl mc" title="Mastercard"><img src="/pay/mastercard.png" alt="" /></span>
+      <span className="pl amex" title="American Express"><img src="/pay/amex.png" alt="" /></span>
+      <span className="pl bml" title="BML Pay"><img src="/pay/bml.png" alt="" /><i>Pay</i></span>
       <span className="pl cash" title="Cash"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="2" /><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" strokeWidth="2" /></svg><i>Cash</i></span>
     </div>
   )
@@ -1015,10 +1015,14 @@ export function ShopStyles() {
     .bag-pay, .pay-logos{ display:flex; justify-content:center; align-items:center; gap:8px; margin-top:14px; flex-wrap:wrap; }
     .pl{ height:30px; min-width:48px; padding:0 8px; background:#fff; border:1px solid #e3dccd; border-radius:5px; display:inline-flex; align-items:center; justify-content:center; gap:5px; box-sizing:border-box; }
     .pl svg{ display:block; }
-    .pl.visa svg{ width:44px; height:16px; }
-    .pl.mc svg{ width:32px; height:21px; }
-    .pl.bml{ background:#D7272F; border-color:#D7272F; color:#fff; }
-    .pl.bml b{ font-size:12.5px; font-weight:900; letter-spacing:.3px; }
+    .pl img{ display:block; }
+    .pl.visa img{ height:13px; }
+    .pl.mc img{ height:20px; }
+    .pl.amex{ padding:0; min-width:0; overflow:hidden; background:#1F72CD; border-color:#1F72CD; }
+    .pl.amex img{ height:100%; }
+    .pl.bml{ padding:0 9px 0 4px; color:#1d1a16; }
+    .pl.bml img{ height:22px; border-radius:5px; }
+    .pl.bml i{ font-size:12px; font-weight:700; }
     .pl i, .pl.bml i{ font-style:normal; font-size:10.5px; font-weight:600; }
     .pl.cash{ color:#1D7A4F; }
     .pl.cash svg{ width:18px; height:18px; }
