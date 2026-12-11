@@ -90,7 +90,7 @@ export default function Shop() {
   }
 
   // cart ops
-  const addToCart = useCallback((p, qty = 1) => {
+  const addToCart = useCallback((p, qty = 1, opts = {}) => {
     if (isSoldOut(p)) return
     setCart(c => {
       const ex = c.find(i => i.id === p.id)
@@ -98,7 +98,7 @@ export default function Shop() {
       if (ex) return c.map(i => i.id === p.id ? { ...i, qty: Math.min(max, i.qty + qty) } : i)
       return [...c, { id: p.id, name: p.name, price: effPrice(p), photo_url: p.photo_url, stock_qty: p.stock_qty, qty: Math.min(max, qty) }]
     })
-    setCartOpen(true)   // pop the bag open on add, like a real store
+    if (!opts.quiet) setCartOpen(true)   // pop the bag open on add, like a real store (the swipe view shows its own note)
   }, [])
   const setQty = useCallback((id, qty) => setCart(c => c.map(i => i.id === id ? { ...i, qty: Math.max(1, Math.min(Number(i.stock_qty) || 99, qty)) } : i)), [])
   const removeItem = useCallback(id => setCart(c => c.filter(i => i.id !== id)), [])

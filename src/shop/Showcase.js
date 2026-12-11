@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import { X, ChevronLeft, ChevronRight, Package } from 'lucide-react'
+import { X, ChevronLeft, ChevronRight, Package, Check } from 'lucide-react'
 import { useShop, money, effPrice, onSale, isSoldOut } from './core'
 import READY_CUTOUTS from './cutouts.json'
 
@@ -275,7 +275,15 @@ export function Toy({ p, src, className = '', onClick }) {
 
 // ── One category, full screen ────────────────────────────────────────────────
 export default function Showcase({ title, items, onClose, startAt = null }) {
-  const { addToCart, navigate } = useShop()
+  const { addToCart, navigate, setCartOpen } = useShop()
+  // A small note in the corner when a set goes in the cart; tap it for the cart
+  const [added, setAdded] = useState(null)
+  useEffect(() => {
+    if (!added) return
+    const t = setTimeout(() => setAdded(null), 2800)
+    return () => clearTimeout(t)
+  }, [added])
+  const add = it => { addToCart(it, 1, { quiet: true }); setAdded({ p: it, at: Date.now() }) }
   const [mode, setMode] = useState(startAt == null ? 'row' : 'one')
   const [idx, setIdx] = useState(startAt || 0)
   const [dir, setDir] = useState(1)
@@ -349,7 +357,13 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
 
       <div className="sc-top">
         {mode === 'one'
-          ? <span />
+          ? (added
+            ? <button key={added.at} className="sc-added" onClick={() => { setAdded(null); setCartOpen(true) }}>
+                <Toy p={added.p} className="sc-added-pic" />
+                <span className="sc-added-txt"><b>Added to cart</b><small>{added.p.name}</small></span>
+                <span className="sc-added-ok"><Check size={14} strokeWidth={3} /></span>
+              </button>
+            : <span />)
           : <span className="sc-kicker">{count} {count === 1 ? 'set' : 'sets'}</span>}
         <button className="sc-btn sc-close" aria-label="Close" onClick={onClose}><X size={20} /></button>
       </div>
@@ -381,7 +395,7 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
             <div className="sc-price">{money(effPrice(p))}{sale && <s>{money(p.sell_price)}</s>}</div>
             <div className="sc-actions">
               {count > 1 && <button className="sc-nav" aria-label="Previous" onClick={() => go(-1)}><ChevronLeft size={20} /></button>}
-              <button className="sc-add" disabled={isSoldOut(p)} onClick={() => addToCart(p)}>{isSoldOut(p) ? 'Sold out' : 'Add to cart'}</button>
+              <button className="sc-add" disabled={isSoldOut(p)} onClick={() => add(p)}>{isSoldOut(p) ? 'Sold out' : 'Add to cart'}</button>
               {count > 1 && <button className="sc-nav" aria-label="Next" onClick={() => go(1)}><ChevronRight size={20} /></button>}
             </div>
             <button className="sc-more" onClick={openDetails}>View details</button>
@@ -488,22 +502,32 @@ function CollectionPanel({ c, i, onOpen }) {
   const [hue, setHue] = useState(null)
   useEffect(() => { if (midCut?.color != null) setHue(midCut.color) }, [midCut])
   const look = backdrop(hue, i)
-  const onStart = e => { touch.current = e.touches[0].clientX }
+  // Swipe sideways anywhere on the panel to move along; a tap anywhere else
+  // on it (not on a side toy or an arrow) opens the collection
+  const swipedAt = useRef(0)
+  const onStart = e => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }
   const onEnd = e => {
     if (touch.current == null) return
-    const dx = e.changedTouches[0].clientX - touch.current
+    const dx = e.changedTouches[0].clientX - touch.current.x
+    const dy = e.changedTouches[0].clientY - touch.current.y
     touch.current = null
-    if (Math.abs(dx) > 40) move(dx < 0 ? 1 : -1)
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { swipedAt.current = Date.now(); move(dx < 0 ? 1 : -1) }
+    else if (Math.abs(dx) > 10 || Math.abs(dy) > 10) swipedAt.current = Date.now()
+  }
+  const onTap = e => {
+    if (!onOpen || Date.now() - swipedAt.current < 450) return
+    if (e.target.closest('.ln-side, .ln-item:not(.mid)')) return
+    onOpen(c.name, focus)
   }
   return (
-    <article ref={box} className={"ln-panel" + (shown ? " in" : "")} style={{ '--sc-base': look.base, '--sc-glow': look.glow, '--sc-ink': look.ink }}>
+    <article ref={box} className={"ln-panel" + (shown ? " in" : "")} onClick={onTap} onTouchStart={onStart} onTouchEnd={onEnd} style={{ '--sc-base': look.base, '--sc-glow': look.glow, '--sc-ink': look.ink }}>
       <div className="ln-word" aria-hidden="true">{c.name}</div>
       {m > 1 && <button className="ln-side ln-prev" aria-label={`Previous in ${c.name}`} onClick={() => move(-1)}><ChevronLeft size={24} strokeWidth={1.7} /></button>}
       {m > 1 && <button className="ln-side ln-next" aria-label={`Next in ${c.name}`} onClick={() => move(1)}><ChevronRight size={24} strokeWidth={1.7} /></button>}
       <div className="ln-top">
-        <h2 className="ln-name"><button type="button" onClick={() => onOpen?.(c.name, focus)}>{c.name}</button></h2>
+        <h2 className="ln-name"><button type="button">{c.name}</button></h2>
       </div>
-      <div className="ln-row" onTouchStart={onStart} onTouchEnd={onEnd}>
+      <div className="ln-row">
         {near && items.map(it => {
           const o = offsets[it.id]
           const slot = slots[Math.abs(o)]
@@ -522,7 +546,7 @@ function CollectionPanel({ c, i, onOpen }) {
           return (
             <button key={it.id} className={'ln-item' + (o === 0 ? ' mid' : '') + (jump ? ' jump' : '')} style={style}
               tabIndex={slot ? 0 : -1} aria-label={o === 0 ? `Open ${it.name}` : `Show ${it.name}`}
-              onClick={() => (o === 0 ? (onOpen ? onOpen(c.name, focus) : navigate(`/product/${it.id}`)) : setFocus(items.indexOf(it)))}>
+              onClick={() => { if (o !== 0) setFocus(items.indexOf(it)); else if (!onOpen) navigate(`/product/${it.id}`) }}>
               {slot && <Toy p={it} className="ln-toy" />}
             </button>
           )
@@ -583,6 +607,13 @@ export const SHOWCASE_CSS = `
 .sc-nav{width:38px;height:38px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .sc-add{border:0;border-radius:999px;background:#fff;color:#1d1a16;font:inherit;font-weight:800;font-size:13px;letter-spacing:.08em;text-transform:uppercase;padding:12px 26px;cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.25)}
 .sc-add:active{transform:scale(.97)}
+.sc-added{display:flex;align-items:center;gap:10px;max-width:min(300px,64vw);padding:7px 14px 7px 7px;border:0;border-radius:18px;background:#fff;color:#1d1a16;font:inherit;text-align:left;cursor:pointer;box-shadow:0 14px 34px rgba(0,0,0,.28);transform-origin:left top;animation:scAdded .55s cubic-bezier(.22,1.3,.36,1) both}
+.sc-added-pic{width:46px;height:46px;flex:0 0 46px;border-radius:12px;background:#f4f0ea}
+.sc-added-txt{display:flex;flex-direction:column;min-width:0}
+.sc-added-txt b{font-size:13px;font-weight:700}
+.sc-added-txt small{font-size:11.5px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sc-added-ok{width:22px;height:22px;flex:0 0 22px;border-radius:50%;background:#2f9e5b;color:#fff;display:flex;align-items:center;justify-content:center}
+@keyframes scAdded{from{opacity:0;transform:translate(-14px,-10px) scale(.85)}to{opacity:1;transform:none}}
 .sc-add:disabled{opacity:.6;cursor:not-allowed;transform:none}
 .sc-more{margin-top:10px;background:none;border:0;color:#fff;opacity:.75;font:inherit;font-size:12.5px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .sc-dots{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap;justify-content:center;max-width:80vw}
@@ -599,7 +630,7 @@ export const SHOWCASE_CSS = `
 .ln-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:28px}
 .ln-title{font-size:clamp(30px,4.2vw,52px);font-weight:700;letter-spacing:-.02em;margin:0;color:#1d1d1f;line-height:1.05}
 .ln-sub{font-size:14px;color:#6e6e73;font-weight:500}
-.ln-panel{position:relative;overflow:hidden;border-radius:28px;color:#fff;background-color:var(--sc-base);background-image:radial-gradient(120% 90% at 50% 40%,rgba(255,255,255,.16) 0%,rgba(255,255,255,0) 65%);transition:background-color .8s ease;padding:clamp(30px,4vw,52px) 0 clamp(24px,3vw,36px);display:flex;flex-direction:column;align-items:center;font-family:'Poppins',system-ui,sans-serif}
+.ln-panel{position:relative;overflow:hidden;border-radius:28px;cursor:pointer;touch-action:pan-y;-webkit-tap-highlight-color:transparent;color:#fff;background-color:var(--sc-base);background-image:radial-gradient(120% 90% at 50% 40%,rgba(255,255,255,.16) 0%,rgba(255,255,255,0) 65%);transition:background-color .8s ease;padding:clamp(30px,4vw,52px) 0 clamp(24px,3vw,36px);display:flex;flex-direction:column;align-items:center;font-family:'Poppins',system-ui,sans-serif}
 .ln-word{position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);white-space:nowrap;font-weight:900;letter-spacing:-.02em;line-height:.85;font-size:clamp(70px,14vw,230px);color:var(--sc-ink);pointer-events:none;text-transform:uppercase;transition:color .7s ease}
 .ln-top{position:relative;z-index:2;text-align:center;animation:scRise .5s cubic-bezier(.2,.8,.2,1) both;padding:0 60px}
 .ln-eyebrow{font-size:11px;letter-spacing:.24em;text-transform:uppercase;opacity:.72;font-weight:700}
