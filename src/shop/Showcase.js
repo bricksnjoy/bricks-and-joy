@@ -403,6 +403,16 @@ function CollectionPanel({ c, i, onOpen }) {
     io.observe(el)
     return () => io.disconnect()
   }, [near])
+  // Rises in once a good part of the panel is on screen
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    const el = box.current
+    if (!el || shown) return
+    if (typeof IntersectionObserver === 'undefined') { setShown(true); return }
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { setShown(true); io.disconnect() } }, { threshold: 0.15 })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [shown])
   const touch = useRef(null)
   const prev = useRef({})
   const move = d => m > 1 && setFocus(f => (f + d + m) % m)
@@ -430,7 +440,7 @@ function CollectionPanel({ c, i, onOpen }) {
     if (Math.abs(dx) > 40) move(dx < 0 ? 1 : -1)
   }
   return (
-    <article ref={box} className="ln-panel" style={{ '--sc-base': look.base, '--sc-glow': look.glow, '--sc-ink': look.ink }}>
+    <article ref={box} className={"ln-panel" + (shown ? " in" : "")} style={{ '--sc-base': look.base, '--sc-glow': look.glow, '--sc-ink': look.ink }}>
       <div className="ln-word" aria-hidden="true">{c.name}</div>
       {m > 1 && <button className="ln-side ln-prev" aria-label={`Previous in ${c.name}`} onClick={() => move(-1)}><ChevronLeft size={24} strokeWidth={1.7} /></button>}
       {m > 1 && <button className="ln-side ln-next" aria-label={`Next in ${c.name}`} onClick={() => move(1)}><ChevronRight size={24} strokeWidth={1.7} /></button>}
@@ -442,9 +452,17 @@ function CollectionPanel({ c, i, onOpen }) {
           const o = offsets[it.id]
           const slot = slots[Math.abs(o)]
           const jump = prev.current[it.id] != null && Math.abs(prev.current[it.id] - o) > 1
-          const style = slot
-            ? { left: `calc(50% + ${Math.sign(o) * slot[0]}%)`, width: `${slot[1]}%`, opacity: slot[2], zIndex: 10 - Math.abs(o) }
-            : { left: `calc(50% + ${Math.sign(o) * 70}%)`, width: '8%', opacity: 0, zIndex: 0, pointerEvents: 'none' }
+          // Every set has the middle one's size and is slid and shrunk into
+          // its place with a transform, which phones animate smoothly
+          const W = slots[0][1]
+          const [x, w, a] = slot || [70, 8, 0]
+          const style = {
+            width: `${W}%`,
+            transform: `translate(calc(-50% + ${(Math.sign(o) * x / W) * 100}%), -50%) scale(${w / W})`,
+            opacity: a,
+            zIndex: slot ? 10 - Math.abs(o) : 0,
+            pointerEvents: slot ? undefined : 'none',
+          }
           return (
             <button key={it.id} className={'ln-item' + (o === 0 ? ' mid' : '') + (jump ? ' jump' : '')} style={style}
               tabIndex={slot ? 0 : -1} aria-label={o === 0 ? `Open ${it.name}` : `Show ${it.name}`}
@@ -533,15 +551,12 @@ export const SHOWCASE_CSS = `
 .ln-name button{all:unset;cursor:pointer;text-underline-offset:6px;text-decoration-thickness:2px}
 .ln-name button:hover,.ln-name button:focus-visible{text-decoration-line:underline}
 .ln-row{position:relative;z-index:3;width:min(calc(100% - 150px),1180px);height:clamp(220px,28vw,390px);margin-top:clamp(10px,2vw,26px);touch-action:pan-y;animation:scFade .45s ease}
-.ln-item{position:absolute;top:50%;transform:translate(-50%,-50%);aspect-ratio:4/3;border:0;background:none;padding:0;cursor:pointer;filter:brightness(.88) saturate(.9);transition:left .9s cubic-bezier(.22,1,.36,1),width .9s cubic-bezier(.22,1,.36,1),opacity .7s ease,filter .7s ease}
-.ln-item.mid{filter:none}
+.ln-item{position:absolute;top:50%;left:50%;aspect-ratio:4/3;border:0;background:none;padding:0;cursor:pointer;transform-origin:50% 50%;will-change:transform;transition:transform .9s cubic-bezier(.22,1,.36,1),opacity .7s ease}
 .ln-item.mid .ln-toy{animation:lnFloat 5s ease-in-out infinite}
 @keyframes lnFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
-.ln-word{animation:lnWord 1.1s cubic-bezier(.22,1,.36,1) both}
-@keyframes lnWord{from{opacity:0;letter-spacing:.06em}to{opacity:1}}
-@supports (animation-timeline: view()){.ln-panel{animation:lnReveal linear both;animation-timeline:view();animation-range:entry 0% entry 55%}}
-@keyframes lnReveal{from{opacity:.25;transform:translateY(70px) scale(.96)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion: reduce){.ln-item,.ln-item.mid .ln-toy,.ln-word,.ln-panel,.ln-info{animation:none!important;transition:none!important}}
+.ln-panel{opacity:0;transform:translateY(60px);transition:opacity .9s ease,transform 1.1s cubic-bezier(.22,1,.36,1),background-color .8s ease}
+.ln-panel.in{opacity:1;transform:none}
+@media (prefers-reduced-motion: reduce){.ln-item,.ln-item.mid .ln-toy,.ln-panel,.ln-info{animation:none!important;transition:none!important}.ln-panel{opacity:1;transform:none}}
 .ln-item.jump{transition:none}
 .ln-toy{width:100%;height:100%}
 .ln-toy.is-cut img{filter:drop-shadow(0 16px 18px rgba(0,0,0,.35))}
