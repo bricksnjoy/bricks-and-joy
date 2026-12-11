@@ -25,6 +25,15 @@ export const KINDS = [
 const ALL_NAMES = KINDS.flatMap(k => k.names.map(n => n.toLowerCase()))
 
 // The order the collections are shown in on the shop; anything else follows A–Z.
+// The order the owner set on the Categories page (saved with the website
+// settings as category_order) comes first; the rest follow in the order above.
+export const orderCategories = (names, saved) => {
+  const key = s => String(s || '').trim().toLowerCase()
+  const pos = new Map((Array.isArray(saved) ? saved : []).map((n, i) => [key(n), i]))
+  const at = n => (pos.has(key(n)) ? pos.get(key(n)) : 1e6 + categoryRank(n))
+  return [...names].sort((a, b) => at(a) - at(b) || String(a).localeCompare(String(b)))
+}
+
 export const categoryRank = c => {
   const i = ALL_NAMES.indexOf(String(c || '').trim().toLowerCase())
   return i < 0 ? ALL_NAMES.length : i

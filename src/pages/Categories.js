@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { PageHeader, Card, Button, Input, Modal, Spinner, useToast, Toasts } from '../components/UI'
-import { Tag, Plus, Edit2, Trash2, Package, AlertTriangle } from 'lucide-react'
-import { categoryRank, KINDS } from '../lib/shopCategories'
+import { Tag, Plus, Edit2, Trash2, Package, AlertTriangle, ArrowUp, ArrowDown } from 'lucide-react'
+import { categoryRank, orderCategories, KINDS } from '../lib/shopCategories'
 
 const PRESET_COLORS = ['#FFA500','#7F77DD','#1D9E75','#378ADD','#E24B4A','#0F6E56','#f57f17','#29b6f6','#c62828','#6a1b9a']
 
@@ -23,10 +23,12 @@ export default function Categories() {
 
   async function load() {
     setLoading(true)
-    const [cats, prods] = await Promise.all([
+    const [cats, prods, site] = await Promise.all([
       supabase.from('categories').select('*').order('name'),
       supabase.from('products').select('category'),
+      supabase.from('site_settings').select('data').eq('id', 1).single(),
     ])
+    const savedOrder = site.data?.data?.category_order
     let catData = cats.data || []
     const prodData = prods.data || []
 
@@ -46,7 +48,9 @@ export default function Categories() {
         }
       }
     }
-    catData = [...catData].sort((a, b) => categoryRank(a.name) - categoryRank(b.name) || String(a.name).localeCompare(String(b.name)))
+    // In the order the shop shows them: the one set here, then the usual one
+    const byName = new Map(catData.map(c => [c.name, c]))
+    catData = orderCategories(catData.map(c => c.name), savedOrder).map(n => byName.get(n))
 
     // Count products per category
     const counts = {}
@@ -96,6 +100,8 @@ export default function Categories() {
       // missing from that category everywhere — while the screen said all the
       // products had been updated.
       if (oldName !== form.name.trim()) {
+        // Keep its place in the shop's order under the new name
+        await saveOrder(categories.map(c => (c.name === oldName ? form.name.trim() : c.name)))
         const { error: prodErr } = await supabase.from('products').update({ category: form.name.trim() }).eq('category', oldName)
         if (prodErr) {
           toast.error(`Category renamed, but the products still say "${oldName}" — try the rename again`)
@@ -109,6 +115,26 @@ export default function Categories() {
     setSaving(false)
     setModal(null)
     load()
+  }
+
+  // The order here is the order collections appear on the shop's All Toys
+  // page. It is kept with the website settings, which the shop already reads.
+  async function saveOrder(names) {
+    const { data, error: readErr } = await supabase.from('site_settings').select('data').eq('id', 1).single()
+    if (readErr) { toast.error('Could not save the order'); return false }
+    const next = { ...(data?.data || {}), category_order: names }
+    const { error } = await supabase.from('site_settings').upsert({ id: 1, data: next, updated_at: new Date().toISOString() }, { onConflict: 'id' })
+    if (error) { toast.error('Could not save the order'); return false }
+    return true
+  }
+  async function moveCat(idx, d) {
+    const j = idx + d
+    if (j < 0 || j >= categories.length) return
+    const list = [...categories]
+    const [c] = list.splice(idx, 1)
+    list.splice(j, 0, c)
+    setCategories(list)
+    if (!(await saveOrder(list.map(x => x.name)))) load()
   }
 
   async function deleteCat(cat) {
@@ -202,14 +228,15 @@ export default function Categories() {
             <h3 style={{ fontSize: 13, fontWeight: 600, color: '#0d1b2a', margin: '0 0 16px', display: 'flex', alignItems: 'center', gap: 8 }}>
               <Tag size={14} color="#FFA500" /> Managed Categories
             </h3>
+            <p style={{ fontSize: 12, color: '#999', margin: '-8px 0 14px' }}>This is the order collections appear on the website's All Toys page. Use the arrows to move one up or down.</p>
             {managed.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '32px 0', color: '#ccc' }}>
                 <p style={{ fontSize: 13, marginBottom: 12 }}>No managed categories yet.</p>
                 <Button variant="ghost" onClick={seedDefaults}><Plus size={13} /> Seed default categories</Button>
               </div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 10 }}>
-                {managed.map(cat => (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 8, maxWidth: 640 }}>
+                {managed.map((cat, idx) => (
                   <div key={cat.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', border: '1px solid #f0f0f0', borderRadius: 12, transition: 'box-shadow 0.15s' }}
                     onMouseEnter={e => e.currentTarget.style.boxShadow = '0 2px 12px rgba(0,0,0,0.07)'}
                     onMouseLeave={e => e.currentTarget.style.boxShadow = 'none'}>
@@ -225,6 +252,8 @@ export default function Categories() {
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                      <button className="icon-btn" onClick={() => moveCat(idx, -1)} disabled={idx === 0} title="Move up" style={idx === 0 ? { opacity: 0.3 } : undefined}><ArrowUp size={13} /></button>
+                      <button className="icon-btn" onClick={() => moveCat(idx, 1)} disabled={idx === managed.length - 1} title="Move down" style={idx === managed.length - 1 ? { opacity: 0.3 } : undefined}><ArrowDown size={13} /></button>
                       <button className="icon-btn" onClick={() => openEdit(cat)} title="Edit"><Edit2 size={13} /></button>
                       <button className="icon-btn danger" onClick={() => deleteCat(cat)} title="Delete"><Trash2 size={13} /></button>
                     </div>

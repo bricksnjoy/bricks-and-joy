@@ -16,7 +16,7 @@ import { uploadImage, SLIP } from '../lib/uploadImage'
 import { readSlip } from '../lib/slipOcr'
 import CarReveal from './CarReveal'
 import Showcase, { Lineup } from './Showcase'
-import { categoryRank } from '../lib/shopCategories'
+import { orderCategories } from '../lib/shopCategories'
 import { POLICY_PAGES, policyText, PolicyBody, DEFAULT_BUSINESS } from './policies'
 
 // Google "G" mark (inline so it works under the strict CSP)
@@ -242,7 +242,7 @@ const BLURBS = {
 }
 
 export function Listing() {
-  const { products, loading, loc, navigate } = useShop()
+  const { products, loading, loc, navigate, settings } = useShop()
   const preset = LISTS[loc.path]
   const base = preset ? loc.path : '/products'
   const params = new URLSearchParams(loc.search)
@@ -261,7 +261,7 @@ export function Listing() {
   }
 
   const brands = useMemo(() => Array.from(new Set(products.map(p => p.brand).filter(Boolean))).sort(), [products])
-  const cats = useMemo(() => Array.from(new Set(products.map(p => p.category).filter(Boolean))).sort((a, b) => categoryRank(a) - categoryRank(b) || a.localeCompare(b)), [products])
+  const cats = useMemo(() => orderCategories(Array.from(new Set(products.map(p => p.category).filter(Boolean))), settings?.category_order), [products, settings])
   const show = params.get('show') || ''
   const at = params.get('at')
   // One card per category: its sets, the cheapest price, and a cover — the

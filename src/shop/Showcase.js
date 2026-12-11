@@ -345,12 +345,12 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
 }
 
 // ── The All Toys page: the collections ───────────────────────────────────────
-// One panel, one collection at a time, on a backdrop in the collection's own
-// colour with its name written huge behind: its sets in a row, the middle one
-// largest and the rest smaller the further out they sit (five on a computer,
-// three on a phone). Tap a set at the side to bring it to the middle, tap the
-// middle one to open it; a swipe moves along. The arrows and the dots change
-// collection.
+// Every collection in its own panel, one under the other, each on a backdrop
+// in the collection's own colour with its name written huge behind: its sets
+// in a row, the middle one largest and the rest smaller the further out they
+// sit (five on a computer, three on a phone). Tap a set at the side, swipe or
+// use the arrows to bring another to the middle; tap the middle one to open
+// it. A panel only starts on its pictures once it is near the screen.
 const usePhone = () => {
   const q = '(max-width: 640px)'
   const [on, setOn] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches)
@@ -371,42 +371,51 @@ const SLOTS = {
 }
 
 export function Lineup({ colls }) {
+  if (!colls.length) return null
+  return (
+    <section className="ln">
+      <style>{SHOWCASE_CSS}</style>
+      <div className="ln-head">
+        <h1 className="ln-title">Explore the collection.</h1>
+        <span className="ln-sub">{colls.reduce((a, x) => a + x.n, 0)} sets in {colls.length} collections</span>
+      </div>
+      <div className="ln-stack">
+        {colls.map((c, i) => <CollectionPanel key={c.name} c={c} i={i} />)}
+      </div>
+    </section>
+  )
+}
+
+function CollectionPanel({ c, i }) {
   const { navigate } = useShop()
   const phone = usePhone()
   const reach = phone ? 1 : 2
-  const [idx, setIdx] = useState(0)
-  const n = colls.length
-  const c = colls[Math.min(idx, n - 1)]
-  const items = c?.items || []
+  const items = c.items || []
   const m = items.length
-  const start = Math.min(reach, Math.floor((m - 1) / 2))
-  const [focus, setFocus] = useState(start)
-  useEffect(() => { setFocus(Math.min(reach, Math.floor((m - 1) / 2))) }, [idx, m, reach])
-  const cut = useCutout(c?.cover?.photo_url)
-  const look = backdrop(cut?.color, idx)
+  const [focus, setFocus] = useState(() => Math.min(2, Math.floor((m - 1) / 2)))
+  useEffect(() => { setFocus(Math.min(reach, Math.floor((m - 1) / 2))) }, [m, reach])
+  const box = useRef(null)
+  const [near, setNear] = useState(false)
+  useEffect(() => {
+    const el = box.current
+    if (!el || near) return
+    if (typeof IntersectionObserver === 'undefined') { setNear(true); return }
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { setNear(true); io.disconnect() } }, { rootMargin: '400px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [near])
+  const cut = useCutout(near ? c.cover?.photo_url : null)
+  const look = backdrop(cut?.color, i)
   const touch = useRef(null)
   const prev = useRef({})
-  const goColl = d => setIdx(i => (i + d + n) % n)
   const move = d => m > 1 && setFocus(f => (f + d + m) % m)
-  // Start cutting this collection's sets out (and every cover, for the colours)
-  useEffect(() => { colls.forEach(x => job(x.cover?.photo_url)); items.forEach(it => job(it.photo_url)) }, [colls, items])
-  useEffect(() => {
-    const key = e => {
-      if (/input|textarea|select/i.test(e.target?.tagName || '')) return
-      if (e.key === 'ArrowRight') move(1)
-      if (e.key === 'ArrowLeft') move(-1)
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  })
   const offsets = {}
-  items.forEach((it, i) => {
-    let o = ((i - focus) % m + m) % m
+  items.forEach((it, k) => {
+    let o = ((k - focus) % m + m) % m
     if (o > m / 2) o -= m
     offsets[it.id] = o
   })
   useEffect(() => { prev.current = offsets })
-  if (!c) return null
   const slots = phone ? SLOTS.phone : SLOTS.wide
   const mid = items[focus]
   const onStart = e => { touch.current = e.touches[0].clientX }
@@ -417,48 +426,38 @@ export function Lineup({ colls }) {
     if (Math.abs(dx) > 40) move(dx < 0 ? 1 : -1)
   }
   return (
-    <section className="ln">
-      <style>{SHOWCASE_CSS}</style>
-      <div className="ln-head">
-        <h1 className="ln-title">Explore the collection.</h1>
-        <span className="ln-sub">{colls.reduce((a, x) => a + x.n, 0)} sets in {colls.length} collections</span>
+    <article ref={box} className="ln-panel" style={{ '--sc-base': look.base, '--sc-glow': look.glow, '--sc-ink': look.ink }}>
+      <div className="ln-word" aria-hidden="true">{c.name}</div>
+      {m > 1 && <button className="ln-side ln-prev" aria-label={`Previous in ${c.name}`} onClick={() => move(-1)}><ChevronLeft size={24} strokeWidth={1.7} /></button>}
+      {m > 1 && <button className="ln-side ln-next" aria-label={`Next in ${c.name}`} onClick={() => move(1)}><ChevronRight size={24} strokeWidth={1.7} /></button>}
+      <div className="ln-top">
+        <div className="ln-eyebrow">{c.n} {c.n === 1 ? 'set' : 'sets'} · from {money(c.from)}</div>
+        <h2 className="ln-name">{c.name}</h2>
       </div>
-      <div className="ln-panel" style={{ '--sc-base': look.base, '--sc-glow': look.glow, '--sc-ink': look.ink }}>
-        <div className="ln-word" aria-hidden="true">{c.name}</div>
-        {n > 1 && <button className="ln-side ln-prev" aria-label="Previous collection" onClick={() => goColl(-1)}><ChevronLeft size={24} strokeWidth={1.7} /></button>}
-        {n > 1 && <button className="ln-side ln-next" aria-label="Next collection" onClick={() => goColl(1)}><ChevronRight size={24} strokeWidth={1.7} /></button>}
-        <div className="ln-top" key={`t${c.name}`}>
-          <div className="ln-eyebrow">{String(idx + 1).padStart(2, '0')} / {String(n).padStart(2, '0')}<span className="ln-brand"> · Bricks &amp; Joy collection</span></div>
-          <h2 className="ln-name">{c.name}</h2>
-        </div>
-        <div className="ln-row" onTouchStart={onStart} onTouchEnd={onEnd} key={`r${c.name}`}>
-          {items.map(it => {
-            const o = offsets[it.id]
-            const slot = slots[Math.abs(o)]
-            const jump = prev.current[it.id] != null && Math.abs(prev.current[it.id] - o) > 1
-            const style = slot
-              ? { left: `calc(50% + ${Math.sign(o) * slot[0]}%)`, width: `${slot[1]}%`, opacity: slot[2], zIndex: 10 - Math.abs(o) }
-              : { left: `calc(50% + ${Math.sign(o) * 70}%)`, width: '8%', opacity: 0, zIndex: 0, pointerEvents: 'none' }
-            return (
-              <button key={it.id} className={'ln-item' + (o === 0 ? ' mid' : '') + (jump ? ' jump' : '')} style={style}
-                tabIndex={slot ? 0 : -1} aria-label={o === 0 ? `Open ${it.name}` : `Show ${it.name}`}
-                onClick={() => (o === 0 ? navigate(`/product/${it.id}`) : setFocus(items.indexOf(it)))}>
-                <Toy p={it} className="ln-toy" />
-              </button>
-            )
-          })}
-        </div>
-        {mid && (
-          <div className="ln-info" key={`i${mid.id}`}>
-            <div className="ln-iname">{mid.name}</div>
-            <div className="ln-iprice">{money(effPrice(mid))}{onSale(mid) && <s>{money(mid.sell_price)}</s>}</div>
-          </div>
-        )}
-        {n > 1 && <div className="ln-dots">
-          {colls.map((x, i) => <button key={x.name} aria-label={x.name} title={x.name} className={i === idx ? 'on' : ''} onClick={() => setIdx(i)} />)}
-        </div>}
+      <div className="ln-row" onTouchStart={onStart} onTouchEnd={onEnd}>
+        {near && items.map(it => {
+          const o = offsets[it.id]
+          const slot = slots[Math.abs(o)]
+          const jump = prev.current[it.id] != null && Math.abs(prev.current[it.id] - o) > 1
+          const style = slot
+            ? { left: `calc(50% + ${Math.sign(o) * slot[0]}%)`, width: `${slot[1]}%`, opacity: slot[2], zIndex: 10 - Math.abs(o) }
+            : { left: `calc(50% + ${Math.sign(o) * 70}%)`, width: '8%', opacity: 0, zIndex: 0, pointerEvents: 'none' }
+          return (
+            <button key={it.id} className={'ln-item' + (o === 0 ? ' mid' : '') + (jump ? ' jump' : '')} style={style}
+              tabIndex={slot ? 0 : -1} aria-label={o === 0 ? `Open ${it.name}` : `Show ${it.name}`}
+              onClick={() => (o === 0 ? navigate(`/product/${it.id}`) : setFocus(items.indexOf(it)))}>
+              {slot && <Toy p={it} className="ln-toy" />}
+            </button>
+          )
+        })}
       </div>
-    </section>
+      {mid && (
+        <div className="ln-info" key={`i${mid.id}`}>
+          <div className="ln-iname">{mid.name}</div>
+          <div className="ln-iprice">{money(effPrice(mid))}{onSale(mid) && <s>{money(mid.sell_price)}</s>}</div>
+        </div>
+      )}
+    </article>
   )
 }
 
@@ -519,6 +518,7 @@ export const SHOWCASE_CSS = `
 @media (max-width:640px){.sc-side{display:none}.sc-word{top:38%}.sc-stage{bottom:230px}.sc-tile{width:62vw}.sc-row{justify-content:flex-start;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.sc-row>:first-child{margin-left:auto}.sc-row>:last-child{margin-right:auto}}
 
 .ln{padding:clamp(28px,5vw,64px) 0 48px}
+.ln-stack{display:flex;flex-direction:column;gap:clamp(18px,2.4vw,28px)}
 .ln-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:28px}
 .ln-title{font-size:clamp(30px,4.2vw,52px);font-weight:700;letter-spacing:-.02em;margin:0;color:#1d1d1f;line-height:1.05}
 .ln-sub{font-size:14px;color:#6e6e73;font-weight:500}
@@ -549,8 +549,7 @@ export const SHOWCASE_CSS = `
 @media (max-width:640px){
   .ln-panel{border-radius:22px;padding:26px 0 22px}
   .ln-row{width:100%;height:clamp(180px,52vw,260px)}
-  .ln-side{top:44px;transform:none;width:36px;height:36px}
+  .ln-side{display:none}
   .ln-word{top:52%}
-  .ln-brand{display:none}
 }
 `
