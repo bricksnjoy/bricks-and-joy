@@ -377,7 +377,6 @@ export function Lineup({ colls }) {
       <style>{SHOWCASE_CSS}</style>
       <div className="ln-head">
         <h1 className="ln-title">Explore the collection.</h1>
-        <span className="ln-sub">{colls.reduce((a, x) => a + x.n, 0)} sets in {colls.length} collections</span>
       </div>
       <div className="ln-stack">
         {colls.map((c, i) => <CollectionPanel key={c.name} c={c} i={i} />)}
@@ -404,8 +403,6 @@ function CollectionPanel({ c, i }) {
     io.observe(el)
     return () => io.disconnect()
   }, [near])
-  const cut = useCutout(near ? c.cover?.photo_url : null)
-  const look = backdrop(cut?.color, i)
   const touch = useRef(null)
   const prev = useRef({})
   const move = d => m > 1 && setFocus(f => (f + d + m) % m)
@@ -418,6 +415,13 @@ function CollectionPanel({ c, i }) {
   useEffect(() => { prev.current = offsets })
   const slots = phone ? SLOTS.phone : SLOTS.wide
   const mid = items[focus]
+  // The backdrop takes the colour of the set in the middle, and fades to the
+  // next one's as it moves along. A set with no strong colour of its own
+  // (black, white, grey) keeps the colour that was there before.
+  const midCut = useCutout(near ? mid?.photo_url : null)
+  const [hue, setHue] = useState(null)
+  useEffect(() => { if (midCut?.color != null) setHue(midCut.color) }, [midCut])
+  const look = backdrop(hue, i)
   const onStart = e => { touch.current = e.touches[0].clientX }
   const onEnd = e => {
     if (touch.current == null) return
@@ -431,7 +435,6 @@ function CollectionPanel({ c, i }) {
       {m > 1 && <button className="ln-side ln-prev" aria-label={`Previous in ${c.name}`} onClick={() => move(-1)}><ChevronLeft size={24} strokeWidth={1.7} /></button>}
       {m > 1 && <button className="ln-side ln-next" aria-label={`Next in ${c.name}`} onClick={() => move(1)}><ChevronRight size={24} strokeWidth={1.7} /></button>}
       <div className="ln-top">
-        <div className="ln-eyebrow">{c.n} {c.n === 1 ? 'set' : 'sets'} · from {money(c.from)}</div>
         <h2 className="ln-name">{c.name}</h2>
       </div>
       <div className="ln-row" onTouchStart={onStart} onTouchEnd={onEnd}>
@@ -522,7 +525,7 @@ export const SHOWCASE_CSS = `
 .ln-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:28px}
 .ln-title{font-size:clamp(30px,4.2vw,52px);font-weight:700;letter-spacing:-.02em;margin:0;color:#1d1d1f;line-height:1.05}
 .ln-sub{font-size:14px;color:#6e6e73;font-weight:500}
-.ln-panel{position:relative;overflow:hidden;border-radius:28px;color:#fff;background:radial-gradient(120% 90% at 50% 40%,var(--sc-glow) 0%,var(--sc-base) 65%);transition:background .7s ease;padding:clamp(30px,4vw,52px) 0 clamp(24px,3vw,36px);display:flex;flex-direction:column;align-items:center;font-family:'Poppins',system-ui,sans-serif}
+.ln-panel{position:relative;overflow:hidden;border-radius:28px;color:#fff;background-color:var(--sc-base);background-image:radial-gradient(120% 90% at 50% 40%,rgba(255,255,255,.16) 0%,rgba(255,255,255,0) 65%);transition:background-color .8s ease;padding:clamp(30px,4vw,52px) 0 clamp(24px,3vw,36px);display:flex;flex-direction:column;align-items:center;font-family:'Poppins',system-ui,sans-serif}
 .ln-word{position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);white-space:nowrap;font-weight:900;letter-spacing:-.02em;line-height:.85;font-size:clamp(70px,14vw,230px);color:var(--sc-ink);pointer-events:none;text-transform:uppercase;transition:color .7s ease}
 .ln-top{position:relative;z-index:2;text-align:center;animation:scRise .5s cubic-bezier(.2,.8,.2,1) both;padding:0 60px}
 .ln-eyebrow{font-size:11px;letter-spacing:.24em;text-transform:uppercase;opacity:.72;font-weight:700}
