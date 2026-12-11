@@ -275,7 +275,7 @@ export function Toy({ p, src, className = '', onClick }) {
 
 // ── One category, full screen ────────────────────────────────────────────────
 export default function Showcase({ title, items, onClose, startAt = null }) {
-  const { addToCart, navigate, setCartOpen } = useShop()
+  const { addToCart, navigate, setCartOpen, cart } = useShop()
   // A small note in the corner when a set goes in the cart; tap it for the cart
   const [added, setAdded] = useState(null)
   useEffect(() => {
@@ -359,9 +359,16 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
         {mode === 'one'
           ? (added
             ? <button key={added.at} className="sc-added" onClick={() => { setAdded(null); setCartOpen(true) }}>
-                <Toy p={added.p} className="sc-added-pic" />
-                <span className="sc-added-txt"><b>Added to cart</b><small>{added.p.name}</small></span>
-                <span className="sc-added-ok"><Check size={14} strokeWidth={3} /></span>
+                <span className="sc-added-pic"><Toy p={added.p} className="sc-added-toy" /></span>
+                <span className="sc-added-txt">
+                  <span className="sc-added-name">{added.p.name}</span>
+                  <span className="sc-added-price">{money(effPrice(added.p))}</span>
+                  <span className="sc-added-rows">
+                    <span>Collection</span><span>{title}</span>
+                    <span>Quantity</span><span>{(cart || []).find(x => x.id === added.p.id)?.qty || 1}</span>
+                  </span>
+                  <span className="sc-added-ok"><Check size={12} strokeWidth={3} /> Added to cart</span>
+                </span>
               </button>
             : <span />)
           : <span className="sc-kicker">{count} {count === 1 ? 'set' : 'sets'}</span>}
@@ -607,12 +614,15 @@ export const SHOWCASE_CSS = `
 .sc-nav{width:38px;height:38px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .sc-add{border:0;border-radius:999px;background:#fff;color:#1d1a16;font:inherit;font-weight:800;font-size:13px;letter-spacing:.08em;text-transform:uppercase;padding:12px 26px;cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.25)}
 .sc-add:active{transform:scale(.97)}
-.sc-added{display:flex;align-items:center;gap:10px;max-width:min(300px,64vw);padding:7px 14px 7px 7px;border:0;border-radius:18px;background:#fff;color:#1d1a16;font:inherit;text-align:left;cursor:pointer;box-shadow:0 14px 34px rgba(0,0,0,.28);transform-origin:left top;animation:scAdded .55s cubic-bezier(.22,1.3,.36,1) both}
-.sc-added-pic{width:46px;height:46px;flex:0 0 46px;border-radius:12px;background:#f4f0ea}
-.sc-added-txt{display:flex;flex-direction:column;min-width:0}
-.sc-added-txt b{font-size:13px;font-weight:700}
-.sc-added-txt small{font-size:11.5px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sc-added-ok{width:22px;height:22px;flex:0 0 22px;border-radius:50%;background:#2f9e5b;color:#fff;display:flex;align-items:center;justify-content:center}
+.sc-added{display:flex;align-items:flex-start;gap:14px;width:min(340px,calc(100vw - 96px));padding:12px;border:1px solid rgba(255,255,255,.22);border-radius:4px;background:rgba(10,10,10,.92);color:#fff;font:inherit;text-align:left;cursor:pointer;box-shadow:0 18px 40px rgba(0,0,0,.35);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transform-origin:left top;animation:scAdded .5s cubic-bezier(.22,1,.36,1) both}
+.sc-added-pic{flex:0 0 auto;width:min(104px,26vw);aspect-ratio:1/1;background:#fff;display:flex;align-items:center;justify-content:center;padding:6px}
+.sc-added-toy{width:100%;height:100%}
+.sc-added-txt{display:flex;flex-direction:column;min-width:0;padding-top:4px}
+.sc-added-name{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.02em;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sc-added-price{font-size:14px;font-weight:700;margin-top:2px}
+.sc-added-rows{display:grid;grid-template-columns:auto 1fr;column-gap:14px;row-gap:2px;margin-top:12px;font-size:11.5px;opacity:.9}
+.sc-added-rows span:nth-child(2n){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-added-ok{display:inline-flex;align-items:center;gap:5px;margin-top:10px;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#7fdc9f}
 @keyframes scAdded{from{opacity:0;transform:translate(-14px,-10px) scale(.85)}to{opacity:1;transform:none}}
 .sc-add:disabled{opacity:.6;cursor:not-allowed;transform:none}
 .sc-more{margin-top:10px;background:none;border:0;color:#fff;opacity:.75;font:inherit;font-size:12.5px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
