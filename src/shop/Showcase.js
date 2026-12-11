@@ -370,7 +370,7 @@ const SLOTS = {
   phone: { 0: [0, 56, 1], 1: [44, 30, 0.95] },
 }
 
-export function Lineup({ colls }) {
+export function Lineup({ colls, onOpen }) {
   if (!colls.length) return null
   return (
     <section className="ln">
@@ -379,13 +379,13 @@ export function Lineup({ colls }) {
         <h1 className="ln-title">Explore the collection.</h1>
       </div>
       <div className="ln-stack">
-        {colls.map((c, i) => <CollectionPanel key={c.name} c={c} i={i} />)}
+        {colls.map((c, i) => <CollectionPanel key={c.name} c={c} i={i} onOpen={onOpen} />)}
       </div>
     </section>
   )
 }
 
-function CollectionPanel({ c, i }) {
+function CollectionPanel({ c, i, onOpen }) {
   const { navigate } = useShop()
   const phone = usePhone()
   const reach = phone ? 1 : 2
@@ -435,7 +435,7 @@ function CollectionPanel({ c, i }) {
       {m > 1 && <button className="ln-side ln-prev" aria-label={`Previous in ${c.name}`} onClick={() => move(-1)}><ChevronLeft size={24} strokeWidth={1.7} /></button>}
       {m > 1 && <button className="ln-side ln-next" aria-label={`Next in ${c.name}`} onClick={() => move(1)}><ChevronRight size={24} strokeWidth={1.7} /></button>}
       <div className="ln-top">
-        <h2 className="ln-name">{c.name}</h2>
+        <h2 className="ln-name"><button type="button" onClick={() => onOpen?.(c.name, focus)}>{c.name}</button></h2>
       </div>
       <div className="ln-row" onTouchStart={onStart} onTouchEnd={onEnd}>
         {near && items.map(it => {
@@ -448,7 +448,7 @@ function CollectionPanel({ c, i }) {
           return (
             <button key={it.id} className={'ln-item' + (o === 0 ? ' mid' : '') + (jump ? ' jump' : '')} style={style}
               tabIndex={slot ? 0 : -1} aria-label={o === 0 ? `Open ${it.name}` : `Show ${it.name}`}
-              onClick={() => (o === 0 ? navigate(`/product/${it.id}`) : setFocus(items.indexOf(it)))}>
+              onClick={() => (o === 0 ? (onOpen ? onOpen(c.name, focus) : navigate(`/product/${it.id}`)) : setFocus(items.indexOf(it)))}>
               {slot && <Toy p={it} className="ln-toy" />}
             </button>
           )
@@ -530,6 +530,8 @@ export const SHOWCASE_CSS = `
 .ln-top{position:relative;z-index:2;text-align:center;animation:scRise .5s cubic-bezier(.2,.8,.2,1) both;padding:0 60px}
 .ln-eyebrow{font-size:11px;letter-spacing:.24em;text-transform:uppercase;opacity:.72;font-weight:700}
 .ln-name{font-size:clamp(26px,3.4vw,46px);letter-spacing:.06em;text-transform:uppercase;font-weight:600;margin:8px 0 0;line-height:1.1}
+.ln-name button{all:unset;cursor:pointer;text-underline-offset:6px;text-decoration-thickness:2px}
+.ln-name button:hover,.ln-name button:focus-visible{text-decoration-line:underline}
 .ln-row{position:relative;z-index:3;width:min(calc(100% - 150px),1180px);height:clamp(190px,24vw,330px);margin-top:clamp(10px,2vw,26px);touch-action:pan-y;animation:scFade .45s ease}
 .ln-item{position:absolute;top:50%;transform:translate(-50%,-50%);aspect-ratio:4/3;border:0;background:none;padding:0;cursor:pointer;transition:left .55s cubic-bezier(.2,.8,.2,1),width .55s cubic-bezier(.2,.8,.2,1),opacity .45s ease}
 .ln-item.jump{transition:none}

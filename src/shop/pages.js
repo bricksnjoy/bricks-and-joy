@@ -314,7 +314,7 @@ export function Listing() {
   if (loading) return <Loading />
   if (landing) return (
     <div className="sh-wrap">
-      <Lineup colls={colls} />
+      <Lineup colls={colls} onOpen={openColl} />
       {showItems.length > 0 && <Showcase key={show + (at || '')} title={show} items={showItems} startAt={at != null && at !== '' ? Math.max(0, Math.min(showItems.length - 1, Number(at) || 0)) : null} onClose={closeColl} />}
     </div>
   )
