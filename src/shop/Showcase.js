@@ -5,8 +5,8 @@ import { useShop, money, effPrice, onSale, isSoldOut } from './core'
 
 // The shop's collections.
 //
-//   Lineup    — the All Toys page: one collection at a time, its best set
-//               large with its name and the ways in underneath.
+//   Lineup    — the All Toys page: one collection at a time, its sets in a
+//               row inside a panel, the middle one largest.
 //   Showcase  — a category, full screen: its sets in a row on a backdrop in
 //               the collection's colour, and then one at a time, large, with
 //               the name written huge behind it. Arrows, a swipe, the keyboard
@@ -345,34 +345,76 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
 }
 
 // ── The All Toys page: the collections ───────────────────────────────────────
-// One panel, one collection at a time: its best set large, and under it the
-// name, a line about it, the price and the ways in. Arrows, the dots, a swipe
-// or the keyboard move along.
-export function Lineup({ colls, onOpen }) {
+// One panel, one collection at a time, on a backdrop in the collection's own
+// colour with its name written huge behind: its sets in a row, the middle one
+// largest and the rest smaller the further out they sit (five on a computer,
+// three on a phone). Tap a set at the side to bring it to the middle, tap the
+// middle one to open it; a swipe moves along. The arrows and the dots change
+// collection.
+const usePhone = () => {
+  const q = '(max-width: 640px)'
+  const [on, setOn] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches)
+  useEffect(() => {
+    const m = window.matchMedia(q)
+    const f = () => setOn(m.matches)
+    m.addEventListener ? m.addEventListener('change', f) : m.addListener(f)
+    return () => { m.removeEventListener ? m.removeEventListener('change', f) : m.removeListener(f) }
+  }, [])
+  return on
+}
+
+// Where a set sits in the row by its distance from the middle: left edge of
+// its centre and width, as shares of the row, and how far it fades
+const SLOTS = {
+  wide:  { 0: [0, 30, 1], 1: [27, 18.6, 1], 2: [44.1, 12, 0.9] },
+  phone: { 0: [0, 56, 1], 1: [44, 30, 0.95] },
+}
+
+export function Lineup({ colls }) {
+  const { navigate } = useShop()
+  const phone = usePhone()
+  const reach = phone ? 1 : 2
   const [idx, setIdx] = useState(0)
-  const [dir, setDir] = useState(1)
-  const touch = useRef(null)
   const n = colls.length
-  const go = useCallback(d => { setDir(d); setIdx(i => (i + d + n) % n) }, [n])
-  // Start cutting every cover out now, so moving along shows it at once
-  useEffect(() => { colls.forEach(x => job(x.cover?.photo_url)) }, [colls])
+  const c = colls[Math.min(idx, n - 1)]
+  const items = c?.items || []
+  const m = items.length
+  const start = Math.min(reach, Math.floor((m - 1) / 2))
+  const [focus, setFocus] = useState(start)
+  useEffect(() => { setFocus(Math.min(reach, Math.floor((m - 1) / 2))) }, [idx, m, reach])
+  const cut = useCutout(c?.cover?.photo_url)
+  const look = backdrop(cut?.color, idx)
+  const touch = useRef(null)
+  const prev = useRef({})
+  const goColl = d => setIdx(i => (i + d + n) % n)
+  const move = d => m > 1 && setFocus(f => (f + d + m) % m)
+  // Start cutting this collection's sets out (and every cover, for the colours)
+  useEffect(() => { colls.forEach(x => job(x.cover?.photo_url)); items.forEach(it => job(it.photo_url)) }, [colls, items])
   useEffect(() => {
     const key = e => {
       if (/input|textarea|select/i.test(e.target?.tagName || '')) return
-      if (e.key === 'ArrowRight') go(1)
-      if (e.key === 'ArrowLeft') go(-1)
+      if (e.key === 'ArrowRight') move(1)
+      if (e.key === 'ArrowLeft') move(-1)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [go])
-  const c = colls[Math.min(idx, n - 1)]
+  })
+  const offsets = {}
+  items.forEach((it, i) => {
+    let o = ((i - focus) % m + m) % m
+    if (o > m / 2) o -= m
+    offsets[it.id] = o
+  })
+  useEffect(() => { prev.current = offsets })
   if (!c) return null
+  const slots = phone ? SLOTS.phone : SLOTS.wide
+  const mid = items[focus]
   const onStart = e => { touch.current = e.touches[0].clientX }
   const onEnd = e => {
     if (touch.current == null) return
     const dx = e.changedTouches[0].clientX - touch.current
     touch.current = null
-    if (Math.abs(dx) > 45) go(dx < 0 ? 1 : -1)
+    if (Math.abs(dx) > 40) move(dx < 0 ? 1 : -1)
   }
   return (
     <section className="ln">
@@ -381,25 +423,40 @@ export function Lineup({ colls, onOpen }) {
         <h1 className="ln-title">Explore the collection.</h1>
         <span className="ln-sub">{colls.reduce((a, x) => a + x.n, 0)} sets in {colls.length} collections</span>
       </div>
-      <div className="ln-panel" onTouchStart={onStart} onTouchEnd={onEnd}>
-        {n > 1 && <button className="ln-side ln-prev" aria-label="Previous collection" onClick={() => go(-1)}><ChevronLeft size={26} strokeWidth={1.6} /></button>}
-        <button className="ln-stage" onClick={() => onOpen(c.name)} aria-label={`Explore ${c.name}`}>
-          <Toy key={c.name} p={c.cover} className={`ln-hero ${dir > 0 ? 'from-right' : 'from-left'}`} />
-        </button>
-        {n > 1 && <button className="ln-side ln-next" aria-label="Next collection" onClick={() => go(1)}><ChevronRight size={26} strokeWidth={1.6} /></button>}
-        <div className="ln-info" key={`i${c.name}`}>
-          <div className="ln-count">{String(idx + 1).padStart(2, '0')} / {String(n).padStart(2, '0')}</div>
+      <div className="ln-panel" style={{ '--sc-base': look.base, '--sc-glow': look.glow, '--sc-ink': look.ink }}>
+        <div className="ln-word" aria-hidden="true">{c.name}</div>
+        {n > 1 && <button className="ln-side ln-prev" aria-label="Previous collection" onClick={() => goColl(-1)}><ChevronLeft size={24} strokeWidth={1.7} /></button>}
+        {n > 1 && <button className="ln-side ln-next" aria-label="Next collection" onClick={() => goColl(1)}><ChevronRight size={24} strokeWidth={1.7} /></button>}
+        <div className="ln-top" key={`t${c.name}`}>
+          <div className="ln-eyebrow">{String(idx + 1).padStart(2, '0')} / {String(n).padStart(2, '0')}<span className="ln-brand"> · Bricks &amp; Joy collection</span></div>
           <h2 className="ln-name">{c.name}</h2>
-          <p className="ln-blurb">{c.blurb}</p>
-          <p className="ln-from">{c.n} {c.n === 1 ? 'set' : 'sets'} · from {money(c.from)}</p>
-          <div className="ln-btns">
-            <button className="ln-explore" onClick={() => onOpen(c.name)}>Explore</button>
-            <button className="ln-swipe" onClick={() => onOpen(c.name, 0)}>Swipe through ›</button>
-          </div>
-          {n > 1 && <div className="ln-dots">
-            {colls.map((x, i) => <button key={x.name} aria-label={x.name} title={x.name} className={i === idx ? 'on' : ''} onClick={() => { setDir(i >= idx ? 1 : -1); setIdx(i) }} />)}
-          </div>}
         </div>
+        <div className="ln-row" onTouchStart={onStart} onTouchEnd={onEnd} key={`r${c.name}`}>
+          {items.map(it => {
+            const o = offsets[it.id]
+            const slot = slots[Math.abs(o)]
+            const jump = prev.current[it.id] != null && Math.abs(prev.current[it.id] - o) > 1
+            const style = slot
+              ? { left: `calc(50% + ${Math.sign(o) * slot[0]}%)`, width: `${slot[1]}%`, opacity: slot[2], zIndex: 10 - Math.abs(o) }
+              : { left: `calc(50% + ${Math.sign(o) * 70}%)`, width: '8%', opacity: 0, zIndex: 0, pointerEvents: 'none' }
+            return (
+              <button key={it.id} className={'ln-item' + (o === 0 ? ' mid' : '') + (jump ? ' jump' : '')} style={style}
+                tabIndex={slot ? 0 : -1} aria-label={o === 0 ? `Open ${it.name}` : `Show ${it.name}`}
+                onClick={() => (o === 0 ? navigate(`/product/${it.id}`) : setFocus(items.indexOf(it)))}>
+                <Toy p={it} className="ln-toy" />
+              </button>
+            )
+          })}
+        </div>
+        {mid && (
+          <div className="ln-info" key={`i${mid.id}`}>
+            <div className="ln-iname">{mid.name}</div>
+            <div className="ln-iprice">{money(effPrice(mid))}{onSale(mid) && <s>{money(mid.sell_price)}</s>}</div>
+          </div>
+        )}
+        {n > 1 && <div className="ln-dots">
+          {colls.map((x, i) => <button key={x.name} aria-label={x.name} title={x.name} className={i === idx ? 'on' : ''} onClick={() => setIdx(i)} />)}
+        </div>}
       </div>
     </section>
   )
@@ -465,36 +522,35 @@ export const SHOWCASE_CSS = `
 .ln-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:28px}
 .ln-title{font-size:clamp(30px,4.2vw,52px);font-weight:700;letter-spacing:-.02em;margin:0;color:#1d1d1f;line-height:1.05}
 .ln-sub{font-size:14px;color:#6e6e73;font-weight:500}
-.ln-panel{position:relative;display:flex;flex-direction:column;align-items:center;background:#f2efe9;border-radius:28px;padding:clamp(28px,4vw,52px) clamp(56px,8vw,110px) clamp(26px,3.5vw,44px);overflow:hidden;touch-action:pan-y}
-.ln-stage{width:100%;height:clamp(260px,46vh,500px);border:0;background:none;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
-.ln-hero{width:100%;height:100%}
-.ln-hero.is-cut img{filter:drop-shadow(0 26px 28px rgba(40,30,10,.25))}
-.ln-hero img{transition:transform .6s cubic-bezier(.2,.8,.2,1),opacity .4s}
-.ln-stage:hover .ln-hero img{transform:scale(1.03)}
-.ln-hero.from-right{animation:lnInR .6s cubic-bezier(.2,.8,.2,1)}
-.ln-hero.from-left{animation:lnInL .6s cubic-bezier(.2,.8,.2,1)}
-@keyframes lnInR{from{opacity:0;transform:translateX(60px) scale(.96)}to{opacity:1;transform:none}}
-@keyframes lnInL{from{opacity:0;transform:translateX(-60px) scale(.96)}to{opacity:1;transform:none}}
-.ln-info{display:flex;flex-direction:column;align-items:center;text-align:center;margin-top:clamp(14px,2.5vw,26px);animation:scRise .5s .05s cubic-bezier(.2,.8,.2,1) both}
-.ln-count{font-size:11.5px;letter-spacing:.2em;color:#86868b;font-weight:700}
-.ln-name{font-size:clamp(24px,2.6vw,34px);font-weight:700;letter-spacing:-.01em;margin:6px 0 6px;color:#1d1d1f;line-height:1.15}
-.ln-blurb{font-size:15.5px;color:#1d1d1f;margin:0;line-height:1.45;max-width:420px}
-.ln-from{font-size:13.5px;color:#6e6e73;margin:8px 0 18px}
-.ln-btns{display:flex;align-items:center;gap:18px}
-.ln-explore{border:0;border-radius:999px;background:#0071e3;color:#fff;font:inherit;font-weight:600;font-size:15px;padding:10px 22px;cursor:pointer}
-.ln-explore:hover{background:#0077ed}
-.ln-swipe{border:0;background:none;color:#0066cc;font:inherit;font-size:15px;cursor:pointer;padding:0}
-.ln-swipe:hover{text-decoration:underline}
-.ln-dots{display:flex;gap:7px;margin-top:22px;flex-wrap:wrap;justify-content:center}
-.ln-dots button{width:8px;height:8px;border-radius:50%;border:0;padding:0;background:#c9c2b5;cursor:pointer;transition:all .3s}
-.ln-dots button.on{width:26px;border-radius:4px;background:#1d1d1f}
-.ln-side{position:absolute;top:calc(clamp(28px,4vw,52px) + clamp(260px,46vh,500px) / 2);transform:translateY(-50%);width:46px;height:46px;border-radius:50%;border:0;background:rgba(255,255,255,.85);color:#1d1d1f;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 14px rgba(40,30,10,.12);z-index:2}
-.ln-side:hover{background:#fff}
-.ln-prev{left:clamp(12px,2vw,28px)}
-.ln-next{right:clamp(12px,2vw,28px)}
+.ln-panel{position:relative;overflow:hidden;border-radius:28px;color:#fff;background:radial-gradient(120% 90% at 50% 40%,var(--sc-glow) 0%,var(--sc-base) 65%);transition:background .7s ease;padding:clamp(30px,4vw,52px) 0 clamp(24px,3vw,36px);display:flex;flex-direction:column;align-items:center;font-family:'Poppins',system-ui,sans-serif}
+.ln-word{position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);white-space:nowrap;font-weight:900;letter-spacing:-.02em;line-height:.85;font-size:clamp(70px,14vw,230px);color:var(--sc-ink);pointer-events:none;text-transform:uppercase;transition:color .7s ease}
+.ln-top{position:relative;z-index:2;text-align:center;animation:scRise .5s cubic-bezier(.2,.8,.2,1) both;padding:0 60px}
+.ln-eyebrow{font-size:11px;letter-spacing:.24em;text-transform:uppercase;opacity:.72;font-weight:700}
+.ln-name{font-size:clamp(26px,3.4vw,46px);letter-spacing:.06em;text-transform:uppercase;font-weight:600;margin:8px 0 0;line-height:1.1}
+.ln-row{position:relative;z-index:3;width:min(calc(100% - 150px),1180px);height:clamp(190px,24vw,330px);margin-top:clamp(10px,2vw,26px);touch-action:pan-y;animation:scFade .45s ease}
+.ln-item{position:absolute;top:50%;transform:translate(-50%,-50%);aspect-ratio:4/3;border:0;background:none;padding:0;cursor:pointer;transition:left .55s cubic-bezier(.2,.8,.2,1),width .55s cubic-bezier(.2,.8,.2,1),opacity .45s ease}
+.ln-item.jump{transition:none}
+.ln-toy{width:100%;height:100%}
+.ln-toy.is-cut img{filter:drop-shadow(0 16px 18px rgba(0,0,0,.35))}
+.ln-item.mid .ln-toy.is-cut img{filter:drop-shadow(0 28px 28px rgba(0,0,0,.42))}
+.ln-item.mid:hover .ln-toy img{transform:scale(1.04)}
+.ln-toy img{transition:transform .5s cubic-bezier(.2,.8,.2,1),opacity .4s}
+.ln-info{position:relative;z-index:3;text-align:center;margin-top:clamp(6px,1.2vw,14px);animation:scRise .45s cubic-bezier(.2,.8,.2,1) both;padding:0 20px}
+.ln-iname{font-size:clamp(15px,1.4vw,18px);font-weight:700;letter-spacing:.02em}
+.ln-iprice{font-size:14px;opacity:.85;margin-top:3px;font-weight:600}
+.ln-iprice s{opacity:.55;margin-left:8px;font-weight:400}
+.ln-dots{position:relative;z-index:3;display:flex;gap:7px;margin-top:18px;flex-wrap:wrap;justify-content:center}
+.ln-dots button{width:8px;height:8px;border-radius:50%;border:0;padding:0;background:rgba(255,255,255,.35);cursor:pointer;transition:all .3s}
+.ln-dots button.on{width:26px;border-radius:4px;background:#fff}
+.ln-side{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:5;backdrop-filter:blur(6px)}
+.ln-side:hover{background:rgba(255,255,255,.24)}
+.ln-prev{left:clamp(10px,1.6vw,22px)}
+.ln-next{right:clamp(10px,1.6vw,22px)}
 @media (max-width:640px){
-  .ln-panel{padding:22px 18px 24px;border-radius:22px}
-  .ln-stage{height:clamp(220px,38vh,320px)}
-  .ln-side{display:none}
+  .ln-panel{border-radius:22px;padding:26px 0 22px}
+  .ln-row{width:100%;height:clamp(180px,52vw,260px)}
+  .ln-side{top:44px;transform:none;width:36px;height:36px}
+  .ln-word{top:52%}
+  .ln-brand{display:none}
 }
 `
