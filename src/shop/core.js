@@ -318,7 +318,7 @@ export function Header() {
   const over = loc.path === '/' && !scrolled && !menu && !searchOpen
   const go = to => { setMenu(false); setSearchOpen(false); navigate(to) }
   const submit = () => { const t = term.trim(); go(t ? `/products?q=${encodeURIComponent(t)}` : '/products') }
-  const links = [['/products', 'All Toys']]
+  const links = [['/products', 'Collections']]
   return (
     <header ref={head} className={'sh-head' + (over ? ' over' : '')}>
       <div className="sh-head-grid">

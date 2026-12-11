@@ -117,7 +117,7 @@ export default function Categories() {
     load()
   }
 
-  // The order here is the order collections appear on the shop's All Toys
+  // The order here is the order collections appear on the shop's Collections
   // page. It is kept with the website settings, which the shop already reads.
   async function saveOrder(names) {
     const { data, error: readErr } = await supabase.from('site_settings').select('data').eq('id', 1).single()
@@ -135,6 +135,20 @@ export default function Categories() {
     list.splice(j, 0, c)
     setCategories(list)
     if (!(await saveOrder(list.map(x => x.name)))) load()
+  }
+
+  // Only the collections that have toys show on the website: they get their
+  // own short list to put in order, the rest keep their place after them
+  async function moveOnSite(idx, d) {
+    const site = categories.filter(c => productCounts[c.name] > 0)
+    const j = idx + d
+    if (j < 0 || j >= site.length) return
+    const [c] = site.splice(idx, 1)
+    site.splice(j, 0, c)
+    const list = [...site, ...categories.filter(x => !(productCounts[x.name] > 0))]
+    setCategories(list)
+    if (await saveOrder(list.map(x => x.name))) toast.success('Website order saved')
+    else load()
   }
 
   async function deleteCat(cat) {
@@ -223,12 +237,38 @@ export default function Categories() {
             ))}
           </div>
 
+          {/* The order of the collections on the website */}
+          {(() => {
+            const site = categories.filter(c => productCounts[c.name] > 0)
+            if (!site.length) return null
+            return (
+              <Card style={{ marginBottom: 16 }}>
+                <h3 style={{ fontSize: 13, fontWeight: 600, color: '#0d1b2a', margin: '0 0 6px', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <ArrowUp size={14} color="#FFA500" /> Order on the website
+                </h3>
+                <p style={{ fontSize: 12, color: '#999', margin: '0 0 14px' }}>The Collections page shows these from top to bottom. Use the arrows to move one up or down; it saves straight away.</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 520 }}>
+                  {site.map((c, idx) => (
+                    <div key={c.name} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', border: '1px solid #eee', borderRadius: 10, background: '#fff' }}>
+                      <span style={{ width: 22, fontSize: 12, fontWeight: 700, color: '#bbb', textAlign: 'right' }}>{idx + 1}</span>
+                      <span style={{ width: 10, height: 10, borderRadius: '50%', background: c.color || '#FFA500', flex: '0 0 10px' }} />
+                      <span style={{ flex: 1, fontSize: 13, fontWeight: 600, color: '#0d1b2a' }}>{c.name}</span>
+                      <span style={{ fontSize: 11.5, color: '#999' }}>{productCounts[c.name]} toys</span>
+                      <button className="icon-btn" onClick={() => moveOnSite(idx, -1)} disabled={idx === 0} title="Move up" style={idx === 0 ? { opacity: 0.3 } : undefined}><ArrowUp size={14} /></button>
+                      <button className="icon-btn" onClick={() => moveOnSite(idx, 1)} disabled={idx === site.length - 1} title="Move down" style={idx === site.length - 1 ? { opacity: 0.3 } : undefined}><ArrowDown size={14} /></button>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )
+          })()}
+
           {/* Managed categories */}
           <Card style={{ marginBottom: 16 }}>
             <h3 style={{ fontSize: 13, fontWeight: 600, color: '#0d1b2a', margin: '0 0 16px', display: 'flex', alignItems: 'center', gap: 8 }}>
               <Tag size={14} color="#FFA500" /> Managed Categories
             </h3>
-            <p style={{ fontSize: 12, color: '#999', margin: '-8px 0 14px' }}>This is the order collections appear on the website's All Toys page. Use the arrows to move one up or down.</p>
+            <p style={{ fontSize: 12, color: '#999', margin: '-8px 0 14px' }}>Collections with toys appear on the website in this order too (the card above shows just those).</p>
             {managed.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '32px 0', color: '#ccc' }}>
                 <p style={{ fontSize: 13, marginBottom: 12 }}>No managed categories yet.</p>
