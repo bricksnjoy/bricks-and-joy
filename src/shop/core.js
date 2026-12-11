@@ -3,6 +3,7 @@ import {
   ShoppingBag, ShoppingCart, Search, User, Menu, X, Star, Package, Plus, Minus, Trash2, Lock, Heart
 } from 'lucide-react'
 import { CAR_REVEAL_CSS, OLD_BACKGROUNDS } from './CarReveal'
+import { orderCategories } from '../lib/shopCategories'
 
 // ── Brand / config ────────────────────────────────────────────────────────────
 export const BRAND = "Brick's & Joy"
@@ -320,6 +321,7 @@ export function Header() {
   const submit = () => { const t = term.trim(); go(t ? `/products?q=${encodeURIComponent(t)}` : '/products') }
   const links = [['/products', 'Collections']]
   return (
+    <>
     <header ref={head} className={'sh-head' + (over ? ' over' : '')}>
       <div className="sh-head-grid">
         {/* left: nav (desktop) / burger (mobile) */}
@@ -358,21 +360,65 @@ export function Header() {
         </div>
       </div>
 
-      {searchOpen && (
-        <div className="sh-searchrow">
-          <div className="sh-search">
-            <Search size={16} color="#b8ab97" />
-            <input autoFocus value={term} onChange={e => setTerm(e.target.value)} onKeyDown={e => e.key === 'Enter' && submit()} placeholder="Search toys, sets, gifts…" />
-            <button className="sh-x" onClick={() => setSearchOpen(false)} style={{ padding: 2 }}><X size={16} /></button>
-          </div>
-        </div>
-      )}
       {menu && (
         <div className="sh-mobilenav">
           {links.map(([to, label]) => <button key={to} onClick={() => go(to)}>{label}</button>)}
         </div>
       )}
     </header>
+    {/* Outside the header: its backdrop blur would trap a fixed panel inside it */}
+    {searchOpen && <SearchDrawer term={term} setTerm={setTerm} onClose={() => setSearchOpen(false)} go={go} submit={submit} />}
+    </>
+  )
+}
+
+// Search slides in from the right over a dimmed page: an underlined box, then
+// popular searches (the shop's categories) or, while typing, matching sets.
+function SearchDrawer({ term, setTerm, onClose, go, submit }) {
+  const { products, settings } = useShop()
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  // Esc closes it, and the page behind stays put while it is open
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') closeRef.current() }
+    window.addEventListener('keydown', onKey)
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev }
+  }, [])
+  const all = products || []
+  const popular = orderCategories(Array.from(new Set(all.map(p => p.category).filter(Boolean))), settings?.category_order).slice(0, 6)
+  const needle = term.trim().toLowerCase()
+  const matches = needle
+    ? all.filter(p => `${p.name} ${p.category || ''} ${p.brand || ''}`.toLowerCase().includes(needle)).slice(0, 6)
+    : []
+  const find = t => go(`/products?q=${encodeURIComponent(t)}`)
+  return (
+    <>
+      <div className="sh-scrim srch-scrim" onClick={onClose} />
+      <div className="srch" role="dialog" aria-label="Search">
+        <div className="srch-bar">
+          <Search size={18} />
+          <input autoFocus value={term} onChange={e => setTerm(e.target.value)} onKeyDown={e => e.key === 'Enter' && submit()} placeholder="Search" aria-label="Search" />
+          <button className="srch-x" onClick={onClose} aria-label="Close search"><X size={20} /></button>
+        </div>
+        <div className="srch-body">
+          {!needle && popular.length > 0 && (
+            <>
+              <div className="srch-h">Popular searches</div>
+              {popular.map(c => <button key={c} className="srch-link" onClick={() => find(c)}>{c}</button>)}
+            </>
+          )}
+          {needle && (
+            <>
+              <div className="srch-h">{matches.length ? 'Suggestions' : 'No matching sets'}</div>
+              {matches.map(p => <button key={p.id} className="srch-link" onClick={() => go(`/product/${p.id}`)}>{p.name}</button>)}
+              <button className="srch-link srch-all" onClick={submit}>See all results for “{term.trim()}”</button>
+            </>
+          )}
+        </div>
+      </div>
+    </>
   )
 }
 
@@ -554,8 +600,21 @@ export function ShopStyles() {
     .sh-logo-btn{ background:none; border:none; cursor:pointer; padding:0; justify-self:center; display:flex; align-items:center; }
     .sh-logo-pic{ display:block; line-height:0; }
     .sh-logo-img{ height:34px; width:auto; display:block; }
-    .sh-searchrow{ border-top:1px solid #f0ebe3; background:#fff; padding:12px 22px; display:flex; justify-content:center; animation:shFade .15s ease; }
-    .sh-searchrow .sh-search{ width:100%; max-width:640px; flex:none; }
+    .sh-scrim.srch-scrim{ background:rgba(0,0,0,0.6); backdrop-filter:none; }
+    .srch{ position:fixed; top:0; right:0; height:100%; width:min(33.3vw, 860px); min-width:420px; max-width:100vw; background:#000; color:#fff; z-index:490; display:flex; flex-direction:column; padding:22px 24px 0; box-sizing:border-box; animation:shSlide .3s cubic-bezier(.4,0,.2,1); }
+    .srch-bar{ display:flex; align-items:center; gap:12px; }
+    .srch-bar > svg{ flex:none; color:#fff; }
+    .srch-bar input{ flex:1; min-width:0; background:none; border:none; border-bottom:1px solid rgba(255,255,255,0.7); outline:none; color:#fff; font-family:inherit; font-size:16px; padding:12px 0 12px; margin-right:6px; }
+    .srch-bar input::placeholder{ color:rgba(255,255,255,0.75); }
+    /* beats the site-wide orange focus ring in index.html, which is !important */
+    .srch .srch-bar input:focus, .srch .srch-bar input:focus-visible{ outline:none !important; box-shadow:none !important; border-color:#fff !important; }
+    .srch-x{ flex:none; background:none; border:none; color:#fff; cursor:pointer; padding:6px; display:flex; }
+    .srch-body{ flex:1; overflow-y:auto; padding:48px 0 32px; }
+    .srch-h{ font-size:14px; font-weight:700; letter-spacing:0.2px; text-transform:uppercase; margin-bottom:22px; }
+    .srch-link{ display:block; width:100%; text-align:left; background:none; border:none; color:#fff; font-family:inherit; font-size:14px; text-transform:uppercase; padding:0; margin-bottom:24px; cursor:pointer; }
+    .srch-link:hover{ text-decoration:underline; text-underline-offset:4px; }
+    .srch-all{ margin-top:8px; text-transform:none; font-weight:600; color:rgba(255,255,255,0.8); }
+    @media(max-width:640px){ .srch{ width:100vw; min-width:0; padding:16px 18px 0; } .srch-body{ padding-top:32px; } }
     @media(max-width:820px){ .sh-logo-img{ height:46px; } }
     @media(max-width:560px){ .sh-logo-img{ height:42px; } }
     .sh-logo{ display:flex; align-items:center; gap:9px; font-weight:800; font-size:18px; letter-spacing:-0.4px; cursor:pointer; flex-shrink:0; }
