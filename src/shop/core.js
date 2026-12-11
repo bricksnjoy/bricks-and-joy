@@ -3,6 +3,8 @@ import {
   ShoppingBag, ShoppingCart, Search, User, Menu, X, Star, Package, Plus, Minus, Trash2, Lock, Heart
 } from 'lucide-react'
 import { CAR_REVEAL_CSS, OLD_BACKGROUNDS } from './CarReveal'
+import { createPortal } from 'react-dom'
+import { orderCategories } from '../lib/shopCategories'
 
 // ── Brand / config ────────────────────────────────────────────────────────────
 export const BRAND = "Brick's & Joy"
@@ -291,6 +293,67 @@ export function Field({ label, children, required }) {
   )
 }
 
+// ── search ─────────────────────────────────────────────────────────────────────
+// A dark panel from the right over the dimmed page: the search line at the
+// top, the collections to jump to while it's empty, and matching sets as you type
+function SearchPanel({ term, setTerm, onClose, go, submit }) {
+  const { products, settings } = useShop()
+  const [closing, setClosing] = useState(false)
+  const close = () => { setClosing(true); setTimeout(onClose, 260) }
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') close() }
+    window.addEventListener('keydown', onKey)
+    const keep = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = keep }
+  }, [])
+  const all = products || []
+  const cats = orderCategories([...new Set(all.map(p => p.category).filter(Boolean))], settings?.category_order)
+  const q = term.trim().toLowerCase()
+  const words = q.split(/\s+/).filter(Boolean)
+  const hits = q ? all.filter(p => { const t = `${p.name} ${p.category || ''}`.toLowerCase(); return words.every(w => t.includes(w)) }) : []
+  const catHits = q ? cats.filter(c => c.toLowerCase().includes(q)) : []
+  return createPortal(
+    <div className={'srch' + (closing ? ' out' : '')} role="dialog" aria-label="Search">
+      <div className="srch-scrim" onClick={close} />
+      <div className="srch-panel">
+        <div className="srch-line">
+          <Search size={17} />
+          <input autoFocus value={term} onChange={e => setTerm(e.target.value)} onKeyDown={e => e.key === 'Enter' && submit()} placeholder="Search" aria-label="Search toys" />
+          <button className="srch-x" onClick={close} aria-label="Close search"><X size={20} /></button>
+        </div>
+        <div className="srch-body">
+          {!q && (
+            <>
+              <div className="srch-h">Popular collections</div>
+              {cats.map(c => <button key={c} className="srch-link" onClick={() => go(`/products?show=${encodeURIComponent(c)}`)}>{c}</button>)}
+            </>
+          )}
+          {q && catHits.length > 0 && (
+            <>
+              <div className="srch-h">Collections</div>
+              {catHits.map(c => <button key={c} className="srch-link" onClick={() => go(`/products?show=${encodeURIComponent(c)}`)}>{c}</button>)}
+            </>
+          )}
+          {q && (
+            <>
+              <div className="srch-h">{hits.length ? `Toys (${hits.length})` : 'No toys match'}</div>
+              {hits.slice(0, 8).map(p => (
+                <button key={p.id} className="srch-item" onClick={() => go(`/product/${p.id}`)}>
+                  <span className="srch-pic"><ProductImage src={p.photo_url} name="" style={{ width: '100%', height: '100%', padding: 4 }} /></span>
+                  <span className="srch-txt"><b>{p.name}</b><small>{isSoldOut(p) ? 'Sold out' : money(effPrice(p))}</small></span>
+                </button>
+              ))}
+              {hits.length > 8 && <button className="srch-all" onClick={submit}>See all {hits.length} results</button>}
+            </>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body
+  )
+}
+
 // ── header / footer ────────────────────────────────────────────────────────────
 export function Header() {
   const { navigate, loc, cartCount, user, setCartOpen, wishlist } = useShop()
@@ -358,15 +421,7 @@ export function Header() {
         </div>
       </div>
 
-      {searchOpen && (
-        <div className="sh-searchrow">
-          <div className="sh-search">
-            <Search size={16} color="#b8ab97" />
-            <input autoFocus value={term} onChange={e => setTerm(e.target.value)} onKeyDown={e => e.key === 'Enter' && submit()} placeholder="Search toys, sets, gifts…" />
-            <button className="sh-x" onClick={() => setSearchOpen(false)} style={{ padding: 2 }}><X size={16} /></button>
-          </div>
-        </div>
-      )}
+      {searchOpen && <SearchPanel term={term} setTerm={setTerm} onClose={() => setSearchOpen(false)} go={go} submit={submit} />}
       {menu && (
         <div className="sh-mobilenav">
           {links.map(([to, label]) => <button key={to} onClick={() => go(to)}>{label}</button>)}
@@ -554,6 +609,31 @@ export function ShopStyles() {
     .sh-logo-btn{ background:none; border:none; cursor:pointer; padding:0; justify-self:center; display:flex; align-items:center; }
     .sh-logo-pic{ display:block; line-height:0; }
     .sh-logo-img{ height:34px; width:auto; display:block; }
+    .srch{ position:fixed; inset:0; z-index:470; font-family:'Poppins',system-ui,sans-serif; }
+    .srch-scrim{ position:absolute; inset:0; background:rgba(0,0,0,.62); animation:shFade .3s ease both; }
+    .srch-panel{ position:absolute; top:0; right:0; bottom:0; width:min(640px,100vw); background:#000; color:#fff; display:flex; flex-direction:column; animation:srchIn .42s cubic-bezier(.22,1,.36,1) both; }
+    .srch.out .srch-scrim{ animation:srchFadeOut .26s ease both; }
+    .srch.out .srch-panel{ animation:srchOut .26s ease both; }
+    @keyframes srchIn{ from{ transform:translateX(100%); } }
+    @keyframes srchOut{ to{ transform:translateX(100%); } }
+    @keyframes srchFadeOut{ to{ opacity:0; } }
+    .srch-line{ display:flex; align-items:center; gap:12px; margin:22px 26px 0 22px; padding:0 0 12px; border-bottom:1px solid rgba(255,255,255,.55); }
+    .srch-line input{ flex:1; min-width:0; background:none !important; border:0 !important; outline:none !important; box-shadow:none !important; border-radius:0; padding:4px 0; color:#fff; font:inherit; font-size:15px; }
+    .srch-line input::placeholder{ color:rgba(255,255,255,.6); }
+    .srch-x{ background:none; border:0; color:#fff; cursor:pointer; padding:2px; display:flex; }
+    .srch-body{ flex:1; overflow-y:auto; padding:30px 22px 40px; }
+    .srch-h{ font-size:12.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; margin:0 0 14px; }
+    .srch-h:not(:first-child){ margin-top:30px; }
+    .srch-link{ display:block; background:none; border:0; color:#fff; font:inherit; font-size:12px; font-weight:600; letter-spacing:.05em; text-transform:uppercase; padding:8px 0; cursor:pointer; text-align:left; opacity:.92; }
+    .srch-link:hover{ opacity:1; text-decoration:underline; text-underline-offset:4px; }
+    .srch-item{ display:flex; align-items:center; gap:14px; width:100%; background:none; border:0; border-bottom:1px solid rgba(255,255,255,.12); color:#fff; font:inherit; text-align:left; padding:10px 0; cursor:pointer; }
+    .srch-item:hover b{ text-decoration:underline; text-underline-offset:3px; }
+    .srch-pic{ width:56px; height:56px; flex:0 0 56px; background:#fff; display:flex; }
+    .srch-txt{ display:flex; flex-direction:column; min-width:0; }
+    .srch-txt b{ font-size:12.5px; font-weight:600; text-transform:uppercase; letter-spacing:.03em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .srch-txt small{ font-size:12px; opacity:.75; margin-top:2px; }
+    .srch-all{ margin-top:18px; background:#fff; color:#000; border:0; font:inherit; font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; padding:12px 18px; cursor:pointer; }
+    @media (prefers-reduced-motion: reduce){ .srch-panel, .srch-scrim{ animation:none !important; } }
     .sh-searchrow{ border-top:1px solid #f0ebe3; background:#fff; padding:12px 22px; display:flex; justify-content:center; animation:shFade .15s ease; }
     .sh-searchrow .sh-search{ width:100%; max-width:640px; flex:none; }
     @media(max-width:820px){ .sh-logo-img{ height:46px; } }

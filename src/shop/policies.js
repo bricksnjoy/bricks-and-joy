@@ -36,7 +36,7 @@ This shop is run by {name}{reg_line}. You can reach us using the details on our 
 ## Prices and payment
 - All prices are in Maldivian Rufiyaa (MVR).
 - The price you pay is the price shown at checkout when you place your order.
-- We accept bank transfer to our BML account and cash on delivery. Card payments (Visa and Mastercard) will be added soon.
+- We accept bank transfer to our BML account and cash on delivery. Card payments (Visa, Mastercard and American Express) will be added soon.
 - For bank transfers, your order is confirmed once we have checked your transfer slip against the amount received.
 
 ## Your order
@@ -152,7 +152,7 @@ You can ask to see, correct or delete the personal information we hold about you
 Pay the delivery team when your order arrives. Please have the exact amount ready if you can.
 
 ## Card payments (coming soon)
-When card payments are switched on, Visa and Mastercard payments will be processed by Bank of Maldives' secure payment page. Your card number is entered on the bank's page, not ours, and we never see or store your card details.
+When card payments are switched on, Visa, Mastercard and American Express payments will be processed by Bank of Maldives' secure payment page. Your card number is entered on the bank's page, not ours, and we never see or store your card details.
 
 ## A secure website
 - Our website uses an encrypted HTTPS connection (look for the padlock in your browser).
