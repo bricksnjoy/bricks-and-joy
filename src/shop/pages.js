@@ -260,9 +260,17 @@ export function Listing() {
     navigate(`${base}${p.toString() ? '?' + p.toString() : ''}`)
   }
 
-  const brands = useMemo(() => Array.from(new Set(products.map(p => p.brand).filter(Boolean))).sort(), [products])
   const cats = useMemo(() => orderCategories(Array.from(new Set(products.map(p => p.category).filter(Boolean))), settings?.category_order), [products, settings])
   const show = params.get('show') || ''
+  // A search that is just a collection's name shows as that collection in the
+  // picker; picking a collection replaces the search, so the two never clash
+  const qCat = cats.find(c => c.toLowerCase() === q.trim().toLowerCase()) || ''
+  const pickCat = v => {
+    const p = new URLSearchParams(loc.search)
+    p.delete('q'); p.delete('brand'); p.delete('min'); p.delete('max')
+    if (v) p.set('cat', v); else p.delete('cat')
+    navigate(`${base}${p.toString() ? '?' + p.toString() : ''}`)
+  }
   const at = params.get('at')
   // One card per category: its sets, the cheapest price, and a cover — the
   // featured set, else the dearest one with a photo (usually the showpiece)
@@ -325,16 +333,10 @@ export function Listing() {
       </h1>
 
       <div className="sh-toolbar">
-        <select className="sh-sel" value={cat} onChange={e => setParam('cat', e.target.value)}>
-          <option value="">All categories</option>
+        <select className="sh-sel" value={cat || qCat} onChange={e => pickCat(e.target.value)}>
+          <option value="">All collections</option>
           {cats.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
-        <select className="sh-sel" value={brand} onChange={e => setParam('brand', e.target.value)}>
-          <option value="">All brands</option>
-          {brands.map(b => <option key={b} value={b}>{b}</option>)}
-        </select>
-        <input className="sh-inp" style={{ width: 90 }} type="number" min="0" placeholder="Min" value={minP} onChange={e => setParam('min', e.target.value)} />
-        <input className="sh-inp" style={{ width: 90 }} type="number" min="0" placeholder="Max" value={maxP} onChange={e => setParam('max', e.target.value)} />
         <select className="sh-sel" value={sort} onChange={e => setParam('sort', e.target.value)}>
           <option value="new">Newest</option>
           <option value="price-asc">Price: low to high</option>

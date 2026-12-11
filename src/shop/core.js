@@ -758,6 +758,8 @@ export function ShopStyles() {
     .sh-chips{ display:flex; gap:8px; overflow-x:auto; padding-bottom:6px; margin-bottom:14px; scrollbar-width:none; }
     .sh-chips::-webkit-scrollbar{ display:none; }
     .sh-chip{ flex-shrink:0; padding:8px 16px; border-radius:99px; border:1px solid #ece6db; background:#fff; font-size:13px; font-weight:600; color:#77706a; cursor:pointer; }
+    .sh-swipe{ flex-shrink:0; padding:8px 16px; border-radius:99px; border:0; background:#1d1a16; color:#fff; font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+    .sh-swipe:hover{ background:#000; }
     .sh-chip.on{ background:#0d1b2a; border-color:#0d1b2a; color:#fff; }
 
     /* product page */
