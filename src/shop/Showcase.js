@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import { X, ChevronLeft, ChevronRight, LayoutGrid, Package } from 'lucide-react'
+import { X, ChevronLeft, ChevronRight, Package } from 'lucide-react'
 import { useShop, money, effPrice, onSale, isSoldOut } from './core'
 import READY_CUTOUTS from './cutouts.json'
 
@@ -349,7 +349,7 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
 
       <div className="sc-top">
         {mode === 'one'
-          ? <button className="sc-btn" onClick={() => setMode('row')}><LayoutGrid size={16} /> All {title}</button>
+          ? <span />
           : <span className="sc-kicker">{count} {count === 1 ? 'set' : 'sets'}</span>}
         <button className="sc-btn sc-close" aria-label="Close" onClick={onClose}><X size={20} /></button>
       </div>
