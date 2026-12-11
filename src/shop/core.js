@@ -932,9 +932,9 @@ export function ShopStyles() {
     .pd-dl dt{ color:#6d6458; } .pd-dl dd{ margin:0; }
     @media(max-width:900px){
       .pd-main{ grid-template-columns:1fr; }
-      .pd-media{ flex-direction:row; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; gap:2px; }
+      .pd-media{ flex-direction:row; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; touch-action:pan-x pan-y; scroll-snap-type:x mandatory; scrollbar-width:none; gap:2px; }
       .pd-media::-webkit-scrollbar{ display:none; }
-      .pd-pic{ flex:0 0 100%; height:auto; aspect-ratio:1/1; min-height:0; scroll-snap-align:start; }
+      .pd-pic{ flex:0 0 100%; height:auto; aspect-ratio:1/1; min-height:0; overflow:hidden; scroll-snap-align:start; scroll-snap-stop:always; }
       .pd-media:has(.pd-pic + .pd-pic) .pd-pic{ flex-basis:88%; }
       .pd-info{ position:static; height:auto; min-height:0; overflow:visible; padding:26px 18px 40px; }
       .pd-col{ max-width:none; margin:0; }
