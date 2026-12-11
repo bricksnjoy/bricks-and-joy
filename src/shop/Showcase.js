@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { X, ChevronLeft, ChevronRight, LayoutGrid, Package } from 'lucide-react'
 import { useShop, money, effPrice, onSale, isSoldOut } from './core'
+import READY_CUTOUTS from './cutouts.json'
 
 // The shop's collections.
 //
@@ -36,11 +37,48 @@ function rgbToHsl(r, g, b) {
   return [h, s, l]
 }
 
+// Waits (briefly) until the new page's photo has drawn, so the glide lands on it
+async function photoReady(sel, ms) {
+  const until = Date.now() + ms
+  while (Date.now() < until) {
+    const img = document.querySelector(sel)
+    if (img && img.complete && img.naturalWidth) return
+    await new Promise(r => setTimeout(r, 30))
+  }
+}
+
+// True when the photo's corners are see-through and a fair share of it is too:
+// it was cut out already
+function hasClearBackdrop(bmp) {
+  const S = 64
+  const c = document.createElement('canvas')
+  c.width = S; c.height = S
+  const ctx = c.getContext('2d', { willReadFrequently: true })
+  ctx.drawImage(bmp, 0, 0, S, S)
+  const a = ctx.getImageData(0, 0, S, S).data
+  const at = (x, y) => a[(y * S + x) * 4 + 3]
+  if ([at(0, 0), at(S - 1, 0), at(0, S - 1), at(S - 1, S - 1)].some(v => v > 8)) return false
+  let n = 0
+  for (let i = 3; i < a.length; i += 4) if (a[i] < 8) n++
+  return n > S * S * 0.08
+}
+
 async function makeCutout(src) {
   const { fetchImageBlob, enhancePhoto } = await import('../lib/imageCompress')
-  const raw = await fetchImageBlob(src)
-  const better = await enhancePhoto(raw, { minSide: 1600, maxDim: 2000, minGain: 0.02 }).catch(() => null)
-  const bmp = await createImageBitmap(better?.blob || raw, { imageOrientation: 'from-image' })
+  // Photos shot on white have a cut-out made ahead of time by an AI model
+  // (scripts/make-cutouts.py), which tells a pale floor shadow from white
+  // plastic far better than the test below can
+  const raw = await fetchImageBlob(READY_CUTOUTS[src] || src)
+  // Many photos already come cut out: a see-through background with the toy's
+  // own soft shadow and reflection. Those are used exactly as they are — the
+  // sharpening step would flatten them onto white and the backdrop test below
+  // would then eat the toy's white parts (a white picture frame, say).
+  let bmp = await createImageBitmap(raw, { imageOrientation: 'from-image' })
+  const clear = hasClearBackdrop(bmp)
+  if (!clear) {
+    const better = await enhancePhoto(raw, { minSide: 1600, maxDim: 2000, minGain: 0.02 }).catch(() => null)
+    if (better?.blob) { bmp.close?.(); bmp = await createImageBitmap(better.blob, { imageOrientation: 'from-image' }) }
+  }
   const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height))
   const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale)
   const c = document.createElement('canvas')
@@ -79,6 +117,10 @@ async function makeCutout(src) {
       if (i < N - w) ok(i + w, i)
     }
   }
+  const ghost = new Uint8Array(N)
+  if (clear) {
+    for (let i = 0; i < N; i++) if (d[i * 4 + 3] < 8) bg[i] = 1
+  } else {
   // 1. The backdrop itself, from the picture's edges
   const take = j => { if (!bg[j] && paper(j)) { bg[j] = 1; stack[sp++] = j } }
   for (let x = 0; x < w; x++) { take(x); take((h - 1) * w + x) }
@@ -109,7 +151,6 @@ async function makeCutout(src) {
   // 3. What is left of a grey studio floor under the toy becomes a see-through
   //    shadow: the darker it was, the more it shows, so it sits on the backdrop
   //    like a real shadow instead of a pale slab
-  const ghost = new Uint8Array(N)
   const dim = (j) => {
     if (bg[j] || ghost[j] || !under(j) || !shade(j)) return
     ghost[j] = 1; stack[sp++] = j
@@ -146,6 +187,7 @@ async function makeCutout(src) {
     const mean = sum / n, sd = Math.sqrt(Math.max(0, sq / n - mean * mean))
     if (n >= minArea && mean >= 246 && sd <= 3.5) for (let k = 0; k < n; k++) bg[pocket[k]] = 1
   }
+  }
   // Clear the paper; soften the toy's rim so it isn't jagged; find the toy's box
   const hues = new Float64Array(36)
   let x0 = w, y0 = h, x1 = -1, y1 = -1
@@ -160,7 +202,7 @@ async function makeCutout(src) {
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
     const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]
     const nearBg = (x > 0 && bg[i - 1]) || (x < w - 1 && bg[i + 1]) || (i >= w && bg[i - w]) || (i < N - w && bg[i + w])
-    if (nearBg) {
+    if (nearBg && !clear) {
       const light = Math.min(r, g, b)
       if (light > 190) d[i * 4 + 3] = Math.round(255 * Math.max(0.2, (255 - light) / 65))
     }
@@ -284,6 +326,20 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
   const look = mode === 'one' ? backdrop(hues[p.id], idx) : backdrop(firstHue, 0)
   const sale = onSale(p)
 
+  // To the product page with the toy gliding from here into its photo there,
+  // where the browser can animate between pages; a plain jump otherwise
+  const openDetails = () => {
+    const to = `/product/${p.id}`
+    const hero = document.querySelector('.sc-root .sc-hero')
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (!document.startViewTransition || !hero || calm) { navigate(to); return }
+    hero.style.viewTransitionName = 'toy-hero'
+    document.startViewTransition(async () => {
+      flushSync(() => navigate(to))
+      await photoReady('.pd-pic img', 450)
+    })
+  }
+
   return createPortal(
     <div className={`sc-root sc-${mode}`} role="dialog" aria-label={title}
       style={{ '--sc-base': look.base, '--sc-glow': look.glow, '--sc-ink': look.ink }}
@@ -317,7 +373,7 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
         <>
           <div className="sc-stage">
             <Toy key={p.id} p={p} className={`sc-hero ${dir > 0 ? 'from-right' : 'from-left'}`}
-              onClick={() => { if (Date.now() - swiped.current > 400) navigate(`/product/${p.id}`) }} />
+              onClick={() => { if (Date.now() - swiped.current > 400) openDetails() }} />
           </div>
           <div className="sc-info" key={`i${p.id}`}>
             <div className="sc-count">{title} · {String(idx + 1).padStart(2, '0')} / {String(count).padStart(2, '0')}</div>
@@ -328,7 +384,7 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
               <button className="sc-add" disabled={isSoldOut(p)} onClick={() => addToCart(p)}>{isSoldOut(p) ? 'Sold out' : 'Add to cart'}</button>
               {count > 1 && <button className="sc-nav" aria-label="Next" onClick={() => go(1)}><ChevronRight size={20} /></button>}
             </div>
-            <button className="sc-more" onClick={() => navigate(`/product/${p.id}`)}>View details</button>
+            <button className="sc-more" onClick={openDetails}>View details</button>
             {count > 1 && <div className="sc-dots">
               {items.map((it, i) => <button key={it.id} aria-label={it.name} className={i === idx ? 'on' : ''} onClick={() => { setDir(i >= idx ? 1 : -1); setIdx(i) }} />)}
             </div>}
