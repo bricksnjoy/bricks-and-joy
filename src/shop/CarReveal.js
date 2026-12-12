@@ -303,11 +303,16 @@ const Chevron = ({ back }) => (
 export default function CarReveal({ cars, onOpen, slides = [] }) {
   const list = (cars || []).filter(c => c && c.real && c.lego)
   const count = list.length
+  // A slide with its own picture or video takes a turn of its own, so there
+  // are as many turns as cars, or slides when a slide brings its own picture
+  const frames = slides.some(sl => sl?.media?.url) ? Math.max(count, slides.length) : count
   const [idx, setIdx] = useState(0)
   const [dir, setDir] = useState(1)
   const [prev, setPrev] = useState(null)           // the car fading out: { car, key }
   const [played, setPlayed] = useState(false)      // someone has had a go — drop the hint
-  const car = count ? list[idx % count] : null
+  const slide = slides.length ? slides[idx % slides.length] : null
+  const media = slide?.media?.url ? slide.media : null
+  const car = !media && count ? list[idx % count] : null
 
   const box = useRef(null), canvas = useRef(null), ghost = useRef(null), legoEl = useRef(null)
   const realImg = useRef(null), legoImg = useRef(null)
@@ -341,9 +346,9 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
 
   const go = useRef(null)
   go.current = (n, d) => {
-    if (!count) return
-    const next = ((n % count) + count) % count
-    if (next === idx % count) return
+    if (!frames) return
+    const next = ((n % frames) + frames) % frames
+    if (next === idx % frames) return
     setDir(d < 0 ? -1 : 1)
     setPrev({ car, key: performance.now() })
     setIdx(next)
@@ -351,7 +356,7 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
 
   // One car's turn: fade in, stay while people play, then the next one
   useEffect(() => {
-    if (!count) return
+    if (!frames) return
     pts.current = []; target.current = null; pos.current = null; lens.current = 0; ghostRun.current = null; hover.current = false
     entering.current = true
     shownAt.current = performance.now()
@@ -359,11 +364,11 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
     const t1 = setTimeout(() => { entering.current = false; setPrev(null) }, SWAP)
     const iv = setInterval(() => {
       const now = performance.now()
-      if (count < 2 || now - shownAt.current < DWELL || hover.current || down.current || now - lastTouch.current < 3000) return
+      if (frames < 2 || now - shownAt.current < DWELL || hover.current || down.current || now - lastTouch.current < 3000) return
       go.current(idx + 1, 1)
     }, 300)
     return () => { clearTimeout(t1); clearInterval(iv) }
-  }, [idx, count])
+  }, [idx, frames])
 
   // Lay a short trail of circles along the way the lens just moved
   function trail(x0, y0, x1, y1, speed, now, unit) {
@@ -497,14 +502,20 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
   }
   const step = d => { lastTouch.current = performance.now(); go.current(idx + d, d) }
 
-  // The words over the top: one set per slide, in the order the cars come
-  const slide = slides.length ? slides[(car ? idx % count : 0) % slides.length] : null
 
   return (
-    <section className={'cr-stage' + (car ? '' : ' cr-empty')} style={{ '--dir': dir }}>
-      {list.map((c, i) => <Backdrop key={i} bg={c.bg} on={i === idx % count} />)}
+    <section className={'cr-stage' + (car || media ? '' : ' cr-empty')} style={{ '--dir': dir }}>
+      {list.map((c, i) => <Backdrop key={i} bg={c.bg} on={!media && i === idx % count} />)}
 
-      {prev && (
+      {media && (
+        <div key={'m' + idx} className="cr-media" aria-hidden="true">
+          {media.type === 'video'
+            ? <video src={media.url} autoPlay muted loop playsInline preload="auto" />
+            : <img src={media.url} alt="" draggable={false} />}
+        </div>
+      )}
+
+      {prev?.car && (
         <div key={'out' + prev.key} className="cr-car out" aria-hidden="true">
           <i className="cr-shadow" />
           <img className="cr-img" src={prev.car.lego} alt="" draggable={false} style={{ transform: prev.car.flip_lego ? 'scaleX(-1)' : undefined }} />
@@ -526,10 +537,10 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
         </div>
       )}
 
-      {count > 1 && (
+      {frames > 1 && (
         <>
-          <button className="cr-arrow back" aria-label="Previous car" onClick={() => step(-1)}><Chevron back /></button>
-          <button className="cr-arrow fwd" aria-label="Next car" onClick={() => step(1)}><Chevron /></button>
+          <button className="cr-arrow back" aria-label="Previous" onClick={() => step(-1)}><Chevron back /></button>
+          <button className="cr-arrow fwd" aria-label="Next" onClick={() => step(1)}><Chevron /></button>
         </>
       )}
 
@@ -634,6 +645,10 @@ export const CAR_REVEAL_CSS = `
   /* centred caption at the foot, like a magazine cover */
   /* Laid out like a product page: headline, one line under it, a pill button,
      all above the car */
+  /* a slide's own picture or video, edge to edge, darkened at the top for the words */
+  .cr-media{ position:absolute; inset:0; z-index:0; background:#07080b; animation:crFade 1s ease both; }
+  .cr-media img, .cr-media video{ width:100%; height:100%; object-fit:cover; display:block; }
+  .cr-media::after{ content:''; position:absolute; inset:0; background:linear-gradient(to bottom, rgba(0,0,0,.55), rgba(0,0,0,.12) 45%, rgba(0,0,0,.25)); pointer-events:none; }
   .cr-caption{ position:absolute; z-index:2; left:50%; top:calc(var(--sh-head-h, 77px) + clamp(22px, 5.5vh, 56px)); translate:-50% 0; width:min(820px, 90%); text-align:center; pointer-events:none; animation:crFade .9s ease both; }
   .cr-caption button{ pointer-events:auto; }
   .cr-stage.cr-empty .cr-caption{ position:static; translate:none; padding:0 0 56px; }

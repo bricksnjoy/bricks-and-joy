@@ -128,7 +128,13 @@ bricksandjoy.com, www.bricksandjoy.com {
 
 	# Uploads are multipart and can be a few megabytes before the browser has
 	# finished shrinking them; everything else is small.
-	request_body {
+	# Staff can upload a short banner video, so storage uploads may be larger
+	@storage path /api/storage/*
+	request_body @storage {
+		max_size 64MB
+	}
+	@notstorage not path /api/storage/*
+	request_body @notstorage {
 		max_size 12MB
 	}
 

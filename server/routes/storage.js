@@ -38,6 +38,16 @@ const upload = multer({
   limits: { fileSize: MAX_BYTES, files: 1 },
 })
 
+// Staff may also store a short video for the home banner: bigger, and only them
+const VIDEO_MAX_BYTES = Number(process.env.VIDEO_MAX_BYTES || 60 * 1024 * 1024)
+const VIDEO = new Set(['video/mp4', 'video/quicktime', 'video/webm'])
+const staffUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: VIDEO_MAX_BYTES, files: 1 },
+})
+const pickUpload = (req, res, next) =>
+  (req.auth?.role === 'staff' ? staffUpload : upload).single('file')(req, res, next)
+
 // An open upload endpoint is an invitation to fill someone else's bucket, so
 // anonymous callers get a modest allowance.
 const anonLimit = rateLimit({
@@ -51,12 +61,13 @@ const extFor = (mime, fallback) => ({
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
   'image/heic': 'heic', 'image/heif': 'heif', 'image/avif': 'avif',
   'application/pdf': 'pdf',
+  'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm',
 }[mime] || fallback || 'bin')
 
 const fail = (res, status, message) =>
   res.status(status).json({ data: null, error: { message } })
 
-router.post('/:bucket/upload', anonLimit, upload.single('file'), async (req, res) => {
+router.post('/:bucket/upload', anonLimit, pickUpload, async (req, res) => {
   if (!r2.configured()) return fail(res, 503, 'File storage is not configured on this server')
   if (req.params.bucket !== r2.BUCKET()) return fail(res, 404, `No bucket named '${req.params.bucket}'`)
   if (!req.file) return fail(res, 400, 'No file was sent')
@@ -66,7 +77,9 @@ router.post('/:bucket/upload', anonLimit, upload.single('file'), async (req, res
   // because the claim is chosen by whoever is posting and the bytes are not.
   const claimed = req.file.mimetype || 'application/octet-stream'
   const type = sniff(req.file.buffer)
-  if (!type || !ALLOWED.has(type)) {
+  const staffVideo = req.auth?.role === 'staff' && VIDEO.has(type)
+  if (!staffVideo && req.file.size > MAX_BYTES) return fail(res, 413, 'That file is too large')
+  if (!staffVideo && (!type || !ALLOWED.has(type))) {
     return fail(res, 415, claimed && claimed !== 'application/octet-stream'
       ? `That file is not a picture or a PDF, whatever its name says (it was sent as ${claimed})`
       : 'That file is not a picture or a PDF')

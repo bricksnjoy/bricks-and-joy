@@ -26,6 +26,10 @@ const HEIF_BRANDS = new Set([
   'avif', 'avis',
 ])
 
+const VIDEO_BRANDS = new Set([
+  'isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'm4v ', 'qt  ', 'dash', 'mmp4', '3gp4', '3gp5', '3gp6',
+])
+
 const startsWith = (buf, bytes) =>
   buf.length >= bytes.length && bytes.every((b, i) => buf[i] === b)
 
@@ -55,6 +59,15 @@ function sniff(buf) {
     const brand = asciiAt(buf, 8, 4).toLowerCase()
     if (HEIF_BRANDS.has(brand)) return brand.startsWith('avi') ? 'image/avif' : 'image/heic'
   }
+
+  // Video — MP4 and iPhone MOV share the ISO container; only staff may store
+  // these (the upload route decides), for the shop's home banner.
+  if (asciiAt(buf, 4, 4) === 'ftyp') {
+    const brand = asciiAt(buf, 8, 4).toLowerCase()
+    if (VIDEO_BRANDS.has(brand)) return brand === 'qt  ' ? 'video/quicktime' : 'video/mp4'
+  }
+  // WebM — the EBML header.
+  if (startsWith(buf, [0x1a, 0x45, 0xdf, 0xa3])) return 'video/webm'
 
   // PDF — "%PDF-". The specification puts it first, but readers tolerate a
   // little leading junk and so do plenty of real-world generators, so look

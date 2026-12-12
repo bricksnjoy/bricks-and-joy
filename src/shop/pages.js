@@ -290,6 +290,10 @@ export function Listing() {
   const maxP = params.get('max') || ''
   const pcMin = params.get('pcmin') || ''
   const pcMax = params.get('pcmax') || ''
+  // A sale from the back office: its own list of toys, opened from the hero
+  const saleId = params.get('sale') || ''
+  const theSale = saleId ? (settings?.sales || []).find(x => String(x.id) === saleId) : null
+  const saleIds = useMemo(() => new Set(Object.keys(theSale?.items || {})), [theSale])
 
   const setParam = (k, v) => {
     const p = new URLSearchParams(loc.search)
@@ -334,20 +338,21 @@ export function Listing() {
     navigate(`${base}${p.toString() ? '?' + p.toString() : ''}`)
   }
   // All Toys opens on the categories; a search, an age or a chosen category lists sets
-  const landing = !preset && !q && !cat && !age && !brand && !minP && !maxP && !pcMin && !pcMax && colls.length > 0
+  const landing = !preset && !saleId && !q && !cat && !age && !brand && !minP && !maxP && !pcMin && !pcMax && colls.length > 0
 
   // Everything the search and collection allow; the sliders' ends come from these
   const scope = useMemo(() => {
     const hit = makeMatcher(q, settings?.search_words)
     return products.filter(p => {
       if (preset?.sort === 'new' && !isNew(p)) return false
+      if (saleId && !saleIds.has(String(p.id))) return false
       if (cat && p.category !== cat) return false
       if (brand && p.brand !== brand) return false
       if (age && p.age_range !== age) return false
       if (q && !hit(p)) return false
       return true
     })
-  }, [products, q, cat, brand, age, preset, settings])
+  }, [products, q, cat, brand, age, preset, settings, saleId, saleIds])
   const span = useMemo(() => {
     const prices = scope.map(p => effPrice(p)).filter(n => n > 0)
     const pieces = scope.map(p => Number(p.pieces)).filter(n => n > 0)
@@ -376,7 +381,7 @@ export function Listing() {
     if (hi < max) p.set(kHi, String(hi)); else p.delete(kHi)
     navigate(`${base}${p.toString() ? '?' + p.toString() : ''}`)
   }
-  const hasFilters = q || cat || brand || age || minP || maxP || pcMin || pcMax
+  const hasFilters = q || saleId || cat || brand || age || minP || maxP || pcMin || pcMax
   if (loading) return <Loading />
   if (landing) return (
     <div className="sh-wrap">
@@ -387,7 +392,7 @@ export function Listing() {
   return (
     <div className="sh-wrap">
       <h1 className="sh-h2" style={{ fontSize: 24 }}>
-        {q ? `Results for “${q}”` : age ? `Toys for ages ${age}` : cat || preset?.title || 'All toys'}
+        {theSale ? (theSale.name || 'Sale') : saleId ? 'Sale' : q ? `Results for “${q}”` : age ? `Toys for ages ${age}` : cat || preset?.title || 'All toys'}
       </h1>
 
       <div className="sh-toolbar">

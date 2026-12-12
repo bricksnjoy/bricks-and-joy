@@ -8,6 +8,8 @@ import {
 } from 'lucide-react'
 import { localToday } from '../lib/dates'
 import HeroCarsEditor from '../components/HeroCarsEditor'
+import SalesEditor, { saleLink } from '../components/SalesEditor'
+import { uploadImage } from '../lib/uploadImage'
 import { POLICY_PAGES, DEFAULT_POLICIES } from '../shop/policies'
 
 const TABS = [
@@ -174,23 +176,13 @@ export default function Storefront() {
         </>
       ) : tab === 'settings' ? (
         <Card>
+          <Section title="Sales">
+            <SalesEditor sales={settings.sales || []} onChange={v => set('sales', v)} toast={toast}
+              onSave={v => saveSettings({ ...settings, sales: v }, true)} />
+          </Section>
+
           <Section title="Homepage banner">
-            <div style={{ fontSize: 12.5, color: '#888', marginBottom: 10 }}>The words above each car, in the same order as the cars. Leave a box empty to hide it.</div>
-            {(settings.hero_slides || []).map((sl, i) => {
-              const put = (k, v) => set('hero_slides', settings.hero_slides.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
-              return (
-                <div key={i} style={{ border: '1px solid #f0ebe3', borderRadius: 12, padding: 12, marginBottom: 10 }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: '#b8740a', marginBottom: 8 }}>Car {i + 1}</div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-                    <Input label="Headline" value={sl.title || ''} onChange={e => put('title', e.target.value)} />
-                    <Input label="Line under it" value={sl.subtitle || ''} onChange={e => put('subtitle', e.target.value)} />
-                    <Input label="Button" value={sl.button || ''} onChange={e => put('button', e.target.value)} />
-                    <Select label="Button opens" value={sl.link || ''} onChange={e => put('link', e.target.value)}
-                      options={[{ value: '/products', label: 'All products' }, { value: '/new-arrivals', label: 'New arrivals' }, { value: '/best-sellers', label: 'Best sellers' }, { value: '/shop-by-age', label: 'Shop by age' }]} />
-                  </div>
-                </div>
-              )
-            })}
+            <HeroSlidesEditor slides={settings.hero_slides || []} sales={settings.sales || []} onChange={v => set('hero_slides', v)} toast={toast} />
             <div style={{ marginTop: 12 }}>
               <Input label="Announcement bar (top strip — leave blank to hide)" value={settings.announcement} onChange={e => set('announcement', e.target.value)} placeholder="e.g. Ramadan sale — 15% off everything!" />
             </div>
@@ -373,6 +365,69 @@ export default function Storefront() {
     </div>
   )
 }
+
+// The words, button and (optionally) a picture or video for each turn of the
+// homepage banner. A slide without a picture sits over the car in the same place.
+const VIDEO_MAX = 60 * 1024 * 1024
+function HeroSlidesEditor({ slides, sales, onChange, toast }) {
+  const [busy, setBusy] = useState(-1)
+  const put = (i, k, v) => onChange(slides.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
+  const move = (i, d) => { const n = [...slides]; const j = i + d; if (j < 0 || j >= n.length) return; [n[i], n[j]] = [n[j], n[i]]; onChange(n) }
+  const links = [
+    { value: '/products', label: 'All products' }, { value: '/new-arrivals', label: 'New arrivals' },
+    { value: '/best-sellers', label: 'Best sellers' }, { value: '/shop-by-age', label: 'Shop by age' },
+    ...sales.map(x => ({ value: saleLink(x), label: `Sale: ${x.name || 'untitled'}` })),
+  ]
+  async function pick(i, file) {
+    const video = (file.type || '').startsWith('video/')
+    if (!video && !(file.type || '').startsWith('image/')) { toast.error('Pick a picture or a video'); return }
+    if (video && file.size > VIDEO_MAX) { toast.error('That video is over 60 MB — trim it or export it smaller'); return }
+    setBusy(i)
+    try {
+      const r = await uploadImage(file, { prefix: 'banner', preset: { maxDim: 2400, quality: 0.85 } })
+      if (!r.url || r.url.startsWith('data:')) throw new Error('The upload did not go through')
+      put(i, 'media', { type: video ? 'video' : 'image', url: r.url })
+      toast.success((video ? 'Video' : 'Picture') + ' added — remember to save')
+    } catch (e) { toast.error(e.message || 'Upload failed') }
+    setBusy(-1)
+  }
+  return (
+    <div>
+      <div style={{ fontSize: 12.5, color: '#888', marginBottom: 10 }}>Each slide is one turn of the banner. Without a picture or video it shows over the next car. Leave a box empty to hide it.</div>
+      {slides.map((sl, i) => (
+        <div key={i} style={{ border: '1px solid #f0ebe3', borderRadius: 12, padding: 12, marginBottom: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#b8740a', flex: 1 }}>Slide {i + 1}{sl.media?.url ? ` · ${sl.media.type === 'video' ? 'video' : 'picture'}` : ' · over a car'}</div>
+            <button onClick={() => move(i, -1)} disabled={i === 0} style={miniBtn}>↑</button>
+            <button onClick={() => move(i, 1)} disabled={i === slides.length - 1} style={miniBtn}>↓</button>
+            <button onClick={() => onChange(slides.filter((_, j) => j !== i))} title="Remove slide" style={{ ...miniBtn, color: '#c0392b' }}><Trash2 size={13} /></button>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+            <Input label="Headline" value={sl.title || ''} onChange={e => put(i, 'title', e.target.value)} />
+            <Input label="Line under it" value={sl.subtitle || ''} onChange={e => put(i, 'subtitle', e.target.value)} />
+            <Input label="Button" value={sl.button || ''} onChange={e => put(i, 'button', e.target.value)} />
+            <Select label="Button opens" value={sl.link || ''} onChange={e => put(i, 'link', e.target.value)}
+              options={links.some(l => l.value === sl.link) || !sl.link ? links : [...links, { value: sl.link, label: sl.link }]} />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+            {sl.media?.url && (sl.media.type === 'video'
+              ? <video src={sl.media.url} muted autoPlay loop playsInline style={{ width: 160, height: 90, objectFit: 'cover', borderRadius: 8, background: '#000' }} />
+              : <img src={sl.media.url} alt="" style={{ width: 160, height: 90, objectFit: 'cover', borderRadius: 8 }} />)}
+            <label style={{ ...miniBtn, padding: '8px 12px', cursor: busy === i ? 'wait' : 'pointer' }}>
+              {busy === i ? 'Uploading…' : sl.media?.url ? 'Change picture / video' : 'Add picture / video'}
+              <input type="file" accept="image/*,video/mp4,video/quicktime,video/webm" style={{ display: 'none' }} disabled={busy === i}
+                onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) pick(i, f) }} />
+            </label>
+            {sl.media?.url && <button onClick={() => put(i, 'media', null)} style={{ ...miniBtn, padding: '8px 12px' }}>Remove picture / video</button>}
+            <span style={{ fontSize: 11.5, color: '#aaa' }}>Wide pictures work best. Videos play silently on a loop — MP4, under 60 MB.</span>
+          </div>
+        </div>
+      ))}
+      <Button variant="secondary" size="sm" onClick={() => onChange([...slides, { title: '', subtitle: '', button: 'Shop now', link: '/products' }])}><Plus size={14} /> Add slide</Button>
+    </div>
+  )
+}
+const miniBtn = { border: '1px solid #e0e0e0', background: '#fff', borderRadius: 8, padding: '4px 8px', fontSize: 12, fontFamily: 'inherit', cursor: 'pointer', color: '#555', display: 'inline-flex', alignItems: 'center', gap: 4 }
 
 function Section({ title, children }) {
   return (

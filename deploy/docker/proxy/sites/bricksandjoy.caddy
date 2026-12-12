@@ -30,7 +30,13 @@ bricksandjoy.com, www.bricksandjoy.com {
 	@backoffice path /backoffice /backoffice/*
 	header @backoffice X-Robots-Tag "noindex, nofollow"
 
-	request_body {
+	# Staff can upload a short banner video, so storage uploads may be larger
+	@storage path /api/storage/*
+	request_body @storage {
+		max_size 64MB
+	}
+	@notstorage not path /api/storage/*
+	request_body @notstorage {
 		max_size 12MB
 	}
 
