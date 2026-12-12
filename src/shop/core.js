@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import { CAR_REVEAL_CSS, OLD_BACKGROUNDS } from './CarReveal'
 import { orderCategories } from '../lib/shopCategories'
+import { makeMatcher } from '../lib/shopSearch'
 
 // ── Brand / config ────────────────────────────────────────────────────────────
 export const BRAND = "Brick's & Joy"
@@ -389,9 +390,8 @@ function SearchDrawer({ term, setTerm, onClose, go, submit }) {
   const all = products || []
   const popular = orderCategories(Array.from(new Set(all.map(p => p.category).filter(Boolean))), settings?.category_order).slice(0, 6)
   const needle = term.trim().toLowerCase()
-  const matches = needle
-    ? all.filter(p => `${p.name} ${p.category || ''} ${p.brand || ''}`.toLowerCase().includes(needle)).slice(0, 6)
-    : []
+  const hit = makeMatcher(needle, settings?.search_words)
+  const matches = needle ? all.filter(hit).slice(0, 6) : []
   const find = t => go(`/products?q=${encodeURIComponent(t)}`)
   return (
     <>
@@ -849,6 +849,11 @@ export function ShopStyles() {
     @media(max-width:1024px){ .na-grid{ grid-template-columns:repeat(3, 1fr); width:92%; } }
     @media(max-width:640px){ .na-grid{ grid-template-columns:repeat(2, 1fr); width:94%; } .na-frame{ display:none; } }
     .na-item{ cursor:pointer; animation:shCardIn .35s ease both; }
+    .sh-results{ width:100%; margin:18px 0 0; }
+    /* Sets revealed by Show more unfold up into place, one after another */
+    .na-item.unfold{ animation:naUnfold .85s cubic-bezier(.22,1,.36,1) both; transform-origin:50% 100%; }
+    @keyframes naUnfold{ from{ opacity:0; transform:perspective(900px) translateY(70px) rotateX(-22deg) scale(.9); filter:blur(8px); } 60%{ filter:blur(0); } to{ opacity:1; transform:none; filter:none; } }
+    @media (prefers-reduced-motion: reduce){ .na-item.unfold{ animation:none; } }
     .na-pic{ aspect-ratio:4/5; background:#fff; overflow:hidden; }
     .na-pic img{ width:100%; height:100%; object-fit:contain; padding:9%; box-sizing:border-box; display:block; transition:transform .6s cubic-bezier(.22,.61,.36,1); }
     .na-item:hover .na-pic img{ transform:scale(1.04); }

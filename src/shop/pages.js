@@ -17,6 +17,7 @@ import { readSlip } from '../lib/slipOcr'
 import CarReveal from './CarReveal'
 import Showcase, { Lineup } from './Showcase'
 import { orderCategories } from '../lib/shopCategories'
+import { makeMatcher, PRICE_BANDS, PIECE_BANDS, inBand } from '../lib/shopSearch'
 import { POLICY_PAGES, policyText, PolicyBody, DEFAULT_BUSINESS } from './policies'
 
 // Google "G" mark (inline so it works under the strict CSP)
@@ -99,13 +100,13 @@ export function Home() {
 const SHELF_STEP = 8
 // One product tile, as on the shelves. On hover two small buttons appear over
 // the picture: the heart for the wishlist and + to drop it in the cart.
-function Tile({ p, style }) {
+function Tile({ p, style, className = '' }) {
   const { navigate, wishlist, toggleWish, addToCart } = useShop()
   const loved = (wishlist || []).includes(p.id)
   const stop = fn => e => { e.stopPropagation(); fn() }
   const out = isSoldOut(p)
   return (
-    <div className={'na-item' + (out ? ' sold' : '')} style={style} onClick={() => navigate(`/product/${p.id}`)}>
+    <div className={'na-item' + (out ? ' sold' : '') + (className ? ' ' + className : '')} style={style} onClick={() => navigate(`/product/${p.id}`)}>
       <div className="na-pic">
         {out && <span className="sh-soldout">Sold out</span>}
         <ProductImage src={p.photo_url} name={p.name} style={{ width: '100%', height: '100%', padding: '9%' }} />
@@ -127,6 +128,16 @@ function Tile({ p, style }) {
 
 function Shelf({ id, label, title, list, empty, frame = true }) {
   const [shown, setShown] = useState(SHELF_STEP)
+  const grid = useRef(null)
+  // Show more: the next sets unfold into place and the page glides down to them
+  const more = () => {
+    const from = shown
+    setShown(n => n + SHELF_STEP)
+    requestAnimationFrame(() => {
+      const first = grid.current?.children[from]
+      if (first) window.scrollBy({ top: Math.max(0, first.getBoundingClientRect().top - window.innerHeight * 0.45), behavior: 'smooth' })
+    })
+  }
   if (!list.length && !empty) return null
   return (
     <section className="na" id={id}>
@@ -135,12 +146,13 @@ function Shelf({ id, label, title, list, empty, frame = true }) {
       <div className="na-label">{label}</div>
       <h2>{title}</h2>
       {list.length ? (<>
-        <div className="na-grid">
+        <div className="na-grid" ref={grid}>
           {list.slice(0, shown).map((p, i) => (
-            <Tile key={p.id} p={p} style={{ animationDelay: `${(i % SHELF_STEP) * 40}ms` }} />
+            <Tile key={p.id} p={p} className={i >= SHELF_STEP ? 'unfold' : ''}
+              style={{ animationDelay: `${(i % SHELF_STEP) * (i >= SHELF_STEP ? 85 : 40)}ms` }} />
           ))}
         </div>
-        {list.length > shown && <button className="na-more" onClick={() => setShown(n => n + SHELF_STEP)}>Show more</button>}
+        {list.length > shown && <button className="na-more" onClick={more}>Show more</button>}
       </>) : <div className="na-empty">{empty}</div>}
     </section>
   )
@@ -253,6 +265,8 @@ export function Listing() {
   const sort = params.get('sort') || preset?.sort || 'new'
   const minP = params.get('min') || ''
   const maxP = params.get('max') || ''
+  const price = params.get('price') || ''
+  const pcs = params.get('pcs') || ''
 
   const setParam = (k, v) => {
     const p = new URLSearchParams(loc.search)
@@ -297,10 +311,10 @@ export function Listing() {
     navigate(`${base}${p.toString() ? '?' + p.toString() : ''}`)
   }
   // All Toys opens on the categories; a search, an age or a chosen category lists sets
-  const landing = !preset && !q && !cat && !age && !brand && !minP && !maxP && colls.length > 0
+  const landing = !preset && !q && !cat && !age && !brand && !minP && !maxP && !price && !pcs && colls.length > 0
 
   const list = useMemo(() => {
-    const needle = q.trim().toLowerCase()
+    const hit = makeMatcher(q, settings?.search_words)
     let r = products.filter(p => {
       if (preset?.sort === 'new' && !isNew(p)) return false
       if (cat && p.category !== cat) return false
@@ -308,7 +322,9 @@ export function Listing() {
       if (age && p.age_range !== age) return false
       if (minP && num(p.sell_price) < num(minP)) return false
       if (maxP && num(p.sell_price) > num(maxP)) return false
-      if (needle && !`${p.name} ${p.category} ${p.brand || ''} ${p.description || ''}`.toLowerCase().includes(needle)) return false
+      if (price && !inBand(PRICE_BANDS, price, effPrice(p))) return false
+      if (pcs && !inBand(PIECE_BANDS, pcs, p.pieces)) return false
+      if (q && !hit(p)) return false
       return true
     })
     if (sort === 'price-asc') r = [...r].sort((a, b) => num(a.sell_price) - num(b.sell_price))
@@ -316,9 +332,10 @@ export function Listing() {
     else if (sort === 'rating') r = [...r].sort((a, b) => num(b.avg_rating) - num(a.avg_rating) || num(b.review_count) - num(a.review_count))
     else if (sort === 'best') r = [...r].sort(byBest)
     return inStockFirst(r)
-  }, [products, q, cat, brand, age, sort, minP, maxP, preset])
+  }, [products, q, cat, brand, age, sort, minP, maxP, price, pcs, preset, settings])
 
-  const hasFilters = q || cat || brand || age || minP || maxP
+  const hasPieces = products.some(p => Number(p.pieces) > 0)
+  const hasFilters = q || cat || brand || age || minP || maxP || price || pcs
   if (loading) return <Loading />
   if (landing) return (
     <div className="sh-wrap">
@@ -337,6 +354,14 @@ export function Listing() {
           <option value="">All collections</option>
           {cats.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
+        <select className="sh-sel" value={price} onChange={e => setParam('price', e.target.value)} aria-label="Price">
+          <option value="">Any price</option>
+          {PRICE_BANDS.map(b => <option key={b.key} value={b.key}>{b.label}</option>)}
+        </select>
+        {hasPieces && <select className="sh-sel" value={pcs} onChange={e => setParam('pcs', e.target.value)} aria-label="Pieces">
+          <option value="">Any number of pieces</option>
+          {PIECE_BANDS.map(b => <option key={b.key} value={b.key}>{b.label}</option>)}
+        </select>}
         <select className="sh-sel" value={sort} onChange={e => setParam('sort', e.target.value)}>
           <option value="new">Newest</option>
           <option value="price-asc">Price: low to high</option>
@@ -344,13 +369,12 @@ export function Listing() {
           <option value="best">Best sellers</option>
         </select>
         {hasFilters && <button className="sh-chip" onClick={() => navigate(base)}>Clear filters</button>}
-        {cat && list.length > 0 && <button className="sh-swipe" onClick={() => openColl(cat)}>▶ Swipe through {cat}</button>}
         <span style={{ marginLeft: 'auto', color: '#9a9186', fontSize: 13 }}>{list.length} item{list.length === 1 ? '' : 's'}</span>
       </div>
 
       {list.length === 0 ? (
         <div className="sh-empty"><Package size={40} color="#e5dcc9" /><div style={{ marginTop: 10, fontWeight: 600 }}>Nothing matches these filters.</div></div>
-      ) : <div className="sh-rack"><div className="sh-grid">{list.map(p => <ProductCard key={p.id} p={p} />)}</div></div>}
+      ) : <div className="na-grid sh-results">{list.map((p, i) => <Tile key={p.id} p={p} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }} />)}</div>}
       {showItems.length > 0 && <Showcase key={show + (at || '')} title={show} items={showItems} startAt={at != null && at !== '' ? Math.max(0, Math.min(showItems.length - 1, Number(at) || 0)) : null} onClose={closeColl} />}
     </div>
   )

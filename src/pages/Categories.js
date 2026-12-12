@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { PageHeader, Card, Button, Input, Modal, Spinner, useToast, Toasts } from '../components/UI'
 import { Tag, Plus, Edit2, Trash2, Package, AlertTriangle, ArrowUp, ArrowDown } from 'lucide-react'
 import { categoryRank, orderCategories, KINDS } from '../lib/shopCategories'
+import { DEFAULT_SEARCH_WORDS } from '../lib/shopSearch'
 
 const PRESET_COLORS = ['#FFA500','#7F77DD','#1D9E75','#378ADD','#E24B4A','#0F6E56','#f57f17','#29b6f6','#c62828','#6a1b9a']
 
@@ -13,6 +14,7 @@ export default function Categories() {
   const [productCats, setProductCats] = useState([]) // unique cats used in products
   const [productCounts, setProductCounts] = useState({}) // cat -> count
   const [loading, setLoading] = useState(true)
+  const [searchWords, setSearchWords] = useState({}) // collection -> extra words shoppers may search
   const [modal, setModal] = useState(null) // null | 'add' | category obj for edit
   const [form, setForm] = useState({ name: '', color: '#FFA500' })
   const [saving, setSaving] = useState(false)
@@ -29,6 +31,7 @@ export default function Categories() {
       supabase.from('site_settings').select('data').eq('id', 1).single(),
     ])
     const savedOrder = site.data?.data?.category_order
+    setSearchWords(site.data?.data?.search_words || {})
     let catData = cats.data || []
     const prodData = prods.data || []
 
@@ -139,6 +142,20 @@ export default function Categories() {
 
   // Only the collections that have toys show on the website: they get their
   // own short list to put in order, the rest keep their place after them
+  // Words a shopper might search that should find this collection
+  async function saveWords(name, text) {
+    const clean = String(text || '').split(',').map(w => w.trim()).filter(Boolean).join(', ')
+    if ((searchWords[name] || '') === clean) return
+    const { data, error: readErr } = await supabase.from('site_settings').select('data').eq('id', 1).single()
+    if (readErr) { toast.error('Could not save the search words'); return }
+    const words = { ...(data?.data?.search_words || {}), [name]: clean }
+    if (!clean) delete words[name]
+    const { error } = await supabase.from('site_settings').upsert({ id: 1, data: { ...(data?.data || {}), search_words: words }, updated_at: new Date().toISOString() }, { onConflict: 'id' })
+    if (error) { toast.error('Could not save the search words'); return }
+    setSearchWords(words)
+    toast.success(`Search words saved for ${name}`)
+  }
+
   async function moveOnSite(idx, d) {
     const site = categories.filter(c => productCounts[c.name] > 0)
     const j = idx + d
@@ -246,16 +263,25 @@ export default function Categories() {
                 <h3 style={{ fontSize: 13, fontWeight: 600, color: '#0d1b2a', margin: '0 0 6px', display: 'flex', alignItems: 'center', gap: 8 }}>
                   <ArrowUp size={14} color="#FFA500" /> Order on the website
                 </h3>
-                <p style={{ fontSize: 12, color: '#999', margin: '0 0 14px' }}>The Collections page shows these from top to bottom. Use the arrows to move one up or down; it saves straight away.</p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 520 }}>
+                <p style={{ fontSize: 12, color: '#999', margin: '0 0 14px' }}>The Collections page shows these from top to bottom. Use the arrows to move one up or down; it saves straight away. Under each, add search words (separated by commas): someone searching any of them finds that collection's toys.</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 620 }}>
                   {site.map((c, idx) => (
-                    <div key={c.name} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', border: '1px solid #eee', borderRadius: 10, background: '#fff' }}>
+                    <div key={c.name} style={{ padding: '8px 10px', border: '1px solid #eee', borderRadius: 10, background: '#fff' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <span style={{ width: 22, fontSize: 12, fontWeight: 700, color: '#bbb', textAlign: 'right' }}>{idx + 1}</span>
                       <span style={{ width: 10, height: 10, borderRadius: '50%', background: c.color || '#FFA500', flex: '0 0 10px' }} />
                       <span style={{ flex: 1, fontSize: 13, fontWeight: 600, color: '#0d1b2a' }}>{c.name}</span>
                       <span style={{ fontSize: 11.5, color: '#999' }}>{productCounts[c.name]} toys</span>
                       <button className="icon-btn" onClick={() => moveOnSite(idx, -1)} disabled={idx === 0} title="Move up" style={idx === 0 ? { opacity: 0.3 } : undefined}><ArrowUp size={14} /></button>
                       <button className="icon-btn" onClick={() => moveOnSite(idx, 1)} disabled={idx === site.length - 1} title="Move down" style={idx === site.length - 1 ? { opacity: 0.3 } : undefined}><ArrowDown size={14} /></button>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, paddingLeft: 42 }}>
+                      <span style={{ fontSize: 11.5, color: '#999', whiteSpace: 'nowrap' }}>Search words</span>
+                      <input key={c.name + (searchWords[c.name] || '')} defaultValue={searchWords[c.name] || ''}
+                        placeholder={DEFAULT_SEARCH_WORDS[c.name.trim().toLowerCase()] ? `Already: ${DEFAULT_SEARCH_WORDS[c.name.trim().toLowerCase()]}` : 'e.g. flowers, gift'}
+                        onBlur={e => saveWords(c.name, e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                        style={{ flex: 1, minWidth: 0, fontSize: 12.5, padding: '6px 9px', border: '1px solid #e6e6e6', borderRadius: 7, fontFamily: 'inherit' }} />
+                    </div>
                     </div>
                   ))}
                 </div>
