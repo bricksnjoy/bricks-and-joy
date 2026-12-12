@@ -485,6 +485,18 @@ export default function Inventory() {
   }
 
   const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
+  // "% off": typing a percentage fills in the sale price from the sell price
+  const [pctText, setPctText] = useState(null)
+  const pctOff = (() => {
+    const sell = parseFloat(form.sell_price), sale = parseFloat(form.sale_price)
+    return sell > 0 && sale > 0 && sale < sell ? String(Math.round((1 - sale / sell) * 1000) / 10) : ''
+  })()
+  const setPct = e => {
+    const t = e.target.value
+    setPctText(t)
+    const pct = parseFloat(t), sell = parseFloat(form.sell_price)
+    setForm(p => ({ ...p, sale_price: pct > 0 && pct < 100 && sell > 0 ? String(Math.round(sell * (1 - pct / 100) * 100) / 100) : '' }))
+  }
   const margin = form.sell_price > 0 ? Math.round((form.sell_price - form.cost_price) / form.sell_price * 100) : 0
 
   // ── Photo quality ─────────────────────────────────────────────────────────
@@ -1353,7 +1365,8 @@ export default function Inventory() {
               <Input label="Badge" value={form.badge} onChange={f('badge')} placeholder="New / Sale / Seasonal" style={{ flex: 1, minWidth: 140 }} />
             </div>
             <FormRow>
-              <Input label="Sale price (MVR, optional)" type="number" step="0.01" value={form.sale_price} onChange={f('sale_price')} placeholder="Leave blank for no sale" />
+              <Input label="% off (optional)" type="number" step="0.5" min="0" max="99" value={pctText ?? pctOff} onChange={setPct} onBlur={() => setPctText(null)} placeholder="e.g. 5" />
+              <Input label="Sale price (MVR, optional)" type="number" step="0.01" value={form.sale_price} onChange={e => { setPctText(null); f('sale_price')(e) }} placeholder="Leave blank for no sale" />
               <div style={{ display: 'flex', alignItems: 'flex-end', fontSize: 12, color: form.sale_price && parseFloat(form.sale_price) < parseFloat(form.sell_price) ? '#1D9E75' : '#aaa', paddingBottom: 10 }}>
                 {form.sale_price && parseFloat(form.sale_price) > 0 && parseFloat(form.sale_price) < parseFloat(form.sell_price)
                   ? `On sale — customers save ${Math.round((1 - parseFloat(form.sale_price) / parseFloat(form.sell_price)) * 100)}%`
