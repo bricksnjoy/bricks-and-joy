@@ -709,6 +709,7 @@ create view shop_products as
          p.description, p.photo_url, p.images, p.safety_warnings, p.battery, p.materials, p.video_url,
          p.featured, p.badge, p.created_at, p.variant_group, p.variant_label,
          p.pieces, p.dimensions,
+         p.tags,  -- the product's search words
          coalesce(r.avg_rating, 0) as avg_rating,
          coalesce(r.review_count, 0) as review_count,
          b.best_rank

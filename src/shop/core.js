@@ -850,6 +850,17 @@ export function ShopStyles() {
     @media(max-width:640px){ .na-grid{ grid-template-columns:repeat(2, 1fr); width:94%; } .na-frame{ display:none; } }
     .na-item{ cursor:pointer; animation:shCardIn .35s ease both; }
     .sh-results{ width:100%; margin:18px 0 0; }
+    .sh-range{ display:flex; flex-direction:column; gap:6px; width:220px; padding:6px 14px 8px; background:#fff; border:1px solid #ece6db; border-radius:12px; }
+    .sh-range-top{ display:flex; justify-content:space-between; gap:8px; font-size:11.5px; color:#9a9186; }
+    .sh-range-top b{ color:#1d1a16; font-weight:600; white-space:nowrap; }
+    .sh-range-track{ position:relative; height:18px; }
+    .sh-range-track::before{ content:''; position:absolute; left:0; right:0; top:8px; height:3px; border-radius:2px; background:#e8e1d5; }
+    .sh-range-track i{ position:absolute; top:8px; height:3px; border-radius:2px; background:#1d1a16; }
+    .sh-range-track input{ position:absolute; left:0; top:0; width:100%; height:18px; margin:0; background:none; pointer-events:none; -webkit-appearance:none; appearance:none; }
+    .sh-range-track input::-webkit-slider-runnable-track{ background:none; border:0; height:18px; }
+    .sh-range-track input::-moz-range-track{ background:none; border:0; }
+    .sh-range-track input::-webkit-slider-thumb{ -webkit-appearance:none; pointer-events:auto; width:18px; height:18px; border-radius:50%; background:#fff; border:2px solid #1d1a16; box-shadow:0 1px 4px rgba(0,0,0,.18); cursor:grab; }
+    .sh-range-track input::-moz-range-thumb{ pointer-events:auto; width:14px; height:14px; border-radius:50%; background:#fff; border:2px solid #1d1a16; cursor:grab; }
     /* Sets revealed by Show more unfold up into place, one after another */
     .na-item.unfold{ animation:naUnfold .85s cubic-bezier(.22,1,.36,1) both; transform-origin:50% 100%; }
     @keyframes naUnfold{ from{ opacity:0; transform:perspective(900px) translateY(70px) rotateX(-22deg) scale(.9); filter:blur(8px); } 60%{ filter:blur(0); } to{ opacity:1; transform:none; filter:none; } }

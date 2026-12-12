@@ -1,5 +1,5 @@
 // Shop search: a set matches when every word typed is the start of a word in
-// its name, collection, brand or description, or in its collection's search
+// its name, collection, brand, description or tags (Inventory), or in its collection's search
 // words. Search words are set per collection in the back office (Categories,
 // "Order on the website"); a few sensible ones are built in, so "flowers"
 // finds Bouquets and Botanicals before anything is set.
@@ -49,7 +49,7 @@ export function makeMatcher(query, saved) {
     return cache.get(cat)
   }
   return p => {
-    const have = [...words(`${p.name} ${p.category || ''} ${p.brand || ''} ${p.description || ''}`), ...extra(p.category)]
+    const have = [...words(`${p.name} ${p.category || ''} ${p.brand || ''} ${p.description || ''} ${p.tags || ''}`), ...extra(p.category)]
     return want.every(w => have.some(h => h.startsWith(w)))
   }
 }

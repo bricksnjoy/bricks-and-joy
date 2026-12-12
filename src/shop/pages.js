@@ -17,7 +17,7 @@ import { readSlip } from '../lib/slipOcr'
 import CarReveal from './CarReveal'
 import Showcase, { Lineup } from './Showcase'
 import { orderCategories } from '../lib/shopCategories'
-import { makeMatcher, PRICE_BANDS, PIECE_BANDS, inBand } from '../lib/shopSearch'
+import { makeMatcher } from '../lib/shopSearch'
 import { POLICY_PAGES, policyText, PolicyBody, DEFAULT_BUSINESS } from './policies'
 
 // Google "G" mark (inline so it works under the strict CSP)
@@ -253,6 +253,29 @@ const BLURBS = {
   'airplanes': 'Take flight from your shelf.', 'planes & space': 'Take flight from your shelf.',
 }
 
+// A slider with two handles for a lowest and highest value. It moves freely
+// while dragged and applies the filter when let go.
+function RangeSlider({ label, min, max, step, lo, hi, fmt, onCommit }) {
+  const clampV = v => Math.min(max, Math.max(min, v))
+  const [v, setV] = useState([clampV(lo), clampV(hi)])
+  useEffect(() => { setV([clampV(lo), clampV(hi)]) }, [lo, hi, min, max]) // eslint-disable-line
+  const commit = () => onCommit(v)
+  const pct = n => ((n - min) / (max - min)) * 100
+  const ends = { onPointerUp: commit, onKeyUp: commit, onTouchEnd: commit }
+  return (
+    <div className="sh-range">
+      <div className="sh-range-top"><span>{label}</span><b>{fmt(v[0])} – {fmt(v[1])}</b></div>
+      <div className="sh-range-track">
+        <i style={{ left: pct(v[0]) + '%', right: (100 - pct(v[1])) + '%' }} />
+        <input type="range" min={min} max={max} step={step} value={v[0]} aria-label={`Lowest ${label.toLowerCase()}`}
+          onChange={e => setV([Math.min(Number(e.target.value), v[1]), v[1]])} {...ends} />
+        <input type="range" min={min} max={max} step={step} value={v[1]} aria-label={`Highest ${label.toLowerCase()}`}
+          onChange={e => setV([v[0], Math.max(Number(e.target.value), v[0])])} {...ends} />
+      </div>
+    </div>
+  )
+}
+
 export function Listing() {
   const { products, loading, loc, navigate, settings } = useShop()
   const preset = LISTS[loc.path]
@@ -265,8 +288,8 @@ export function Listing() {
   const sort = params.get('sort') || preset?.sort || 'new'
   const minP = params.get('min') || ''
   const maxP = params.get('max') || ''
-  const price = params.get('price') || ''
-  const pcs = params.get('pcs') || ''
+  const pcMin = params.get('pcmin') || ''
+  const pcMax = params.get('pcmax') || ''
 
   const setParam = (k, v) => {
     const p = new URLSearchParams(loc.search)
@@ -311,20 +334,32 @@ export function Listing() {
     navigate(`${base}${p.toString() ? '?' + p.toString() : ''}`)
   }
   // All Toys opens on the categories; a search, an age or a chosen category lists sets
-  const landing = !preset && !q && !cat && !age && !brand && !minP && !maxP && !price && !pcs && colls.length > 0
+  const landing = !preset && !q && !cat && !age && !brand && !minP && !maxP && !pcMin && !pcMax && colls.length > 0
 
-  const list = useMemo(() => {
+  // Everything the search and collection allow; the sliders' ends come from these
+  const scope = useMemo(() => {
     const hit = makeMatcher(q, settings?.search_words)
-    let r = products.filter(p => {
+    return products.filter(p => {
       if (preset?.sort === 'new' && !isNew(p)) return false
       if (cat && p.category !== cat) return false
       if (brand && p.brand !== brand) return false
       if (age && p.age_range !== age) return false
-      if (minP && num(p.sell_price) < num(minP)) return false
-      if (maxP && num(p.sell_price) > num(maxP)) return false
-      if (price && !inBand(PRICE_BANDS, price, effPrice(p))) return false
-      if (pcs && !inBand(PIECE_BANDS, pcs, p.pieces)) return false
       if (q && !hit(p)) return false
+      return true
+    })
+  }, [products, q, cat, brand, age, preset, settings])
+  const span = useMemo(() => {
+    const prices = scope.map(p => effPrice(p)).filter(n => n > 0)
+    const pieces = scope.map(p => Number(p.pieces)).filter(n => n > 0)
+    const lohi = (a, step) => a.length ? [Math.floor(Math.min(...a) / step) * step, Math.ceil(Math.max(...a) / step) * step] : null
+    return { price: lohi(prices, 50), pieces: lohi(pieces, 50) }
+  }, [scope])
+  const list = useMemo(() => {
+    let r = scope.filter(p => {
+      if (minP && effPrice(p) < num(minP)) return false
+      if (maxP && effPrice(p) > num(maxP)) return false
+      if (pcMin && !(Number(p.pieces) >= num(pcMin))) return false
+      if (pcMax && !(Number(p.pieces) <= num(pcMax))) return false
       return true
     })
     if (sort === 'price-asc') r = [...r].sort((a, b) => num(a.sell_price) - num(b.sell_price))
@@ -332,10 +367,16 @@ export function Listing() {
     else if (sort === 'rating') r = [...r].sort((a, b) => num(b.avg_rating) - num(a.avg_rating) || num(b.review_count) - num(a.review_count))
     else if (sort === 'best') r = [...r].sort(byBest)
     return inStockFirst(r)
-  }, [products, q, cat, brand, age, sort, minP, maxP, price, pcs, preset, settings])
+  }, [scope, sort, minP, maxP, pcMin, pcMax])
 
   const hasPieces = products.some(p => Number(p.pieces) > 0)
-  const hasFilters = q || cat || brand || age || minP || maxP || price || pcs
+  const setRange = (kLo, kHi, [lo, hi], [min, max]) => {
+    const p = new URLSearchParams(loc.search)
+    if (lo > min) p.set(kLo, String(lo)); else p.delete(kLo)
+    if (hi < max) p.set(kHi, String(hi)); else p.delete(kHi)
+    navigate(`${base}${p.toString() ? '?' + p.toString() : ''}`)
+  }
+  const hasFilters = q || cat || brand || age || minP || maxP || pcMin || pcMax
   if (loading) return <Loading />
   if (landing) return (
     <div className="sh-wrap">
@@ -354,14 +395,16 @@ export function Listing() {
           <option value="">All collections</option>
           {cats.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
-        <select className="sh-sel" value={price} onChange={e => setParam('price', e.target.value)} aria-label="Price">
-          <option value="">Any price</option>
-          {PRICE_BANDS.map(b => <option key={b.key} value={b.key}>{b.label}</option>)}
-        </select>
-        {hasPieces && <select className="sh-sel" value={pcs} onChange={e => setParam('pcs', e.target.value)} aria-label="Pieces">
-          <option value="">Any number of pieces</option>
-          {PIECE_BANDS.map(b => <option key={b.key} value={b.key}>{b.label}</option>)}
-        </select>}
+        {span.price && span.price[1] > span.price[0] && (
+          <RangeSlider label="Price" min={span.price[0]} max={span.price[1]} step={50}
+            lo={minP ? num(minP) : span.price[0]} hi={maxP ? num(maxP) : span.price[1]}
+            fmt={n => money(n)} onCommit={v => setRange('min', 'max', v, span.price)} />
+        )}
+        {hasPieces && span.pieces && span.pieces[1] > span.pieces[0] && (
+          <RangeSlider label="Pieces" min={span.pieces[0]} max={span.pieces[1]} step={50}
+            lo={pcMin ? num(pcMin) : span.pieces[0]} hi={pcMax ? num(pcMax) : span.pieces[1]}
+            fmt={n => n.toLocaleString('en-US')} onCommit={v => setRange('pcmin', 'pcmax', v, span.pieces)} />
+        )}
         <select className="sh-sel" value={sort} onChange={e => setParam('sort', e.target.value)}>
           <option value="new">Newest</option>
           <option value="price-asc">Price: low to high</option>
