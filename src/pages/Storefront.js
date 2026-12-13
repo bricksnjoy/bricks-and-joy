@@ -68,6 +68,11 @@ export default function Storefront() {
   }
 
   async function toggleLive() {
+    // Easy to undo, but it is the whole public shop — so say what happens first
+    const sure = settings.live
+      ? window.confirm('Hide the website?\n\nCustomers will see the “coming soon” page straight away, and search engines will stop being given the list of toys. You can publish again at any time.\n\n(Staff can still see the full shop with the preview link.)')
+      : window.confirm('Publish the website?\n\nAnyone visiting bricksandjoy.com will be able to browse and order straight away, and search engines will be given the list of toys. You can hide it again at any time with the same button.')
+    if (!sure) return
     const next = { ...settings, live: !settings.live }
     setSettings(next)
     const ok = await saveSettings(next, true)

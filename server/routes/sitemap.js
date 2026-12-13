@@ -1,6 +1,6 @@
 // /sitemap.xml — the list of the shop's pages that search engines are asked
 // to read. Built from the database, so a toy added in the back office is in it
-// within the hour with nobody having to remember.
+// within ten minutes with nobody having to remember.
 //
 // It follows the shop's publish switch (back office → Website). While the shop
 // shows "coming soon", every address shows that same page, so only the
@@ -14,19 +14,27 @@ const db = require('../db')
 
 const SITE = () => (process.env.PUBLIC_SITE_URL || 'https://bricksandjoy.com').replace(/\/+$/, '')
 const POLICY_PATHS = ['/about', '/terms', '/refund-policy', '/delivery-policy', '/privacy-policy', '/payment-security']
-const CACHE_MS = 60 * 60 * 1000
+const CACHE_MS = 10 * 60 * 1000
 
-let cached = null   // { at, xml }
+// Kept for ten minutes, separately for each position of the publish switch,
+// and the switch itself is read on every request. So publishing or hiding the
+// shop changes the sitemap at once — which matters when the shop is published
+// briefly to test and hidden again.
+const cached = { true: null, false: null }   // { at, xml }
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]))
 const day = d => (d ? new Date(d).toISOString().slice(0, 10) : null)
 
-async function build() {
-  const site = SITE()
+async function isLive() {
   const settings = (await db.query('select data from site_settings where id = 1')).rows[0]?.data || {}
+  return settings.live === true
+}
+
+async function build(live) {
+  const site = SITE()
   const urls = [{ loc: '/', priority: '1.0', changefreq: 'daily' }]
 
-  if (settings.live === true) {
+  if (live) {
     urls.push(
       { loc: '/products', priority: '0.8', changefreq: 'daily' },
       { loc: '/new-arrivals', priority: '0.7', changefreq: 'daily' },
@@ -61,10 +69,12 @@ async function build() {
 
 async function sitemap(_req, res) {
   try {
-    if (!cached || Date.now() - cached.at > CACHE_MS) cached = { at: Date.now(), xml: await build() }
+    const live = await isLive()
+    const hit = cached[live]
+    const xml = hit && Date.now() - hit.at < CACHE_MS ? hit.xml : (cached[live] = { at: Date.now(), xml: await build(live) }).xml
     res.set('Content-Type', 'application/xml; charset=utf-8')
-    res.set('Cache-Control', 'public, max-age=3600')
-    res.send(cached.xml)
+    res.set('Cache-Control', 'no-cache')
+    res.send(xml)
   } catch (e) {
     console.error('[sitemap] could not build:', e.message)
     res.status(503).type('text/plain').send('Sitemap temporarily unavailable')
