@@ -133,13 +133,19 @@ function analyse(items, extraCosts, targetMargin, velocityFor, vendorOf) {
     const margin = sell > 0 ? (profitUnit / sell) * 100 : 0        // profit as a share of the sale
     const markup = landedUnit > 0 ? (profitUnit / landedUnit) * 100 : 0 // mark-up over cost
     const roi = landedLine > 0 ? (profit / landedLine) * 100 : 0
-    const breakEven = profitUnit > 0 ? Math.ceil(landedLine / profitUnit) : null
+    // How many of this batch must sell before the money spent on it is back.
+    // Each sale returns the full sell price, so it is cost ÷ price — not cost ÷
+    // profit, which counted a sale as only returning its profit and overstated
+    // it. More than the batch holds means the batch never pays for itself.
+    const breakEven = sell > 0 && qty > 0 ? Math.ceil(landedLine / sell - 1e-9) : null
 
     // Demand side — only meaningful for something we already sell
     const vel = velocityFor(i) || { stock: num(i.current_stock), perDay: 0, perMonth: 0, sold: 0, known: false }
     const stockAfter = num(vel.stock) + qty
     const coverDays = vel.perDay > 0 ? stockAfter / vel.perDay : null
-    const monthsToSell = vel.perMonth > 0 ? qty / vel.perMonth : null
+    // The stock already on the shelf sells first, so this batch is sold out
+    // only once all of it has gone — the same span as the days of cover.
+    const monthsToSell = vel.perMonth > 0 ? stockAfter / vel.perMonth : null
 
     let verdict = 'ok'
     if (sell <= 0) verdict = 'unpriced'
@@ -234,6 +240,13 @@ export default function OrderAnalysis() {
   const [picked, setPicked] = useState(() => new Set())
   const [selected, setSelected] = useState(() => new Set())   // analysis lines ticked for deletion
   const [allItems, setAllItems] = useState([])                // every line, across all analyses
+  const [zoom, setZoom] = useState(null)                      // a product photo shown large: { src, name }
+  useEffect(() => {
+    if (!zoom) return
+    const onKey = e => { if (e.key === 'Escape') setZoom(null) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [zoom])
   const toast = useToast()
 
   const open = analyses.find(a => a.id === openId) || null
@@ -1224,6 +1237,23 @@ export default function OrderAnalysis() {
           .oa-table tbody tr:hover { background: #fcfaf6; }
           .oa-table tfoot td { white-space: nowrap; }
           .oa-faint { color: #a39d93; }
+          /* The column names follow you down a long order, quietly: see-through
+             white and a hairline, so they read as a guide rather than a bar */
+          .oa-table thead th { position: sticky; top: -22px; z-index: 2; background: rgba(255,255,255,.86) !important;
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: inset 0 -1px 0 #f0ece6; }
+          @media (min-width: 1600px) { .oa-wrap { overflow-x: clip !important; } }
+          .oa-img { transition: transform .15s, box-shadow .15s; }
+          .oa-img[title]:hover { transform: scale(1.06); box-shadow: 0 4px 14px rgba(0,0,0,.12); }
+          .oa-zoom { position: fixed; inset: 0; z-index: 1000; background: rgba(13,27,42,.82); display: flex; flex-direction: column;
+            align-items: center; justify-content: center; gap: 14px; padding: 40px; cursor: zoom-out; animation: oaZoomIn .18s ease both; }
+          .oa-zoom img { max-width: min(900px, 92vw); max-height: 78vh; object-fit: contain; background: #fff; border-radius: 16px;
+            padding: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.35); cursor: default; animation: oaZoomImg .22s cubic-bezier(.22,.61,.36,1) both; }
+          .oa-zoom-name { color: #fff; font-size: 15px; font-weight: 600; text-align: center; }
+          .oa-zoom-x { position: absolute; top: 18px; right: 18px; width: 40px; height: 40px; border-radius: 50%; border: none;
+            background: rgba(255,255,255,.15); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+          .oa-zoom-x:hover { background: rgba(255,255,255,.28); }
+          @keyframes oaZoomIn { from { opacity: 0 } to { opacity: 1 } }
+          @keyframes oaZoomImg { from { transform: scale(.92); opacity: 0 } to { transform: none; opacity: 1 } }
           .oa-demand-top { color: #0d1b2a; font-weight: 600; }
           /* Sizes of one product. The heading names the family once; each row
              then leads with its own size rather than repeating the whole name. */
@@ -1259,6 +1289,13 @@ export default function OrderAnalysis() {
           }
         `}</style>
         <Toasts toasts={toast.toasts} />
+        {zoom && (
+          <div className="oa-zoom" onClick={() => setZoom(null)} role="dialog" aria-label={zoom.name}>
+            <img src={zoom.src} alt={zoom.name} onClick={e => e.stopPropagation()} />
+            <div className="oa-zoom-name">{zoom.name}</div>
+            <button className="oa-zoom-x" onClick={() => setZoom(null)} aria-label="Close"><X size={20} /></button>
+          </div>
+        )}
         <button onClick={() => setOpenId(null)}
           style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', cursor: 'pointer', color: '#888', fontSize: 13, fontFamily: 'inherit', padding: 0, marginBottom: 14 }}>
           <ArrowLeft size={15} /> All analyses
@@ -1458,7 +1495,7 @@ export default function OrderAnalysis() {
             <div style={{ fontSize: 12.5, marginTop: 4 }}>Pull products in from the supplier catalog, or add ones you already stock.</div>
           </Card>
         ) : groups.map((g, gi) => (
-          <Card key={g.key} style={{ padding: 0, overflow: 'hidden', marginBottom: 14 }}>
+          <Card key={g.key} style={{ padding: 0, overflow: 'clip', marginBottom: 14 }}>
             {/* Order header — vendor and what this one order costs and returns */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, padding: '13px 18px', background: '#fbfaf8', borderBottom: '1px solid #f0ece6', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1493,7 +1530,7 @@ export default function OrderAnalysis() {
               </div>
             </div>
 
-            <div className="x-scroll-wrap">
+            <div className="x-scroll-wrap oa-wrap">
               <table className="data-table oa-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ background: '#fff' }}>
@@ -1536,7 +1573,9 @@ export default function OrderAnalysis() {
                         )}
                         <td style={{ ...cell, textAlign: 'left', minWidth: 300, ...(inFamily && !firstOfFamily ? { borderTop: 'none' } : null) }}>
                           <div className="oa-cellpad" style={{ display: 'flex', alignItems: 'center' }}>
-                            <ImageTile src={r.image_url} className="oa-img" style={{ background: '#f7f5f2', flexShrink: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <ImageTile src={r.image_url} className="oa-img" title={r.image_url ? 'Click to see it bigger' : undefined}
+                              onClick={r.image_url ? () => setZoom({ src: r.image_url, name: r.product_name }) : undefined}
+                              style={{ background: '#f7f5f2', flexShrink: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: r.image_url ? 'zoom-in' : undefined }}>
                               {r.image_url
                                 ? <img src={r.image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
                                 : <Package size={18} color="#d5cfc6" />}
@@ -1585,24 +1624,24 @@ export default function OrderAnalysis() {
                         <td style={{ ...cell, color: r.profitUnit >= 0 ? '#1D9E75' : '#E24B4A', fontWeight: 600 }}>{mv(r.profitUnit)}</td>
                         <td style={{ ...cell, fontWeight: 700, color: marginColor }}>
                           {pct(r.margin)}
-                          <div className="oa-tiny oa-faint" style={{ fontWeight: 500, marginTop: 2 }}>{pct(r.markup)} mark-up</div>
                         </td>
                         <td style={{ ...cell, color: '#666' }}>{mv0(r.landedLine)}</td>
                         <td style={{ ...cell, fontWeight: 700, color: r.profit >= 0 ? '#1D9E75' : '#E24B4A' }}>{mv0(r.profit)}</td>
                         <td style={{ ...cell, color: r.roi >= 0 ? '#1D9E75' : '#E24B4A' }}>
                           {pct(r.roi)}
-                          {r.breakEven != null && <div className="oa-tiny oa-faint" style={{ marginTop: 2 }}>{r.breakEven} to break even</div>}
+                          {r.breakEven != null && (r.breakEven <= r.qty
+                            ? <div className="oa-tiny oa-faint" style={{ marginTop: 2 }} title={`After selling ${r.breakEven} of the ${r.qty}, the batch has paid for itself`}>sell {r.breakEven} of {r.qty} to break even</div>
+                            : <div className="oa-tiny" style={{ marginTop: 2, color: '#E24B4A' }}>never breaks even</div>)}
                         </td>
                         <td className="oa-demand" style={{ ...cell, textAlign: 'left', color: '#888', whiteSpace: 'normal' }}>
                           {r.known ? (
                             <>
                               <div className="oa-demand-top">{r.stock} in stock · sells {r.perMonth.toFixed(1)}/month</div>
                               <div style={{ color: r.coverDays && r.coverDays > 270 ? '#e6940a' : '#a39d93' }}
-                                title={r.coverDays ? `${Math.round(r.coverDays)} days of cover after arrival${r.monthsToSell ? ` · about ${r.monthsToSell.toFixed(1)} months to sell this batch` : ''}` : undefined}>
-                                {r.coverDays
-                                  ? `${Math.round(r.coverDays)} days cover`
+                                title={r.coverDays ? `With ${r.stock} on the shelf plus these ${r.qty}, at today's pace it all sells out in about ${Math.round(r.coverDays)} days` : undefined}>
+                                {r.monthsToSell
+                                  ? `Sells out in ~${r.monthsToSell < 1 ? Math.max(1, Math.round(r.coverDays)) + ' days' : r.monthsToSell.toFixed(1) + ' months'}`
                                   : 'No sales in the last 60 days'}
-                                {r.monthsToSell ? ` · ~${r.monthsToSell.toFixed(1)} months to sell` : ''}
                               </div>
                             </>
                           ) : (
