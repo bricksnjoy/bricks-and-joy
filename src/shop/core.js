@@ -196,6 +196,20 @@ export function dropMissingCol(error, payload) {
 
 // ── context ───────────────────────────────────────────────────────────────────
 export const ShopContext = createContext(null)
+
+// The tab title and the description search engines show under it. Each page
+// that matters for search says what it is; anything left blank falls back to
+// the shop's own line.
+export const SHOP_DESCRIPTION = 'Toys, building sets & gifts that spark joy — delivered across the Maldives.'
+export function usePageMeta(title, description) {
+  useEffect(() => {
+    document.title = title ? `${title} — ${BRAND}` : `${BRAND} — Toys, sets & gifts`
+    let tag = document.querySelector('meta[name="description"]')
+    if (!tag) { tag = document.createElement('meta'); tag.name = 'description'; document.head.appendChild(tag) }
+    const text = String(description || SHOP_DESCRIPTION).replace(/\s+/g, ' ').trim()
+    tag.content = text.length > 158 ? text.slice(0, 155).replace(/\s+\S*$/, '') + '…' : text
+  }, [title, description])
+}
 export const useShop = () => useContext(ShopContext)
 
 // ── small components ───────────────────────────────────────────────────────────

@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { ShoppingBag } from 'lucide-react'
 import {
   flyHeart,
-  BRAND, previewAllowed, num, effPrice, DEFAULT_SETTINGS, mergeSettings, isSoldOut, inStockFirst,
+  previewAllowed, num, effPrice, DEFAULT_SETTINGS, mergeSettings, isSoldOut, inStockFirst,
   ShopContext, Header, Footer, ShopStyles, CartDrawer, readCart, writeCart, readWish, writeWish, Logo,
 } from './core'
 import { Home, ByAge, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, UploadSlipPage, AccountPage, Wishlist, LISTS, PolicyPage } from './pages'
@@ -44,7 +44,6 @@ export default function Shop() {
 
   // load editable site settings first (decides live vs. coming-soon)
   useEffect(() => {
-    document.title = `${BRAND} — Toys, sets & gifts`
     supabase.from('site_settings').select('data').eq('id', 1).single()
       .then(({ data }) => setSettings(mergeSettings(data?.data)))
       .catch(() => {})

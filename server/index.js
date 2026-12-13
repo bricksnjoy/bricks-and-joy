@@ -124,6 +124,15 @@ app.use('/api', (err, _req, res, _next) => {
   res.status(status).json({ data: null, error: { message: status === 403 ? err.message : 'Something went wrong on the server' } })
 })
 
+// ── search engines ──────────────────────────────────────────────────────────
+// The shop is open to search engines; the back office never is. Caddy sends
+// the same header for /backoffice, and the page itself carries a noindex tag —
+// this is here so the rule holds even if the proxy in front ever changes.
+// It is a noindex rather than a Disallow in robots.txt on purpose: a search
+// engine has to be allowed to fetch a page to read that it must not list it.
+app.use('/backoffice', (_req, res, next) => { res.set('X-Robots-Tag', 'noindex, nofollow'); next() })
+app.get('/sitemap.xml', require('./routes/sitemap').sitemap)
+
 // ── the site itself ─────────────────────────────────────────────────────────
 const buildDir = path.resolve(__dirname, '..', 'build')
 if (fs.existsSync(buildDir)) {

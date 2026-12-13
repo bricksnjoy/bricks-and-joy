@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import {
   BANK, money, num, dropMissingCol, onSale, effPrice,
-  useShop, ProductImage, ProductCard, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo, readRecent, noteViewed, PayLogos,
+  useShop, usePageMeta, ProductImage, ProductCard, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo, readRecent, noteViewed, PayLogos,
   isSoldOut, inStockFirst
 } from './core'
 import { printHtml } from '../lib/printWindow'
@@ -74,6 +74,7 @@ export function Home() {
   const { products, loading, navigate, settings } = useShop()
   const fresh = useMemo(() => inStockFirst(products.filter(isNew).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))), [products])
   const best = useMemo(() => inStockFirst([...products].sort(byBest)), [products])
+  usePageMeta(null, null)
   if (loading) return <Loading />
   // The hero's New arrivals and Best sellers buttons scroll down to them
   // rather than leaving the page
@@ -295,6 +296,10 @@ export function Listing() {
   const saleId = params.get('sale') || ''
   const theSale = saleId ? (settings?.sales || []).find(x => String(x.id) === saleId) : null
   const saleIds = useMemo(() => new Set(Object.keys(theSale?.items || {})), [theSale])
+  usePageMeta(
+    theSale?.name || preset?.title || cat || (q ? `Search: ${q}` : 'All toys'),
+    cat ? `Shop our ${cat} collection — ${BLURBS[cat.toLowerCase()] || 'building sets & gifts'} Delivered across the Maldives.` : null,
+  )
 
   const setParam = (k, v) => {
     const p = new URLSearchParams(loc.search)
@@ -447,6 +452,7 @@ export function ProductPage() {
   const [more, setMore] = useState(false)
   const [open, setOpen] = useState(null)
   const p = products.find(x => String(x.id) === String(id)) || fetched
+  usePageMeta(p?.name || null, p ? (p.description || `${p.name}${p.pieces ? ` — ${p.pieces} pieces` : ''}${p.category ? `, from our ${p.category} collection` : ''}. MVR ${effPrice(p).toLocaleString('en-US')}, delivered across the Maldives.`) : null)
 
   useEffect(() => {
     window.scrollTo(0, 0); setQty(1); noteViewed(id); setMore(false); setOpen(null)

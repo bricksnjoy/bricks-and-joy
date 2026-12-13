@@ -1,3 +1,20 @@
-# Private back-office app — keep it out of all search engines
+# Brick's & Joy — the shop is open to search engines.
+#
+# The back office (/backoffice) is deliberately NOT listed below. It is kept out
+# of search results by a "noindex" sent with every back-office page, and a
+# search engine has to be allowed to fetch a page to read that instruction —
+# listing it here would stop it from ever seeing the noindex.
+#
+# What is listed is only ever somebody's own: their cart, checkout, account.
 User-agent: *
-Disallow: /
+Allow: /
+Disallow: /api/
+Disallow: /cart
+Disallow: /checkout
+Disallow: /order-confirmed
+Disallow: /upload-slip
+Disallow: /account
+Disallow: /wishlist
+Disallow: /*?preview=
+
+Sitemap: https://bricksandjoy.com/sitemap.xml
