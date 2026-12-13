@@ -33,6 +33,7 @@ function change(now, before) {
 
 function ago(t) {
   const m = Math.round((Date.now() - new Date(t).getTime()) / 60000)
+  if (m < 1) return 'just now'
   if (m < 60) return `${m} min ago`
   const h = Math.round(m / 60)
   if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`
@@ -79,6 +80,41 @@ function Empty({ children }) {
   return <div style={{ color: MUTED, fontSize: 13, padding: '14px 0' }}>{children}</div>
 }
 
+// Who a shopper is — only when they told us: signed in, or ordered before from
+// the same phone or computer. Otherwise a guest, described by how they came.
+function Who({ who, device, source }) {
+  const how = [device && device[0].toUpperCase() + device.slice(1), source && `from ${source}`].filter(Boolean).join(' · ')
+  if (!who) {
+    return (
+      <div>
+        <div style={{ color: MUTED, fontWeight: 600 }}>Guest</div>
+        {how && <div style={{ fontSize: 11.5, color: MUTED }}>{how}</div>}
+      </div>
+    )
+  }
+  return (
+    <div>
+      <div style={{ color: INK, fontWeight: 700 }}>{who.name || who.email || 'Customer'}</div>
+      <div style={{ fontSize: 11.5, color: MUTED, lineHeight: 1.5 }}>
+        {[who.email, who.phone].filter(Boolean).join(' · ')}
+        {(who.email || who.phone) && <br />}
+        {who.how}{how ? ` · ${how}` : ''}
+      </div>
+    </div>
+  )
+}
+
+const cartText = items => (items || []).map(i => `${i.qty}× ${i.name}`).join(', ')
+
+// A cart is being filled while its shopper is still about; after an hour of
+// quiet without an order, it has been left behind.
+const cartState = c => {
+  const m = (Date.now() - new Date(c.updated_at).getTime()) / 60000
+  if (m <= 5) return { key: 'now', label: 'Shopping now', color: '#1D9E75' }
+  if (m <= 60) return { key: 'now', label: 'In the last hour', color: '#b8740a' }
+  return { key: 'left', label: 'Left behind', color: MUTED }
+}
+
 // Google's own thresholds for "the main thing on the page is showing".
 function speedStatus(lcp, load) {
   const v = lcp ?? load
@@ -108,6 +144,7 @@ export default function WebsiteTraffic() {
   const [err, setErr] = useState('')
   const [sortBy, setSortBy] = useState('views')
   const [showAllToys, setShowAllToys] = useState(false)
+  const [cartTab, setCartTab] = useState('all')
   const toast = useToast()
 
   async function load(d = days) {
@@ -186,10 +223,43 @@ export default function WebsiteTraffic() {
       <Toasts toasts={toast.toasts} />
       {header}
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16, fontSize: 13, color: INK, fontWeight: 600 }}>
-        <Radio size={15} color={data.live ? '#1D9E75' : MUTED} />
-        {data.live ? `${data.live} ${data.live === 1 ? 'person is' : 'people are'} on the shop right now` : 'Nobody on the shop right now'}
-      </div>
+      <Card style={{ marginBottom: 18 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 800, color: INK }}>
+          <Radio size={16} color={data.live ? '#1D9E75' : MUTED} />
+          {data.live ? `${data.live} ${data.live === 1 ? 'person is' : 'people are'} on the shop right now` : 'Nobody on the shop right now'}
+        </div>
+        <div style={{ fontSize: 12.5, color: MUTED, marginTop: 3, marginBottom: (data.onNow || []).length ? 10 : 0, lineHeight: 1.5 }}>
+          Anyone active in the last 5 minutes. A name shows only when the shopper is signed in, or has ordered before from the same phone or computer. Press refresh to update.
+        </div>
+        {(data.onNow || []).length > 0 && (
+          <div className="x-scroll-wrap">
+            <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <thead>
+                <tr style={{ textAlign: 'left', color: MUTED, fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                  <th style={{ padding: '8px 10px' }}>Who</th>
+                  <th style={{ padding: '8px 10px' }}>Looking at</th>
+                  <th style={{ padding: '8px 10px' }}>In their cart</th>
+                  <th style={{ padding: '8px 10px' }}>This visit</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.onNow.map(v => (
+                  <tr key={v.session} style={{ borderTop: '1px solid #f3f1ed', verticalAlign: 'top' }}>
+                    <td style={{ padding: '9px 10px', minWidth: 170 }}><Who who={v.who} device={v.device} source={v.source} /></td>
+                    <td style={{ padding: '9px 10px', color: INK, fontWeight: 600 }}>{pageName(v.page) || '—'}</td>
+                    <td style={{ padding: '9px 10px', color: v.cart ? INK : MUTED }}>
+                      {v.cart ? <>{cartText(v.cart.items)} <b style={{ whiteSpace: 'nowrap' }}>· {money(v.cart.value)}</b></> : 'Empty'}
+                    </td>
+                    <td style={{ padding: '9px 10px', color: MUTED, whiteSpace: 'nowrap' }}>
+                      {many(v.pages, 'page')} · {many(v.toys, 'toy')} looked at<br />started {ago(v.first_at)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
 
       {nothingYet && (
         <Card style={{ marginBottom: 18, background: '#fffaf0', borderColor: '#f5dfb5' }}>
@@ -341,40 +411,62 @@ export default function WebsiteTraffic() {
       </div>
 
       <Card style={{ marginBottom: 18 }}>
-        <SectionHead icon={ShoppingCart} title="Abandoned carts"
-          note="Carts with toys in them that went quiet for over an hour without an order. A signed-in shopper's name is shown so you can follow up." />
-        {(data.carts || []).length === 0 ? <Empty>No abandoned carts in this period.</Empty> : (
-          <>
-            <div style={{ fontSize: 13, color: INK, marginBottom: 10 }}>
-              <b>{data.carts.length}</b> {data.carts.length === 1 ? 'cart' : 'carts'} worth <b>{money(data.carts.reduce((s, c) => s + c.value, 0))}</b> left behind
-              {' · '}{data.carts.filter(c => c.reached_checkout).length} got as far as checkout
-            </div>
-            <div className="x-scroll-wrap">
-              <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                <thead>
-                  <tr style={{ textAlign: 'left', color: MUTED, fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                    <th style={{ padding: '8px 10px' }}>Last active</th>
-                    <th style={{ padding: '8px 10px' }}>Toys</th>
-                    <th style={{ padding: '8px 10px', textAlign: 'right' }}>Value</th>
-                    <th style={{ padding: '8px 10px' }}>Got to</th>
-                    <th style={{ padding: '8px 10px' }}>Shopper</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.carts.map(c => (
-                    <tr key={c.token} style={{ borderTop: '1px solid #f3f1ed', verticalAlign: 'top' }}>
-                      <td style={{ padding: '9px 10px', whiteSpace: 'nowrap', color: INK }}>{ago(c.updated_at)}</td>
-                      <td style={{ padding: '9px 10px', color: INK }}>{(c.items || []).map(i => `${i.qty}× ${i.name}`).join(', ')}</td>
-                      <td style={{ padding: '9px 10px', textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{money(c.value)}</td>
-                      <td style={{ padding: '9px 10px', whiteSpace: 'nowrap', color: c.reached_checkout ? '#b8740a' : MUTED, fontWeight: c.reached_checkout ? 700 : 500 }}>{c.reached_checkout ? 'Checkout' : 'Cart'}</td>
-                      <td style={{ padding: '9px 10px', color: c.email ? INK : MUTED }}>{c.email ? `${c.full_name || ''} ${c.email}`.trim() : 'Not signed in'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
+        <SectionHead icon={ShoppingCart} title="Carts"
+          note="Every cart that has not become an order: being filled right now, or left behind (quiet for over an hour). A name shows when the shopper is signed in or has ordered before, so you can follow up." />
+        {(() => {
+          const all = (data.carts || []).map(c => ({ ...c, state: cartState(c) }))
+          if (!all.length) return <Empty>No open carts in this period.</Empty>
+          const left = all.filter(c => c.state.key === 'left')
+          const now = all.filter(c => c.state.key === 'now')
+          const shown = cartTab === 'now' ? now : cartTab === 'left' ? left : all
+          return (
+            <>
+              <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
+                {[['all', `All · ${all.length}`], ['now', `Being filled · ${now.length}`], ['left', `Left behind · ${left.length}`]].map(([k, label]) => (
+                  <button key={k} onClick={() => setCartTab(k)}
+                    style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid ' + (cartTab === k ? INK : '#e4e1dc'), background: cartTab === k ? INK : '#fff', color: cartTab === k ? '#fff' : '#556', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {left.length > 0 && cartTab !== 'now' && (
+                <div style={{ fontSize: 13, color: INK, marginBottom: 10 }}>
+                  {many(left.length, 'cart')} worth <b>{money(left.reduce((s, c) => s + c.value, 0))}</b> left behind
+                  {' · '}{left.filter(c => c.reached_checkout).length} got as far as checkout
+                </div>
+              )}
+              {shown.length === 0 ? <Empty>None right now.</Empty> : (
+                <div className="x-scroll-wrap">
+                  <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                    <thead>
+                      <tr style={{ textAlign: 'left', color: MUTED, fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                        <th style={{ padding: '8px 10px' }}>Shopper</th>
+                        <th style={{ padding: '8px 10px' }}>Toys</th>
+                        <th style={{ padding: '8px 10px', textAlign: 'right' }}>Value</th>
+                        <th style={{ padding: '8px 10px' }}>Got to</th>
+                        <th style={{ padding: '8px 10px' }}>Last active</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shown.map(c => (
+                        <tr key={c.token} style={{ borderTop: '1px solid #f3f1ed', verticalAlign: 'top' }}>
+                          <td style={{ padding: '9px 10px', minWidth: 170 }}><Who who={c.who} device={c.device} source={c.source} /></td>
+                          <td style={{ padding: '9px 10px', color: INK }}>{cartText(c.items)}</td>
+                          <td style={{ padding: '9px 10px', textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{money(c.value)}</td>
+                          <td style={{ padding: '9px 10px', whiteSpace: 'nowrap', color: c.reached_checkout ? '#b8740a' : MUTED, fontWeight: c.reached_checkout ? 700 : 500 }}>{c.reached_checkout ? 'Checkout' : 'Cart'}</td>
+                          <td style={{ padding: '9px 10px', whiteSpace: 'nowrap' }}>
+                            <div style={{ color: INK }}>{ago(c.updated_at)}</div>
+                            <div style={{ fontSize: 11.5, fontWeight: 700, color: c.state.color }}>{c.state.label}</div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )
+        })()}
       </Card>
 
       <Card style={{ marginBottom: 18, ...(openErrors.length ? { borderColor: '#f7c9c3' } : {}) }}>

@@ -1158,3 +1158,8 @@ create table if not exists site_errors (
 );
 create unique index if not exists site_errors_key_idx on site_errors(kind, message);
 create index if not exists site_errors_last_idx on site_errors(last_seen desc);
+
+-- Which shop account a visit belongs to, when the shopper is signed in. Lets
+-- the Website Traffic page say who is browsing and whose cart it is.
+alter table site_events add column if not exists user_id uuid references app_users(id) on delete set null;
+create index if not exists site_events_visitor_idx on site_events(visitor, at desc);

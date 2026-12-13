@@ -729,6 +729,11 @@ export function ShopStyles() {
        number gives the same row everywhere. The steps between exist so a tablet
        is not handed five columns of 150px. */
     .sh-grid{ display:grid; grid-template-columns:repeat(5,1fr); gap:34px 28px; }
+    .pd-more{ max-width:1400px; margin:56px auto 0; padding:0 24px 40px; }
+    .pd-more .sh-h2{ margin-bottom:18px; }
+    .pd-more-break{ grid-column:1 / -1; margin:22px 0 0 !important; }
+    .pd-more-end{ display:flex; justify-content:center; padding:26px 0 6px; }
+    @media(max-width:820px){ .pd-more{ margin-top:36px; padding:0 14px 30px; } }
     @media(max-width:1280px){ .sh-grid{ grid-template-columns:repeat(4,1fr); } }
     @media(max-width:1024px){ .sh-grid{ grid-template-columns:repeat(3,1fr); gap:28px 20px; } }
     /* Two, not the back office's one: that is a list you work down, this is a

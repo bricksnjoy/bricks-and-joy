@@ -93,12 +93,15 @@ router.post('/', noteLimit, parse, async (req, res) => {
   const device = deviceOf(ua)
   const ownHost = (req.get('host') || '').replace(/^www\./, '').split(':')[0]
   const events = Array.isArray(b.e) ? b.e.slice(0, 20) : []
+  // A signed-in shopper's notes carry their account (the last notes of a page,
+  // sent as the tab closes, cannot — those stay unattributed).
+  const userId = UUID.test(req.auth?.userId || '') ? req.auth.userId : null
 
   for (const e of events) {
     const type = TYPES.has(e?.t) ? e.t : null
     if (!type) continue
     try {
-      if (type === 'cart') { await saveCart(visitor, e, req.auth?.userId); continue }
+      if (type === 'cart') { await saveCart(visitor, e, userId); continue }
       const path = text(e.p, 200)
       const productId = UUID.test(e.id || '') ? e.id : null
       const source = type === 'view' && e.first ? sourceOf(e.utm, e.ref, ownHost) : null
@@ -106,10 +109,10 @@ router.post('/', noteLimit, parse, async (req, res) => {
         ? { lcp: number(e.m.lcp), ttfb: number(e.m.ttfb), net: text(e.m.net, 10) }
         : null
       await db.query(
-        `insert into site_events (visitor, session, type, path, product_id, source, device, term, num, meta)
-              values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        `insert into site_events (visitor, session, type, path, product_id, source, device, term, num, meta, user_id)
+              values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [visitor, session, type, path, productId, source, device,
-          text(e.term, 100), number(e.n), meta ? JSON.stringify(meta) : null],
+          text(e.term, 100), number(e.n), meta ? JSON.stringify(meta) : null, userId],
       )
       if (type === 'purchase' && ID.test(e.cart || '')) {
         await db.query(
@@ -208,6 +211,36 @@ async function alertOwner({ kind, message, page, device }) {
   })
 }
 
+// ── who a visitor is, when the shop knows ───────────────────────────────────
+// Only ever from something the shopper gave us themselves: being signed in to
+// their shop account, or an order placed from the same browser. Anyone else is
+// a guest and stays one — there is no guessing.
+async function identities(visitors) {
+  const ids = [...new Set(visitors.filter(Boolean))]
+  if (!ids.length) return new Map()
+  const { rows } = await db.query(
+    `select distinct on (visitor) visitor, name, email, phone, how from (
+       select e.visitor, u.full_name as name, u.email::text as email, null::text as phone,
+              'Signed in' as how, e.at
+         from site_events e join app_users u on u.id = e.user_id
+        where e.visitor = any($1) and e.user_id is not null
+       union all
+       select c.visitor, u.full_name, u.email::text, null, 'Signed in', c.updated_at
+         from site_carts c join app_users u on u.id = c.user_id
+        where c.visitor = any($1)
+       union all
+       select e.visitor, coalesce(cu.name, o.customer_name), cu.email, cu.phone,
+              'Ordered before (' || e.term || ')', e.at
+         from site_events e
+         join orders o on o.invoice_number = e.term
+         left join customers cu on cu.id = o.customer_id
+        where e.visitor = any($1) and e.type = 'purchase' and e.term is not null
+     ) x
+     order by visitor, (how = 'Signed in') desc, at desc`,
+    [ids])
+  return new Map(rows.map(r => [r.visitor, { name: r.name, email: r.email, phone: r.phone, how: r.how }]))
+}
+
 // ── the back office's report ────────────────────────────────────────────────
 const TZ = process.env.TZ || 'Indian/Maldives'
 
@@ -232,7 +265,7 @@ router.get('/summary', async (req, res) => {
              count(distinct session) filter (where type = 'product')::int as product_sessions
         from site_events where ${range}`
 
-    const [totals, previous, daily, products, pages, sources, devices, searches, carts, speed, slowPages, live, newVisitors, errors] = await Promise.all([
+    const [totals, previous, daily, products, pages, sources, devices, searches, carts, speed, slowPages, onNow, newVisitors, errors] = await Promise.all([
       q(totalsSql(inRange)),
       q(totalsSql(`at >= now() - 2 * $1::interval and at < now() - $1::interval`)),
       q(`select to_char(at at time zone '${TZ}', 'YYYY-MM-DD') as day,
@@ -259,12 +292,14 @@ router.get('/summary', async (req, res) => {
       q(`select lower(term) as term, count(*)::int as times, round(avg(num))::int as results
            from site_events where ${inRange} and type = 'search' and term is not null
           group by 1 order by 2 desc limit 30`),
-      q(`select c.token, c.items, c.value::float, c.reached_checkout, c.updated_at, c.created_at,
-                u.full_name, u.email
-           from site_carts c left join app_users u on u.id = c.user_id
-          where not c.ordered and c.updated_at < now() - interval '1 hour'
-            and c.updated_at >= now() - $1::interval
-          order by c.updated_at desc limit 60`),
+      // Every cart that has not become an order: being filled right now, or
+      // left behind (quiet for over an hour). The page tells them apart.
+      q(`select c.token, c.visitor, c.items, c.value::float, c.reached_checkout, c.updated_at, c.created_at,
+                (select device from site_events e where e.visitor = c.visitor order by at desc limit 1) as device,
+                (select source from site_events e where e.visitor = c.visitor and source is not null order by at desc limit 1) as source
+           from site_carts c
+          where not c.ordered and c.updated_at >= now() - $1::interval
+          order by c.updated_at desc limit 100`),
       q(`select device, count(*)::int as samples,
                 percentile_cont(0.5) within group (order by num)::int as load_median,
                 percentile_cont(0.75) within group (order by num)::int as load_p75,
@@ -275,17 +310,42 @@ router.get('/summary', async (req, res) => {
                 percentile_cont(0.75) within group (order by num)::int as load_p75
            from site_events where ${inRange} and type = 'perf' and num > 0
           group by 1 having count(*) >= 3 order by 3 desc limit 8`),
-      q(`select count(distinct session)::int as now from site_events where at >= now() - interval '5 minutes'`, []),
+      // Everybody on the shop in the last five minutes: where they are now,
+      // how they got here, and how much they have looked at.
+      q(`select session, visitor,
+                max(at) as last_at, min(at) as first_at,
+                (array_agg(path order by at desc) filter (where type = 'view'))[1] as page,
+                (array_agg(device order by at desc))[1] as device,
+                (array_agg(source order by at) filter (where source is not null))[1] as source,
+                count(*) filter (where type = 'view')::int as pages,
+                count(*) filter (where type = 'product')::int as toys
+           from site_events
+          where session in (select distinct session from site_events where at >= now() - interval '5 minutes')
+            and at >= now() - interval '1 day'
+          group by session, visitor
+         having count(*) filter (where type = 'view') > 0
+         order by last_at desc limit 50`, []),
       q(`select count(*)::int as n from (
            select visitor, min(at) as first from site_events group by visitor
          ) f where f.first >= now() - $1::interval`),
       q(`select * from site_errors order by acknowledged, last_seen desc limit 50`, []),
     ])
 
+    // Who they are, where the shop knows; and what is in each live visitor's cart
+    const who = await identities([...carts.map(c => c.visitor), ...onNow.map(v => v.visitor)])
+    const openCart = new Map()
+    for (const c of carts) if (!openCart.has(c.visitor)) openCart.set(c.visitor, c)
+    for (const c of carts) { c.who = who.get(c.visitor) || null; delete c.visitor }
+    const nowList = onNow.map(v => ({
+      ...v, who: who.get(v.visitor) || null,
+      cart: openCart.get(v.visitor) ? { items: openCart.get(v.visitor).items, value: openCart.get(v.visitor).value } : null,
+      visitor: undefined,
+    }))
+
     res.json({
       data: {
         days, totals: totals[0], previous: previous[0], daily, products, pages, sources, devices,
-        searches, carts, speed, slowPages, live: live[0]?.now || 0, newVisitors: newVisitors[0]?.n || 0, errors,
+        searches, carts, speed, slowPages, live: nowList.length, onNow: nowList, newVisitors: newVisitors[0]?.n || 0, errors,
       },
       error: null,
     })

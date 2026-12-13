@@ -555,7 +555,61 @@ export function ProductPage() {
           </div>
         </div>
       </div>
+      <MoreToys key={p.id} current={p} />
     </div>
+  )
+}
+
+// Under a toy: more toys to keep browsing, as far down as the shopper scrolls.
+// The same collection comes first, then the rest of the shop (best sellers,
+// then newest); toys on the shelf before sold-out ones. Ten at a time — the
+// next ten load as the bottom comes into view, so the page never ends while
+// there is something left to show.
+const MORE_STEP = 10
+function MoreToys({ current }) {
+  const { products } = useShop()
+  const [count, setCount] = useState(MORE_STEP)
+  const end = useRef(null)
+
+  const list = useMemo(() => {
+    const others = products.filter(x => x.id !== current.id && !(current.variant_group && x.variant_group === current.variant_group))
+    const newest = (a, b) => new Date(b.created_at) - new Date(a.created_at)
+    const same = others.filter(x => current.category && x.category === current.category).sort(newest)
+    const rest = others.filter(x => !(current.category && x.category === current.category)).sort((a, b) => byBest(a, b) || newest(a, b))
+    return [...inStockFirst(same), ...inStockFirst(rest)]
+  }, [products, current])
+
+  const sameCount = useMemo(() => list.filter(x => current.category && x.category === current.category).length, [list, current])
+  const shown = list.slice(0, count)
+  const left = list.length - shown.length
+
+  useEffect(() => {
+    if (!left || !end.current || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(es => {
+      if (es.some(e => e.isIntersecting)) setCount(c => c + MORE_STEP)
+    }, { rootMargin: '600px 0px' })
+    io.observe(end.current)
+    return () => io.disconnect()
+  }, [left, count])
+
+  if (!list.length) return null
+  return (
+    <section className="pd-more">
+      <h2 className="sh-h2">{sameCount ? `More from ${current.category}` : 'You might also like'}</h2>
+      <div className="sh-rack"><div className="sh-grid">
+        {shown.map((x, i) => (
+          <React.Fragment key={x.id}>
+            {sameCount > 0 && i === sameCount && <h2 className="sh-h2 pd-more-break">More toys you might like</h2>}
+            <ProductCard p={x} />
+          </React.Fragment>
+        ))}
+      </div></div>
+      {left > 0 && (
+        <div ref={end} className="pd-more-end">
+          <button className="sh-btn sh-btn-o" onClick={() => setCount(c => c + MORE_STEP)}>Show more toys</button>
+        </div>
+      )}
+    </section>
   )
 }
 
