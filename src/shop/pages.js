@@ -9,7 +9,7 @@ import { printHtml } from '../lib/printWindow'
 import { escapeHtml } from '../lib/escapeHtml'
 import {
   ArrowLeft, CheckCircle2, Clock, Download, Mail, MessageSquare, Upload, Gift, Truck, ShieldCheck, BatteryCharging, Boxes,
-  Sparkles, ShoppingCart, Trash2, LogOut, Star, Package, ChevronRight, Eye, EyeOff, Heart, Plus
+  Sparkles, ShoppingCart, Trash2, LogOut, Star, Package, ChevronRight, Eye, EyeOff, Heart, Plus, SlidersHorizontal, X, Minus
 } from 'lucide-react'
 import { netOf, sumNet } from '../lib/money'
 import { uploadImage, SLIP } from '../lib/uploadImage'
@@ -98,7 +98,7 @@ export function Home() {
 }
 
 // A centred mark, a small label and a headline over a grid of big pictures:
-// 8 at first, 8 more each time Show more is pressed
+// the first 8, and Show more opens the whole list on its own page
 const SHELF_STEP = 8
 // One product tile, as on the shelves. On hover two small buttons appear over
 // the picture: the heart for the wishlist and + to drop it in the cart.
@@ -129,17 +129,7 @@ function Tile({ p, style, className = '' }) {
 }
 
 function Shelf({ id, label, title, list, empty, frame = true }) {
-  const [shown, setShown] = useState(SHELF_STEP)
-  const grid = useRef(null)
-  // Show more: the next sets unfold into place and the page glides down to them
-  const more = () => {
-    const from = shown
-    setShown(n => n + SHELF_STEP)
-    requestAnimationFrame(() => {
-      const first = grid.current?.children[from]
-      if (first) window.scrollBy({ top: Math.max(0, first.getBoundingClientRect().top - window.innerHeight * 0.45), behavior: 'smooth' })
-    })
-  }
+  const { navigate } = useShop()
   if (!list.length && !empty) return null
   return (
     <section className="na" id={id}>
@@ -148,13 +138,13 @@ function Shelf({ id, label, title, list, empty, frame = true }) {
       <div className="na-label">{label}</div>
       <h2>{title}</h2>
       {list.length ? (<>
-        <div className="na-grid" ref={grid}>
-          {list.slice(0, shown).map((p, i) => (
-            <Tile key={p.id} p={p} className={i >= SHELF_STEP ? 'unfold' : ''}
-              style={{ animationDelay: `${(i % SHELF_STEP) * (i >= SHELF_STEP ? 85 : 40)}ms` }} />
+        <div className="na-grid">
+          {list.slice(0, SHELF_STEP).map((p, i) => (
+            <Tile key={p.id} p={p} style={{ animationDelay: `${i * 40}ms` }} />
           ))}
         </div>
-        {list.length > shown && <button className="na-more" onClick={more}>Show more</button>}
+        {/* Show more opens the shelf's own page (/new-arrivals, /best-sellers) */}
+        {list.length > SHELF_STEP && <button className="na-more" onClick={() => navigate('/' + id)}>Show more</button>}
       </>) : <div className="na-empty">{empty}</div>}
     </section>
   )
@@ -253,6 +243,22 @@ const BLURBS = {
   'icons & display': 'Statement pieces for the shelf.',
   'buildings': 'Little worlds to build and explore.',
   'airplanes': 'Take flight from your shelf.', 'planes & space': 'Take flight from your shelf.',
+}
+
+// A long grid of toys shows a page's worth, then the next as the bottom
+// comes into view — with a button as well, for anyone who would rather press.
+function useMore(total, step, resetKey) {
+  const [count, setCount] = useState(step)
+  const end = useRef(null)
+  useEffect(() => { setCount(step) }, [resetKey, step])
+  const left = Math.max(0, total - count)
+  useEffect(() => {
+    if (!left || !end.current || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) setCount(c => c + step) }, { rootMargin: '700px 0px' })
+    io.observe(end.current)
+    return () => io.disconnect()
+  }, [left, count, step])
+  return { count, left, end, more: () => setCount(c => c + step) }
 }
 
 // A slider with two handles for a lowest and highest value. It moves freely
@@ -393,7 +399,19 @@ export function Listing() {
     if (hi < max) p.set(kHi, String(hi)); else p.delete(kHi)
     navigate(`${base}${p.toString() ? '?' + p.toString() : ''}`)
   }
-  const hasFilters = q || saleId || cat || brand || age || minP || maxP || pcMin || pcMax
+  const [filterOpen, setFilterOpen] = useState(false)
+  // How many choices the Filter panel is holding, shown on its button
+  // (a collection counts only on New arrivals / Best sellers — on a collection's
+  // own page it is the page, not a filter)
+  const activeFilters = [minP || maxP, pcMin || pcMax, params.get('sort'), preset && cat].filter(Boolean).length
+  // Clear takes away the panel's choices; a search or a sale stays what it is
+  const clearFilters = () => {
+    const p = new URLSearchParams()
+    if (q) p.set('q', q)
+    if (saleId) p.set('sale', saleId)
+    if (!preset && cat) p.set('cat', cat)
+    navigate(`${base}${p.toString() ? '?' + p.toString() : ''}`)
+  }
   if (loading) return <Loading />
   if (landing) return (
     <div className="sh-wrap">
@@ -401,43 +419,121 @@ export function Listing() {
       {showItems.length > 0 && <Showcase key={show + (at || '')} title={show} items={showItems} startAt={at != null && at !== '' ? Math.max(0, Math.min(showItems.length - 1, Number(at) || 0)) : null} onClose={closeColl} />}
     </div>
   )
+  const title = theSale ? (theSale.name || 'Sale') : saleId ? 'Sale' : q ? `Results for “${q}”` : age ? `Toys for ages ${age}` : cat || preset?.title || 'All toys'
+  // The row of other lists under the title, like a store's department tabs
+  const tabs = [
+    ['New arrivals', '/new-arrivals'], ['Best sellers', '/best-sellers'],
+    ...cats.map(c => [c, `/products?cat=${encodeURIComponent(c)}`]),
+  ]
+  const here = preset && !cat ? loc.path : cat ? `/products?cat=${encodeURIComponent(cat)}` : ''
   return (
-    <div className="sh-wrap">
-      <h1 className="sh-h2" style={{ fontSize: 24 }}>
-        {theSale ? (theSale.name || 'Sale') : saleId ? 'Sale' : q ? `Results for “${q}”` : age ? `Toys for ages ${age}` : cat || preset?.title || 'All toys'}
-      </h1>
-
-      <div className="sh-toolbar">
-        <select className="sh-sel" value={cat || qCat} onChange={e => pickCat(e.target.value)}>
-          <option value="">All collections</option>
-          {cats.map(c => <option key={c} value={c}>{c}</option>)}
-        </select>
-        {span.price && span.price[1] > span.price[0] && (
-          <RangeSlider label="Price" min={span.price[0]} max={span.price[1]} step={50}
-            lo={minP ? num(minP) : span.price[0]} hi={maxP ? num(maxP) : span.price[1]}
-            fmt={n => money(n)} onCommit={v => setRange('min', 'max', v, span.price)} />
-        )}
-        {hasPieces && span.pieces && span.pieces[1] > span.pieces[0] && (
-          <RangeSlider label="Pieces" min={span.pieces[0]} max={span.pieces[1]} step={50}
-            lo={pcMin ? num(pcMin) : span.pieces[0]} hi={pcMax ? num(pcMax) : span.pieces[1]}
-            fmt={n => n.toLocaleString('en-US')} onCommit={v => setRange('pcmin', 'pcmax', v, span.pieces)} />
-        )}
-        <select className="sh-sel" value={sort} onChange={e => setParam('sort', e.target.value)}>
-          <option value="new">Newest</option>
-          <option value="price-asc">Price: low to high</option>
-          <option value="price-desc">Price: high to low</option>
-          <option value="best">Best sellers</option>
-        </select>
-        {hasFilters && <button className="sh-chip" onClick={() => navigate(base)}>Clear filters</button>}
-        <span style={{ marginLeft: 'auto', color: '#9a9186', fontSize: 13 }}>{list.length} item{list.length === 1 ? '' : 's'}</span>
-      </div>
-
-      {list.length === 0 ? (
-        <div className="sh-empty"><Package size={40} color="#e5dcc9" /><div style={{ marginTop: 10, fontWeight: 600 }}>Nothing matches these filters.</div></div>
-      ) : <div className="na-grid sh-results">{list.map((p, i) => <Tile key={p.id} p={p} style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }} />)}</div>}
+    <div className="lp">
+      <h1 className="lp-title">{title}</h1>
+      {!q && !saleId && (
+        <nav className="lp-tabs" aria-label="Collections">
+          {tabs.map(([label, to]) => (
+            <button key={to} className={to === here ? 'on' : ''} onClick={() => navigate(to)}>{label}</button>
+          ))}
+        </nav>
+      )}
+      <ListGrid list={list} resetKey={loc.path + loc.search}
+        onFilter={() => setFilterOpen(true)} active={activeFilters} />
+      {filterOpen && (
+        <FilterDrawer onClose={() => setFilterOpen(false)} count={list.length}
+          sort={sort} setSort={v => setParam('sort', v === (preset?.sort || 'new') ? '' : v)}
+          cats={cats} cat={cat || qCat} pickCat={pickCat}
+          span={span} hasPieces={hasPieces} minP={minP} maxP={maxP} pcMin={pcMin} pcMax={pcMax} setRange={setRange}
+          clear={clearFilters} />
+      )}
       {showItems.length > 0 && <Showcase key={show + (at || '')} title={show} items={showItems} startAt={at != null && at !== '' ? Math.max(0, Math.min(showItems.length - 1, Number(at) || 0)) : null} onClose={closeColl} />}
     </div>
   )
+}
+
+const LIST_STEP = 24
+// The toys of a list in the homepage's own big-picture tiles, with the count
+// and the Filter button above them
+function ListGrid({ list, resetKey, onFilter, active }) {
+  const { count, left, end, more } = useMore(list.length, LIST_STEP, resetKey)
+  return (<>
+    <div className="lp-bar">
+      <span>{list.length} {list.length === 1 ? 'toy' : 'toys'}</span>
+      <button className="lp-filter" onClick={onFilter}>Filter{active ? ` (${active})` : ''} <SlidersHorizontal size={16} strokeWidth={1.8} /></button>
+    </div>
+    {list.length === 0 ? (
+      <div className="sh-empty"><Package size={40} color="#e5dcc9" /><div style={{ marginTop: 10, fontWeight: 600 }}>Nothing matches these filters.</div></div>
+    ) : (
+      <div className="na-grid lp-grid">
+        {list.slice(0, count).map((p, i) => <Tile key={p.id} p={p} style={{ animationDelay: `${(i % LIST_STEP) * 30}ms` }} />)}
+      </div>
+    )}
+    {left > 0 && <div ref={end} className="lp-end"><button className="na-more" onClick={more}>Show more</button></div>}
+  </>)
+}
+
+// Filter: a panel that slides in from the right over the list, the way the
+// big stores do it. Every choice applies at once; View closes the panel.
+const SORTS = [['new', 'Newest'], ['best', 'Best sellers'], ['price-asc', 'Price: low to high'], ['price-desc', 'Price: high to low']]
+function FilterDrawer({ onClose, count, sort, setSort, cats, cat, pickCat, span, hasPieces, minP, maxP, pcMin, pcMax, setRange, clear }) {
+  const [open, setOpen] = useState({ price: true })
+  const flip = k => setOpen(o => ({ ...o, [k]: !o[k] }))
+  useEffect(() => {
+    const before = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const esc = e => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', esc)
+    return () => { document.body.style.overflow = before; window.removeEventListener('keydown', esc) }
+  }, [onClose])
+  const Row = ({ k, label, value, children }) => (
+    <div className={'fl-sec' + (open[k] ? ' open' : '')}>
+      <button className="fl-head" onClick={() => flip(k)} aria-expanded={!!open[k]}>
+        <span>{label}</span>
+        {value && !open[k] && <em>{value}</em>}
+        {open[k] ? <Minus size={18} strokeWidth={1.6} /> : <Plus size={18} strokeWidth={1.6} />}
+      </button>
+      {open[k] && <div className="fl-body">{children}</div>}
+    </div>
+  )
+  return (<>
+    <div className="fl-scrim" onClick={onClose} />
+    <aside className="fl" role="dialog" aria-label="Filter">
+      <div className="fl-top">
+        <span>Filter</span>
+        <button className="fl-x" onClick={onClose} aria-label="Close filter"><X size={20} strokeWidth={1.6} /></button>
+      </div>
+      <div className="fl-scroll">
+        {span.price && span.price[1] > span.price[0] && (
+          <Row k="price" label="Price range" value={minP || maxP ? `${money(minP || span.price[0])} – ${money(maxP || span.price[1])}` : null}>
+            <RangeSlider label="Price" min={span.price[0]} max={span.price[1]} step={50}
+              lo={minP ? num(minP) : span.price[0]} hi={maxP ? num(maxP) : span.price[1]}
+              fmt={n => money(n)} onCommit={v => setRange('min', 'max', v, span.price)} />
+          </Row>
+        )}
+        <Row k="sort" label="Sort by" value={SORTS.find(([v]) => v === sort)?.[1]}>
+          {SORTS.map(([v, label]) => (
+            <button key={v} className={'fl-opt' + (sort === v ? ' on' : '')} onClick={() => setSort(v)}><i />{label}</button>
+          ))}
+        </Row>
+        {cats.length > 1 && (
+          <Row k="cat" label="Collection" value={cat || null}>
+            <button className={'fl-opt' + (!cat ? ' on' : '')} onClick={() => pickCat('')}><i />All collections</button>
+            {cats.map(c => <button key={c} className={'fl-opt' + (cat === c ? ' on' : '')} onClick={() => pickCat(c)}><i />{c}</button>)}
+          </Row>
+        )}
+        {hasPieces && span.pieces && span.pieces[1] > span.pieces[0] && (
+          <Row k="pieces" label="Number of pieces" value={pcMin || pcMax ? `${pcMin || span.pieces[0]} – ${pcMax || span.pieces[1]}` : null}>
+            <RangeSlider label="Pieces" min={span.pieces[0]} max={span.pieces[1]} step={50}
+              lo={pcMin ? num(pcMin) : span.pieces[0]} hi={pcMax ? num(pcMax) : span.pieces[1]}
+              fmt={n => n.toLocaleString('en-US')} onCommit={v => setRange('pcmin', 'pcmax', v, span.pieces)} />
+          </Row>
+        )}
+      </div>
+      <div className="fl-foot">
+        <button className="fl-clear" onClick={clear}>Clear</button>
+        <button className="fl-view" onClick={onClose}>View [{count}]</button>
+      </div>
+    </aside>
+  </>)
 }
 
 // ── Product detail ──────────────────────────────────────────────────────────────
@@ -568,8 +664,6 @@ export function ProductPage() {
 const MORE_STEP = 10
 function MoreToys({ current }) {
   const { products } = useShop()
-  const [count, setCount] = useState(MORE_STEP)
-  const end = useRef(null)
 
   const list = useMemo(() => {
     const others = products.filter(x => x.id !== current.id && !(current.variant_group && x.variant_group === current.variant_group))
@@ -580,33 +674,24 @@ function MoreToys({ current }) {
   }, [products, current])
 
   const sameCount = useMemo(() => list.filter(x => current.category && x.category === current.category).length, [list, current])
+  const { count, left, end, more } = useMore(list.length, MORE_STEP, current.id)
   const shown = list.slice(0, count)
-  const left = list.length - shown.length
-
-  useEffect(() => {
-    if (!left || !end.current || typeof IntersectionObserver === 'undefined') return
-    const io = new IntersectionObserver(es => {
-      if (es.some(e => e.isIntersecting)) setCount(c => c + MORE_STEP)
-    }, { rootMargin: '600px 0px' })
-    io.observe(end.current)
-    return () => io.disconnect()
-  }, [left, count])
 
   if (!list.length) return null
   return (
     <section className="pd-more">
       <h2 className="sh-h2">{sameCount ? `More from ${current.category}` : 'You might also like'}</h2>
-      <div className="sh-rack"><div className="sh-grid">
+      <div className="na-grid">
         {shown.map((x, i) => (
           <React.Fragment key={x.id}>
             {sameCount > 0 && i === sameCount && <h2 className="sh-h2 pd-more-break">More toys you might like</h2>}
-            <ProductCard p={x} />
+            <Tile p={x} />
           </React.Fragment>
         ))}
-      </div></div>
+      </div>
       {left > 0 && (
         <div ref={end} className="pd-more-end">
-          <button className="sh-btn sh-btn-o" onClick={() => setCount(c => c + MORE_STEP)}>Show more toys</button>
+          <button className="na-more" onClick={more}>Show more</button>
         </div>
       )}
     </section>

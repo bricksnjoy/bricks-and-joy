@@ -35,7 +35,20 @@ export default function Shop() {
   const gated = !settings.live && !preview
 
   // routing
-  const navigate = useCallback(to => { window.history.pushState({}, '', to); setLoc(parseLoc()); window.scrollTo(0, 0) }, [])
+  // A new page starts at its top straight away. The site scrolls smoothly
+  // (index.html), which is right within a page but not between pages: gliding
+  // up from the bottom of the last one also ran past the end of a long list
+  // and made it load everything at once.
+  const navigate = useCallback(to => {
+    window.history.pushState({}, '', to); setLoc(parseLoc())
+    const html = document.documentElement, was = html.style.scrollBehavior
+    // Smooth scrolling stays off until the jump has landed: the browser carries
+    // it out on a later frame, under whatever the setting is by then
+    // (reading a layout value makes the browser take the new setting now —
+    // without it, Chrome still scrolls smoothly under the old one)
+    html.style.scrollBehavior = 'auto'; void html.offsetHeight; window.scrollTo(0, 0)
+    requestAnimationFrame(() => requestAnimationFrame(() => { html.style.scrollBehavior = was }))
+  }, [])
   useEffect(() => {
     const on = () => setLoc(parseLoc())
     window.addEventListener('popstate', on)

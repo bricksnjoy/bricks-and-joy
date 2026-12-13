@@ -729,7 +729,8 @@ export function ShopStyles() {
        number gives the same row everywhere. The steps between exist so a tablet
        is not handed five columns of 150px. */
     .sh-grid{ display:grid; grid-template-columns:repeat(5,1fr); gap:34px 28px; }
-    .pd-more{ max-width:1400px; margin:56px auto 0; padding:0 24px 40px; }
+    .pd-more{ max-width:1660px; margin:56px auto 0; padding:0 24px 40px; }
+    .pd-more .na-grid{ width:100%; margin-top:0; }
     .pd-more .sh-h2{ margin-bottom:18px; }
     .pd-more-break{ grid-column:1 / -1; margin:22px 0 0 !important; }
     .pd-more-end{ display:flex; justify-content:center; padding:26px 0 6px; }
@@ -906,6 +907,49 @@ export function ShopStyles() {
     @media(max-width:640px){ .na-grid{ grid-template-columns:repeat(2, 1fr); width:94%; } .na-frame{ display:none; } }
     .na-item{ cursor:pointer; animation:shCardIn .35s ease both; }
     .sh-results{ width:100%; margin:18px 0 0; }
+
+    /* A list of toys on its own page (New arrivals, Best sellers, a collection,
+       search results): big title, a row of the other lists, the count and the
+       Filter button, then the homepage's own big-picture tiles */
+    .lp{ width:min(1660px, 94%); margin:0 auto; padding:clamp(26px, 4vw, 56px) 0 64px; }
+    .lp-title{ margin:0; font-size:clamp(30px, 5vw, 64px); font-weight:800; letter-spacing:-1.5px; line-height:1.02; text-transform:uppercase; color:#1d1a16; }
+    .lp-tabs{ display:flex; gap:clamp(16px, 2vw, 28px); margin-top:clamp(22px, 3vw, 44px); border-bottom:1px solid #e6ddcf; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+    .lp-tabs::-webkit-scrollbar{ display:none; }
+    .lp-tabs button{ flex:none; background:none; border:none; border-bottom:2px solid transparent; margin-bottom:-1px; padding:0 0 12px; font-size:clamp(12.5px, 1vw, 14.5px); font-weight:500; letter-spacing:.4px; text-transform:uppercase; color:#6b6359; cursor:pointer; white-space:nowrap; }
+    .lp-tabs button:hover{ color:#1d1a16; }
+    .lp-tabs button.on{ color:#1d1a16; font-weight:700; border-bottom-color:#1d1a16; }
+    .lp-bar{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin:clamp(18px, 2vw, 26px) 0 clamp(12px, 1.4vw, 18px); font-size:13px; color:#8a8278; }
+    .lp-filter{ display:inline-flex; align-items:center; gap:9px; background:none; border:none; padding:6px 0; font-size:13.5px; font-weight:600; letter-spacing:.5px; text-transform:uppercase; color:#1d1a16; cursor:pointer; }
+    .lp-filter:hover{ text-decoration:underline; text-underline-offset:4px; }
+    .lp .na-grid.lp-grid{ width:100%; margin:0; }
+    .lp-end{ display:flex; justify-content:center; padding-top:34px; }
+
+    /* Filter panel, sliding in from the right */
+    .fl-scrim{ position:fixed; inset:0; background:rgba(20,16,12,.45); z-index:300; animation:flFade .25s ease both; }
+    .fl{ position:fixed; top:0; right:0; bottom:0; width:min(460px, 100vw); background:#fff; z-index:301; display:flex; flex-direction:column; box-shadow:-12px 0 40px rgba(0,0,0,.12); animation:flIn .32s cubic-bezier(.22,1,.36,1) both; }
+    @keyframes flIn{ from{ transform:translateX(100%) } to{ transform:none } }
+    @keyframes flFade{ from{ opacity:0 } to{ opacity:1 } }
+    .fl-top{ position:relative; display:flex; align-items:center; justify-content:center; height:76px; flex:none; font-size:14px; font-weight:600; letter-spacing:1px; text-transform:uppercase; color:#1d1a16; }
+    .fl-x{ position:absolute; right:16px; top:50%; transform:translateY(-50%); width:46px; height:46px; display:flex; align-items:center; justify-content:center; background:none; border:1px solid #1d1a16; color:#1d1a16; cursor:pointer; }
+    .fl-scroll{ flex:1; overflow-y:auto; padding:6px 24px 20px; }
+    .fl-sec{ border-bottom:1px solid #f0ebe3; }
+    .fl-head{ width:100%; display:flex; align-items:center; gap:10px; background:none; border:none; padding:20px 0; cursor:pointer; color:#1d1a16; font-size:13.5px; font-weight:600; letter-spacing:.5px; text-transform:uppercase; text-align:left; }
+    .fl-head span{ flex:1; }
+    .fl-head em{ font-style:normal; font-weight:500; text-transform:none; letter-spacing:0; color:#8a8278; font-size:13px; max-width:50%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .fl-body{ padding:0 0 20px; }
+    .fl-body .sh-range{ width:100%; border:none; padding:0; background:none; }
+    .fl-opt{ display:flex; align-items:center; gap:12px; width:100%; background:none; border:none; padding:9px 0; font-size:14px; color:#3d372f; cursor:pointer; text-align:left; }
+    .fl-opt i{ width:18px; height:18px; flex:none; border:1.5px solid #b9afa2; border-radius:50%; position:relative; }
+    .fl-opt.on{ color:#1d1a16; font-weight:600; }
+    .fl-opt.on i{ border-color:#1d1a16; }
+    .fl-opt.on i::after{ content:''; position:absolute; inset:3px; border-radius:50%; background:#1d1a16; }
+    .fl-foot{ display:grid; grid-template-columns:1fr 1fr; gap:14px; padding:16px 24px calc(18px + env(safe-area-inset-bottom)); flex:none; border-top:1px solid #f0ebe3; }
+    .fl-clear, .fl-view{ height:54px; border:none; font-size:14px; font-weight:600; letter-spacing:.8px; text-transform:uppercase; cursor:pointer; }
+    .fl-clear{ background:#efebe5; color:#1d1a16; }
+    .fl-clear:hover{ background:#e6e0d7; }
+    .fl-view{ background:#1d1a16; color:#fff; }
+    .fl-view:hover{ background:#000; }
+    @media (prefers-reduced-motion: reduce){ .fl, .fl-scrim{ animation:none; } }
     .sh-range{ display:flex; flex-direction:column; gap:6px; width:220px; padding:6px 14px 8px; background:#fff; border:1px solid #ece6db; border-radius:12px; }
     .sh-range-top{ display:flex; justify-content:space-between; gap:8px; font-size:11.5px; color:#9a9186; }
     .sh-range-top b{ color:#1d1a16; font-weight:600; white-space:nowrap; }
