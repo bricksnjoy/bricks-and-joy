@@ -152,9 +152,9 @@ if (fs.existsSync(buildDir)) {
   // every deploy here need a Ctrl+Shift+R. `no-cache` still lets the browser
   // keep the file; it just has to ask whether it is current first, and an
   // unchanged one comes back as an empty 304.
-  app.get('*', (_req, res) => res.sendFile(path.join(buildDir, 'index.html'), {
-    headers: { 'Cache-Control': 'no-cache, must-revalidate' },
-  }))
+  // Each address also gets its own title, description and Google's structured
+  // data written in before it is sent (server/routes/seo.js).
+  app.get('*', require('./routes/seo').page(path.join(buildDir, 'index.html')))
 } else {
   console.warn(`[api] no build/ directory at ${buildDir} — serving the API only`)
   app.get('*', (_req, res) => res.status(503).send('The site has not been built yet: run npm run build'))
