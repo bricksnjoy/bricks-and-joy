@@ -18,6 +18,7 @@ import CarReveal from './CarReveal'
 import Showcase, { Lineup } from './Showcase'
 import { orderCategories } from '../lib/shopCategories'
 import { makeMatcher } from '../lib/shopSearch'
+import { track, trackCheckout, trackPurchase, reportError } from '../lib/visits'
 import { POLICY_PAGES, policyText, PolicyBody, DEFAULT_BUSINESS } from './policies'
 
 // Google "G" mark (inline so it works under the strict CSP)
@@ -374,6 +375,12 @@ export function Listing() {
     return inStockFirst(r)
   }, [scope, sort, minP, maxP, pcMin, pcMax])
 
+  // Each search is noted with how many toys it found, so the back office can
+  // see what people look for — and what they look for that we do not have.
+  useEffect(() => {
+    if (q.trim() && !loading) track('search', { term: q.trim().toLowerCase(), n: scope.length })
+  }, [q, loading]) // eslint-disable-line
+
   const hasPieces = products.some(p => Number(p.pieces) > 0)
   const setRange = (kLo, kHi, [lo, hi], [min, max]) => {
     const p = new URLSearchParams(loc.search)
@@ -635,6 +642,9 @@ export function CheckoutPage() {
   // order is a delivery. Kept as a flag so pickup can be switched back on later.
   const pickup = false
 
+  // Reaching checkout is a step on the way to an order (Website Traffic → funnel)
+  useEffect(() => { if (cart.length) trackCheckout() }, []) // eslint-disable-line
+
   // Two ways to deliver, both free: to a door in the Malé area, or to a boat
   // leaving from Malé for the islands.
   const [via, setVia] = useState('')                 // '' | 'male' | 'boat'
@@ -760,9 +770,11 @@ export function CheckoutPage() {
       })
       if (error || !data) throw new Error(error?.message || 'Please try again')
       setLastOrder({ ...data, cash })
+      trackPurchase(data.invoice, data.total)
       clearCart()
       navigate('/order-confirmed')
     } catch (err) {
+      reportError('checkout', err.message || 'Order could not be placed', `${cart.length} line(s) in the cart, paying by ${payMethod}`)
       alert('Sorry — we could not place your order.\n\n' + (err.message || ''))
     } finally {
       setPlacing(false)

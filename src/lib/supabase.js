@@ -577,6 +577,14 @@ export const supabase = {
   // discounts are worked out on the server; the browser only says what it wants.
   shop: (action, body = {}) => apiFetch(`/shop/${action}`, { body }),
 
+  // Website traffic: the shop's visit notes go in, the back office's report
+  // comes out (server/routes/visits.js).
+  visits: {
+    send: body => apiFetch('/visits', { body }),
+    error: body => apiFetch('/visits/error', { body }),
+    summary: days => apiFetch(`/visits/summary?days=${encodeURIComponent(days)}`, { method: 'GET' }),
+  },
+
   auth,
 
   storage: { from: storageBucket },

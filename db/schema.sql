@@ -1095,3 +1095,66 @@ create trigger supplier_products_sync_everywhere after update on supplier_produc
     or new.dimensions is distinct from old.dimensions or new.description is distinct from old.description
     or new.tags is distinct from old.tags)
   execute function sync_catalog_everywhere();
+
+-- ── WEBSITE TRAFFIC ─────────────────────────────────────────────────────────
+-- What visitors do on the shop: pages opened, toys looked at, carts, searches,
+-- checkouts, and how long pages took to load. Written by the server in
+-- routes/visits.js from small notes the shop sends as people browse; read by
+-- the back office's Website Traffic page.
+--
+-- Nobody is named here. `visitor` is a random id the shop makes up and keeps in
+-- the browser, `session` another that lasts until 30 minutes of quiet. No IP
+-- address is stored.
+create table if not exists site_events (
+  id         bigserial primary key,
+  at         timestamptz not null default now(),
+  visitor    text not null,
+  session    text not null,
+  type       text not null,      -- view | product | add | checkout | purchase | search | wish | perf
+  path       text,
+  product_id uuid,
+  source     text,               -- where the visit came from: Instagram, Google, Direct …
+  device     text,               -- phone | tablet | computer
+  term       text,               -- a search, or an invoice number for a purchase
+  num        numeric,            -- search results, order total, or load time in ms
+  meta       jsonb
+);
+create index if not exists site_events_at_idx on site_events(at desc);
+create index if not exists site_events_type_at_idx on site_events(type, at desc);
+create index if not exists site_events_product_idx on site_events(product_id) where product_id is not null;
+
+-- One row per shopper's cart, kept up to date as they add and remove toys. A
+-- cart with toys in it that went quiet without an order is an abandoned cart.
+create table if not exists site_carts (
+  token      text primary key,
+  visitor    text,
+  user_id    uuid references app_users(id) on delete set null,
+  items      jsonb not null default '[]'::jsonb,   -- [{ id, name, qty, price }]
+  value      numeric not null default 0,
+  reached_checkout boolean not null default false,
+  ordered    boolean not null default false,
+  invoice    text,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+create index if not exists site_carts_updated_idx on site_carts(updated_at desc);
+
+-- Things that broke on the shop in a visitor's browser: a page that crashed,
+-- a script error, an order that could not be placed. One row per distinct
+-- problem; repeats bump the count. New ones are emailed to the report
+-- recipients (report_settings) and flagged in the back office.
+create table if not exists site_errors (
+  id         uuid primary key default gen_random_uuid(),
+  kind       text not null,        -- crash | script | checkout
+  message    text not null,
+  page       text,
+  detail     text,                 -- first lines of the stack, for whoever fixes it
+  device     text,
+  hits       integer not null default 1,
+  first_seen timestamptz default now(),
+  last_seen  timestamptz default now(),
+  acknowledged boolean not null default false,
+  acknowledged_at timestamptz
+);
+create unique index if not exists site_errors_key_idx on site_errors(kind, message);
+create index if not exists site_errors_last_idx on site_errors(last_seen desc);

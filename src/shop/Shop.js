@@ -8,6 +8,7 @@ import {
 } from './core'
 import { Home, ByAge, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, UploadSlipPage, AccountPage, Wishlist, LISTS, PolicyPage } from './pages'
 import { POLICY_PAGES } from './policies'
+import { trackView, track, syncCart, measureSpeed, watchErrors } from '../lib/visits'
 
 const parseLoc = () => ({ path: (window.location.pathname.replace(/\/+$/, '') || '/'), search: window.location.search })
 
@@ -60,12 +61,23 @@ export default function Shop() {
   }, [settingsLoaded, gated])
 
   useEffect(() => { writeCart(cart) }, [cart])
+
+  // Website traffic (back office → Website Traffic). A note for each page
+  // opened and each toy looked at; the cart is kept in step so abandoned carts
+  // can be seen. See src/lib/visits.js for what is sent.
+  useEffect(() => { watchErrors(); measureSpeed() }, [])
+  useEffect(() => { trackView(loc.path) }, [loc.path, loc.search])
+  useEffect(() => {
+    const m = loc.path.match(/^\/product\/([0-9a-f-]{36})$/i)
+    if (m) track('product', { id: m[1] })
+  }, [loc.path])
+  useEffect(() => { syncCart(cart) }, [cart])
   useEffect(() => { writeWish(wishlist) }, [wishlist])
   // Saving a toy sends a heart from the button up to the wishlist icon, so
   // it is plain where it went
   const wishRef = useRef(wishlist); wishRef.current = wishlist
   const toggleWish = useCallback((id, ev) => {
-    if (!wishRef.current.includes(id)) flyHeart(ev?.currentTarget)
+    if (!wishRef.current.includes(id)) { flyHeart(ev?.currentTarget); track('wish', { id }) }
     setWishlist(w => w.includes(id) ? w.filter(x => x !== id) : [...w, id])
   }, [])
 
@@ -99,6 +111,7 @@ export default function Shop() {
   // cart ops
   const addToCart = useCallback((p, qty = 1, opts = {}) => {
     if (isSoldOut(p)) return
+    track('add', { id: p.id })
     setCart(c => {
       const ex = c.find(i => i.id === p.id)
       const max = Number(p.stock_qty) || 99

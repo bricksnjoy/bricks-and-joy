@@ -40,7 +40,12 @@ function start() {
   cron.schedule('0 3 * * *', () => safely('cleanup', async () => {
     const s = await db.query('delete from auth_sessions where expires_at < now()')
     const r = await db.query("delete from password_resets where expires_at < now() - interval '7 days'")
-    return { sessions: s.rowCount, resets: r.rowCount }
+    // Website traffic is kept for 13 months, so a month can always be set
+    // beside the same month last year. Old abandoned carts are no use to
+    // anyone after three.
+    const v = await db.query("delete from site_events where at < now() - interval '13 months'")
+    const c = await db.query("delete from site_carts where updated_at < now() - interval '90 days'")
+    return { sessions: s.rowCount, resets: r.rowCount, events: v.rowCount, carts: c.rowCount }
   }), { timezone: TZ })
 
   console.log(`[cron] scheduled (timezone ${TZ})`)

@@ -28,13 +28,14 @@ import Settings from './pages/Settings'
 import AuditLog from './pages/AuditLog'
 import Security from './pages/Security'
 import Storefront from './pages/Storefront'
+import WebsiteTraffic from './pages/WebsiteTraffic'
 import Loans from './pages/Loans'
 import Cash from './pages/Cash'
 import {
   LayoutDashboard, ShoppingCart, Package, Users,
   DollarSign, BarChart2, Truck, ChevronDown, ChevronRight,
   LogOut, Building2, FileText, Menu, CalendarDays, Tag, BookOpen,
-  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, ClipboardList, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert
+  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, ClipboardList, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity
 } from 'lucide-react'
 
 // Catalog of every page. The sidebar layout (sections + order) is built from
@@ -42,6 +43,7 @@ import {
 const ITEMS = {
   dashboard:          { label: 'Dashboard',         icon: LayoutDashboard, render: <Dashboard /> },
   website:            { label: 'Website',           icon: Globe,           render: <Storefront /> },
+  traffic:            { label: 'Website Traffic',   icon: Activity,        render: <WebsiteTraffic /> },
   orders:             { label: 'Orders',            icon: ShoppingCart,    render: <Orders /> },
   invoices:           { label: 'Invoices',          icon: FileText,        render: <Invoices /> },
   customers:          { label: 'Customers',         icon: Users,           render: <Customers /> },
@@ -69,7 +71,7 @@ const ITEMS = {
 }
 
 const DEFAULT_NAV = [
-  { id: 'main',       section: null,             items: ['dashboard', 'website'] },
+  { id: 'main',       section: null,             items: ['dashboard', 'website', 'traffic'] },
   { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'invoices', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
   { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'categories', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'stock-report'] },
   { id: 'accounting', section: 'Accounting',     items: ['cash', 'loans', 'future-plans', 'profit-loss', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
@@ -180,6 +182,7 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [alerts, setAlerts] = useState(0)   // unreviewed security reports
+  const [shopProblems, setShopProblems] = useState(0)   // new errors visitors hit on the shop
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -227,6 +230,9 @@ export default function App() {
     const check = () => {
       supabase.from('security_reports').select('id').eq('acknowledged', false).limit(100)
         .then(({ data, error }) => { if (live && !error) setAlerts((data || []).length) })
+        .catch(() => {})
+      supabase.from('site_errors').select('id').eq('acknowledged', false).limit(100)
+        .then(({ data, error }) => { if (live && !error) setShopProblems((data || []).length) })
         .catch(() => {})
     }
     check()
@@ -459,6 +465,11 @@ export default function App() {
                     {id === 'security' && alerts > 0 && !editMode && (
                       <span style={{ marginLeft: 'auto', minWidth: 18, height: 18, padding: '0 5px', borderRadius: 99, background: '#e74c3c', color: '#fff', fontSize: 10.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                         {alerts >= 100 ? '99+' : alerts}
+                      </span>
+                    )}
+                    {id === 'traffic' && shopProblems > 0 && !editMode && (
+                      <span title="Something broke for a visitor on the shop" style={{ marginLeft: 'auto', minWidth: 18, height: 18, padding: '0 5px', borderRadius: 99, background: '#e74c3c', color: '#fff', fontSize: 10.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        {shopProblems >= 100 ? '99+' : shopProblems}
                       </span>
                     )}
                   </button>
