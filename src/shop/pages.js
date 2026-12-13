@@ -111,7 +111,7 @@ function Tile({ p, style, className = '' }) {
         {out && <span className="sh-soldout">Sold out</span>}
         <ProductImage src={p.photo_url} name={p.name} style={{ width: '100%', height: '100%', padding: '9%' }} />
         <div className="na-acts">
-          <button className={'na-act' + (loved ? ' on' : '')} onClick={stop(() => toggleWish(p.id))}
+          <button className={'na-act' + (loved ? ' on' : '')} onClick={e => { e.stopPropagation(); toggleWish(p.id, e) }}
             aria-label={loved ? 'Remove from wishlist' : 'Add to wishlist'} title={loved ? 'In your wishlist' : 'Add to wishlist'}>
             <Heart size={15} strokeWidth={1.8} fill={loved ? 'currentColor' : 'none'} />
           </button>
@@ -495,7 +495,7 @@ export function ProductPage() {
             )}
             <div className="pd-top">
               <span className="pd-code">{p.sku || p.brand || p.category || ''}</span>
-              <button className="pd-heart" title={wished ? 'Remove from wishlist' : 'Save to wishlist'} onClick={() => toggleWish(p.id)}>
+              <button className="pd-heart" title={wished ? 'Remove from wishlist' : 'Save to wishlist'} onClick={e => toggleWish(p.id, e)}>
                 <Heart size={18} color={wished ? '#C64F2D' : '#1d1a16'} fill={wished ? '#C64F2D' : 'none'} strokeWidth={1.5} />
               </button>
             </div>

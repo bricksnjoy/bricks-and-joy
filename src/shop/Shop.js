@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useCallback } from 'react'
+import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { ShoppingBag } from 'lucide-react'
 import {
+  flyHeart,
   BRAND, previewAllowed, num, effPrice, DEFAULT_SETTINGS, mergeSettings, isSoldOut, inStockFirst,
   ShopContext, Header, Footer, ShopStyles, CartDrawer, readCart, writeCart, readWish, writeWish, Logo,
 } from './core'
@@ -60,7 +61,13 @@ export default function Shop() {
 
   useEffect(() => { writeCart(cart) }, [cart])
   useEffect(() => { writeWish(wishlist) }, [wishlist])
-  const toggleWish = useCallback(id => setWishlist(w => w.includes(id) ? w.filter(x => x !== id) : [...w, id]), [])
+  // Saving a toy sends a heart from the button up to the wishlist icon, so
+  // it is plain where it went
+  const wishRef = useRef(wishlist); wishRef.current = wishlist
+  const toggleWish = useCallback((id, ev) => {
+    if (!wishRef.current.includes(id)) flyHeart(ev?.currentTarget)
+    setWishlist(w => w.includes(id) ? w.filter(x => x !== id) : [...w, id])
+  }, [])
 
   async function load() {
     setLoading(true)

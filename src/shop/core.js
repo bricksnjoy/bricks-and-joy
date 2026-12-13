@@ -134,6 +134,41 @@ export const readCart = () => { try { const v = JSON.parse(localStorage.getItem(
 export const writeCart = c => { try { localStorage.setItem(CART_KEY, JSON.stringify(c)) } catch {} }
 
 export const WISH_KEY = 'bnj_shop_wishlist'
+
+// A red heart pops on the button that was pressed and flies in an arc to the
+// wishlist icon in the header, which gives a small bounce when it lands
+const HEART_SVG = '<svg viewBox="0 0 24 24" width="100%" height="100%"><path fill="#E0413A" d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.2 4.4 2.5.8-1.3 2.3-2.5 4.4-2.5 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>'
+export function flyHeart(fromEl) {
+  if (typeof document === 'undefined') return
+  const target = document.querySelector('.sh-icon[title="Wishlist"]')
+  const bump = () => { if (!target) return; target.classList.remove('wish-bump'); void target.offsetWidth; target.classList.add('wish-bump'); target.addEventListener('animationend', () => target.classList.remove('wish-bump'), { once: true }) }
+  if (fromEl?.animate) fromEl.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(.9)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'ease-out' })
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  if (!fromEl || !target || reduce) { bump(); return }
+  const a = fromEl.getBoundingClientRect(), b = target.getBoundingClientRect()
+  if (!a.width || !b.width) { bump(); return }
+  const size = 26
+  const x0 = a.left + a.width / 2 - size / 2, y0 = a.top + a.height / 2 - size / 2
+  const x1 = b.left + b.width / 2 - size / 2, y1 = b.top + b.height / 2 - size / 2
+  const dx = x1 - x0, dy = y1 - y0
+  // a little ring bursting out of the button
+  const ring = document.createElement('span')
+  ring.style.cssText = `position:fixed;left:${a.left + a.width / 2 - 20}px;top:${a.top + a.height / 2 - 20}px;width:40px;height:40px;border-radius:50%;border:2px solid #E0413A;pointer-events:none;z-index:9999`
+  document.body.appendChild(ring)
+  ring.animate([{ transform: 'scale(.3)', opacity: .9 }, { transform: 'scale(1.6)', opacity: 0 }], { duration: 500, easing: 'ease-out' }).onfinish = () => ring.remove()
+  const h = document.createElement('div')
+  h.innerHTML = HEART_SVG
+  h.style.cssText = `position:fixed;left:${x0}px;top:${y0}px;width:${size}px;height:${size}px;pointer-events:none;z-index:10000;filter:drop-shadow(0 4px 8px rgba(224,65,58,.35))`
+  document.body.appendChild(h)
+  const lift = Math.min(140, Math.abs(dy) * 0.35 + 60)
+  const anim = h.animate([
+    { transform: 'translate(0,0) scale(.4)', opacity: 0 },
+    { transform: 'translate(0,-14px) scale(1.25)', opacity: 1, offset: .15 },
+    { transform: `translate(${dx * .5}px,${dy * .5 - lift}px) scale(1)`, opacity: 1, offset: .55 },
+    { transform: `translate(${dx}px,${dy}px) scale(.45)`, opacity: .9 },
+  ], { duration: 850, easing: 'cubic-bezier(.45,0,.3,1)' })
+  anim.onfinish = () => { h.remove(); bump() }
+}
 export const readWish = () => { try { const v = JSON.parse(localStorage.getItem(WISH_KEY)); return Array.isArray(v) ? v : [] } catch { return [] } }
 export const writeWish = w => { try { localStorage.setItem(WISH_KEY, JSON.stringify(w)) } catch {} }
 
@@ -254,7 +289,7 @@ export function ProductCard({ p }) {
         {out && <span className="sh-soldout">Sold out</span>}
         <ProductImage src={p.photo_url} name={p.name} className="sh-photo-img" style={{ width: '100%', height: '100%', padding: 0 }} />
         {tag && !out && <span className="sh-tag" style={sale && !p.badge ? { background: '#E24B4A' } : undefined}>{tag}</span>}
-        <button className="sh-heart" title={wished ? 'Remove from wishlist' : 'Save to wishlist'} onClick={e => { e.stopPropagation(); toggleWish(p.id) }}>
+        <button className="sh-heart" title={wished ? 'Remove from wishlist' : 'Save to wishlist'} onClick={e => { e.stopPropagation(); toggleWish(p.id, e) }}>
           <Heart size={17} color={wished ? '#E24B4A' : '#9a9186'} fill={wished ? '#E24B4A' : 'none'} />
         </button>
       </div>
@@ -627,6 +662,8 @@ export function ShopStyles() {
     .sh-search input{ border:none; background:none; outline:none; font-family:inherit; font-size:13.5px; width:100%; color:#0d1b2a; }
     .sh-icon{ position:relative; background:none; border:none; cursor:pointer; color:#0d1b2a; padding:7px; border-radius:10px; display:flex; }
     .sh-icon:hover{ background:#f4f0e9; }
+    .sh-icon.wish-bump{ animation:wishBump .5s cubic-bezier(.3,1.6,.5,1); color:#E0413A; }
+    @keyframes wishBump{ 0%{ transform:scale(1) } 35%{ transform:scale(1.35) } 100%{ transform:scale(1) } }
     .sh-badge{ position:absolute; top:-3px; right:-3px; background:#FFA500; color:#fff; font-size:10.5px; font-weight:800; min-width:18px; height:18px; border-radius:99px; display:flex; align-items:center; justify-content:center; padding:0 4px; border:2px solid #fff; }
     .sh-mobilenav{ display:none; flex-direction:column; padding:6px 14px 12px; border-top:1px solid #f0ebe3; background:#fff; }
     .sh-mobilenav button{ text-align:left; background:none; border:none; padding:11px 6px; font-size:14.5px; font-weight:600; color:#0d1b2a; cursor:pointer; border-bottom:1px solid #f6f2ec; }
