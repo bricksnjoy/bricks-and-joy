@@ -39,8 +39,14 @@ async function build(live) {
       { loc: '/products', priority: '0.8', changefreq: 'daily' },
       { loc: '/new-arrivals', priority: '0.7', changefreq: 'daily' },
       { loc: '/best-sellers', priority: '0.7', changefreq: 'weekly' },
+      { loc: '/sale', priority: '0.7', changefreq: 'daily' },
       { loc: '/shop-by-age', priority: '0.6', changefreq: 'weekly' },
     )
+    // Each campaign that is on (back office → Website → Campaigns)
+    const settings = (await db.query('select data from site_settings where id = 1')).rows[0]?.data || {}
+    for (const c of settings.sales || []) {
+      if (c && c.live && c.id) urls.push({ loc: `/products?sale=${encodeURIComponent(c.id)}`, priority: '0.7', changefreq: 'daily' })
+    }
     const cats = await db.query(
       `select category, max(created_at) as at from shop_products
         where category is not null and category <> '' group by category order by category`)

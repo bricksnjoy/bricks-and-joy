@@ -4,7 +4,7 @@ import { PageHeader, Card, Button, Input, Select, Spinner, useToast, Toasts, Bad
 import { DEFAULT_SETTINGS, mergeSettings } from '../shop/core'
 import {
   Globe, ExternalLink, Copy, Check, Eye, ShoppingBag, Baby, Grid3x3, ShoppingCart,
-  Settings2, Ticket, Plus, Trash2, Rocket, EyeOff, Star, MessageSquare, FileText
+  Settings2, Ticket, Plus, Trash2, Rocket, EyeOff, Star, MessageSquare, FileText, ChevronUp, ChevronDown
 } from 'lucide-react'
 import { localToday } from '../lib/dates'
 import HeroCarsEditor from '../components/HeroCarsEditor'
@@ -181,7 +181,11 @@ export default function Storefront() {
         </>
       ) : tab === 'settings' ? (
         <Card>
-          <Section title="Sales">
+          <Section title="Shop sections">
+            <SectionOrder order={settings.section_order} sales={settings.sales || []} onChange={v => set('section_order', v)} />
+          </Section>
+
+          <Section title="Campaigns">
             <SalesEditor sales={settings.sales || []} onChange={v => set('sales', v)} toast={toast}
               onSave={v => saveSettings({ ...settings, sales: v }, true)} />
           </Section>
@@ -380,8 +384,8 @@ function HeroSlidesEditor({ slides, sales, onChange, toast }) {
   const move = (i, d) => { const n = [...slides]; const j = i + d; if (j < 0 || j >= n.length) return; [n[i], n[j]] = [n[j], n[i]]; onChange(n) }
   const links = [
     { value: '/products', label: 'All products' }, { value: '/new-arrivals', label: 'New arrivals' },
-    { value: '/best-sellers', label: 'Best sellers' }, { value: '/shop-by-age', label: 'Shop by age' },
-    ...sales.map(x => ({ value: saleLink(x), label: `Sale: ${x.name || 'untitled'}` })),
+    { value: '/best-sellers', label: 'Best sellers' }, { value: '/sale', label: 'Sale' }, { value: '/shop-by-age', label: 'Shop by age' },
+    ...sales.map(x => ({ value: saleLink(x), label: `Campaign: ${x.name || 'untitled'}` })),
   ]
   async function pick(i, file) {
     const video = (file.type || '').startsWith('video/')
@@ -433,6 +437,42 @@ function HeroSlidesEditor({ slides, sales, onChange, toast }) {
   )
 }
 const miniBtn = { border: '1px solid #e0e0e0', background: '#fff', borderRadius: 8, padding: '4px 8px', fontSize: 12, fontFamily: 'inherit', cursor: 'pointer', color: '#555', display: 'inline-flex', alignItems: 'center', gap: 4 }
+
+// The order of the shop's own lists — New arrivals, Best sellers, Sale and the
+// campaigns. The homepage shows them in this order and so does the row of tabs
+// over every list. Saved with "Save changes".
+function SectionOrder({ order, sales, onChange }) {
+  const names = { new: 'New arrivals', best: 'Best sellers', sale: 'Sale — every toy with a discount' }
+  for (const c of sales) names[c.id] = `Campaign: ${c.name || 'untitled'}`
+  const live = new Set(['new', 'best', 'sale', ...sales.filter(c => c.live).map(c => c.id)])
+  const seen = new Set()
+  const keys = [...(Array.isArray(order) ? order : []), 'new', 'best', 'sale', ...sales.map(c => c.id)]
+    .filter(k => names[k] && !seen.has(k) && seen.add(k))
+  const move = (i, d) => {
+    const next = [...keys]; const j = i + d
+    if (j < 0 || j >= next.length) return
+    ;[next[i], next[j]] = [next[j], next[i]]
+    onChange(next)
+  }
+  const btn = { border: '1px solid #e8e1d6', background: '#fff', borderRadius: 7, width: 30, height: 28, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#555' }
+  return (
+    <div>
+      <div style={{ fontSize: 12.5, color: '#888', marginBottom: 10 }}>
+        Which comes first on the homepage and in the tabs over the toy lists. Sale shows only while a toy has a discount; a campaign only while it is on.
+      </div>
+      <div style={{ border: '1px solid #f0ebe3', borderRadius: 10, overflow: 'hidden' }}>
+        {keys.map((k, i) => (
+          <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderTop: i ? '1px solid #f5f1ea' : 'none', fontSize: 13, background: '#fff' }}>
+            <b style={{ width: 18, color: '#b8ab97' }}>{i + 1}</b>
+            <span style={{ flex: 1, color: live.has(k) ? '#333' : '#aaa' }}>{names[k]}{!live.has(k) && ' (off — not shown)'}</span>
+            <button style={{ ...btn, opacity: i ? 1 : 0.35 }} disabled={!i} onClick={() => move(i, -1)} aria-label="Move up"><ChevronUp size={15} /></button>
+            <button style={{ ...btn, opacity: i < keys.length - 1 ? 1 : 0.35 }} disabled={i === keys.length - 1} onClick={() => move(i, 1)} aria-label="Move down"><ChevronDown size={15} /></button>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 function Section({ title, children }) {
   return (

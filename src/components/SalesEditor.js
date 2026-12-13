@@ -1,6 +1,8 @@
-// Sales: a named list of toys with a discount. Each toy takes the sale's own
-// "% off" unless it is given one of its own, so one sale can be 10% off most
-// sets and 25% off a few.
+// Campaigns (kept as "sales" in the settings): a named list of toys, with a
+// discount or without one. Each toy takes the campaign's own "% off" unless it
+// is given one of its own, so one campaign can be 10% off most sets and 25% off
+// a few — or 0% for a plain collection such as "Eid gifts". A campaign that is
+// on gets its own tab and homepage section (ordered under Shop sections).
 //
 // Starting a sale writes each toy's sale price into the products table, which
 // is what the shop shows and what checkout charges. Ending it clears them.
@@ -31,7 +33,7 @@ export default function SalesEditor({ sales = [], onChange, onSave, toast }) {
   const cats = useMemo(() => Array.from(new Set(products.map(p => p.category).filter(Boolean))).sort(), [products])
 
   const put = (i, patch) => onChange(sales.map((s, j) => (j === i ? { ...s, ...patch } : s)))
-  const add = () => onChange([...sales, { id: newId(), name: 'New sale', percent: 10, items: {}, live: false }])
+  const add = () => onChange([...sales, { id: newId(), name: 'New campaign', percent: 10, items: {}, live: false }])
 
   // The % a toy actually gets: its own, else the sale's
   const pctFor = (s, id) => {
@@ -45,6 +47,8 @@ export default function SalesEditor({ sales = [], onChange, onSave, toast }) {
     for (const id of ids) {
       const p = byId[id]; if (!p) continue
       const pct = pctFor(s, id)
+      // No discount: leave the price alone (another campaign may have set it)
+      if (!(pct > 0 && pct < 100)) continue
       const sale_price = on && pct > 0 && pct < 100 && num(p.sell_price) > 0 ? priceAt(p.sell_price, pct) : null
       const { error } = await supabase.from('products').update({ sale_price }).eq('id', id)
       if (error) failed++
@@ -56,14 +60,14 @@ export default function SalesEditor({ sales = [], onChange, onSave, toast }) {
 
   async function start(i) {
     const s = sales[i]
-    if (!Object.keys(s.items || {}).length) { toast?.error('Add some toys to the sale first'); return }
+    if (!Object.keys(s.items || {}).length) { toast?.error('Add some toys to the campaign first'); return }
     setBusy(s.id)
     const failed = await writePrices(s, true)
     const next = sales.map((x, j) => (j === i ? { ...x, live: true } : x))
     onChange(next); await onSave(next, true)
     setBusy('')
     if (failed) toast?.error(`${failed} toy${failed === 1 ? '' : 's'} could not be updated`)
-    else toast?.success(`“${s.name}” is on — sale prices are live`)
+    else toast?.success(`“${s.name}” is on — it is in the shop now`)
   }
   async function stop(i, then) {
     const s = sales[i]
@@ -73,7 +77,7 @@ export default function SalesEditor({ sales = [], onChange, onSave, toast }) {
     onChange(next); await onSave(next, true)
     setBusy('')
     if (failed) toast?.error(`${failed} toy${failed === 1 ? '' : 's'} could not be updated`)
-    else toast?.success(then ? 'Sale deleted — prices back to normal' : `“${s.name}” ended — prices back to normal`)
+    else toast?.success(then ? 'Campaign deleted — prices back to normal' : `“${s.name}” ended — prices back to normal`)
   }
   async function remove(i) {
     const s = sales[i]
@@ -86,15 +90,15 @@ export default function SalesEditor({ sales = [], onChange, onSave, toast }) {
   return (
     <div>
       <div style={{ fontSize: 12.5, color: '#888', marginBottom: 12 }}>
-        Make a sale, tag the toys in it and give it a % off. Any toy can have its own % instead.
-        <b> Start sale</b> puts the prices live; <b>End sale</b> puts them back. Link a homepage banner to the sale to show just its toys.
+        Make a campaign, add its toys and give it a % off (0 for no discount). Any toy can have its own % instead.
+        <b> Start campaign</b> puts it in the shop — its own tab and homepage section, with the prices live; <b>End campaign</b> takes it out and puts the prices back.
       </div>
       {sales.map((s, i) => (
         <SaleCard key={s.id} s={s} products={products} byId={byId} cats={cats} busy={busy === s.id}
           pctFor={id => pctFor(s, id)} put={patch => put(i, patch)}
           onStart={() => start(i)} onStop={() => stop(i)} onRemove={() => remove(i)} />
       ))}
-      <Button variant="secondary" size="sm" onClick={add}><Plus size={14} /> New sale</Button>
+      <Button variant="secondary" size="sm" onClick={add}><Plus size={14} /> New campaign</Button>
     </div>
   )
 }
@@ -108,7 +112,7 @@ function SaleCard({ s, products, byId, cats, busy, pctFor, put, onStart, onStop,
   // Out of a sale that is on: back to full price straight away
   const drop = id => {
     const n = { ...items }; delete n[id]; put({ items: n })
-    if (s.live) supabase.from('products').update({ sale_price: null }).eq('id', id).then(() => { if (byId[id]) byId[id].sale_price = null })
+    if (s.live && pctFor(id) > 0) supabase.from('products').update({ sale_price: null }).eq('id', id).then(() => { if (byId[id]) byId[id].sale_price = null })
   }
   const hits = find.trim().length < 2 ? [] : products
     .filter(p => !(String(p.id) in items) && `${p.name} ${p.category || ''}`.toLowerCase().includes(find.trim().toLowerCase()))
@@ -117,8 +121,8 @@ function SaleCard({ s, products, byId, cats, busy, pctFor, put, onStart, onStop,
   return (
     <div style={{ border: `1px solid ${s.live ? '#9be3c8' : '#f0ebe3'}`, background: s.live ? '#f4fcf8' : '#fff', borderRadius: 12, padding: 14, marginBottom: 12 }}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-        <Input label="Sale name" value={s.name || ''} onChange={e => put({ name: e.target.value })} style={{ flex: '1 1 200px' }} />
-        <Input label="% off (all toys)" type="number" min="1" max="99" value={s.percent ?? ''} onChange={e => put({ percent: e.target.value })} style={{ width: 130 }} />
+        <Input label="Campaign name" value={s.name || ''} onChange={e => put({ name: e.target.value })} style={{ flex: '1 1 200px' }} />
+        <Input label="% off (all toys)" type="number" min="0" max="99" value={s.percent ?? ''} onChange={e => put({ percent: e.target.value })} style={{ width: 130 }} />
         <span style={{ fontSize: 12, fontWeight: 700, padding: '6px 10px', borderRadius: 99, marginBottom: 6, background: s.live ? '#1D9E75' : '#eee', color: s.live ? '#fff' : '#777' }}>{s.live ? 'ON' : 'OFF'}</span>
       </div>
 
@@ -153,14 +157,14 @@ function SaleCard({ s, products, byId, cats, busy, pctFor, put, onStart, onStop,
               <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderTop: '1px solid #f5f1ea', fontSize: 13 }}>
                 {p?.photo_url ? <img src={p.photo_url} alt="" style={{ width: 34, height: 34, objectFit: 'contain' }} /> : <span style={{ width: 34 }} />}
                 <span style={{ flex: 1, minWidth: 0 }}>{p ? p.name : <i style={{ color: '#aaa' }}>No longer in stock list</i>}</span>
-                {p && <span style={{ color: '#999', whiteSpace: 'nowrap' }}>
+                {p && (pct > 0 && pct < 100 ? <span style={{ color: '#999', whiteSpace: 'nowrap' }}>
                   <s>MVR {num(p.sell_price).toFixed(2)}</s> → <b style={{ color: '#1D9E75' }}>MVR {priceAt(p.sell_price, pct).toFixed(2)}</b>
-                </span>}
-                <input type="number" min="1" max="99" value={items[id] ?? ''} placeholder={String(num(s.percent))} title="This toy's own % off — blank uses the sale's"
+                </span> : <span style={{ color: '#999', whiteSpace: 'nowrap' }}>MVR {num(p.sell_price).toFixed(2)} · no discount</span>)}
+                <input type="number" min="0" max="99" value={items[id] ?? ''} placeholder={String(num(s.percent))} title="This toy's own % off — blank uses the campaign's"
                   onChange={e => setItem(id, e.target.value)}
                   style={{ width: 64, padding: '6px 8px', border: '1px solid #e0e0e0', borderRadius: 8, fontSize: 13, fontFamily: 'inherit' }} />
                 <span style={{ color: '#999' }}>%</span>
-                <button onClick={() => drop(id)} title="Take out of the sale" style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#bbb', padding: 4 }}><X size={15} /></button>
+                <button onClick={() => drop(id)} title="Take out of the campaign" style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#bbb', padding: 4 }}><X size={15} /></button>
               </div>
             )
           })}
@@ -168,14 +172,14 @@ function SaleCard({ s, products, byId, cats, busy, pctFor, put, onStart, onStop,
       )}
 
       <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-        <Button size="sm" onClick={onStart} disabled={busy}><Play size={13} /> {s.live ? 'Update sale prices' : 'Start sale'}</Button>
-        {s.live && <Button size="sm" variant="secondary" onClick={onStop} disabled={busy}><Square size={13} /> End sale</Button>}
+        <Button size="sm" onClick={onStart} disabled={busy}><Play size={13} /> {s.live ? 'Update campaign' : 'Start campaign'}</Button>
+        {s.live && <Button size="sm" variant="secondary" onClick={onStop} disabled={busy}><Square size={13} /> End campaign</Button>}
         <a href={saleLink(s) + '&preview=on'} target="_blank" rel="noreferrer" style={{ fontSize: 12.5, color: '#b8740a', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          <ExternalLink size={13} /> See the sale page
+          <ExternalLink size={13} /> See the campaign page
         </a>
-        <span style={{ fontSize: 12, color: '#999' }}>{ids.length} toy{ids.length === 1 ? '' : 's'}{s.live ? ' · changes to toys or % need “Update sale prices”' : ''}</span>
+        <span style={{ fontSize: 12, color: '#999' }}>{ids.length} toy{ids.length === 1 ? '' : 's'}{s.live ? ' · changes to toys or % need “Update campaign”' : ''}</span>
         <button onClick={onRemove} disabled={busy} style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer', color: '#c0392b', fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 4, fontFamily: 'inherit' }}>
-          <Trash2 size={13} /> Delete sale
+          <Trash2 size={13} /> Delete campaign
         </button>
       </div>
     </div>

@@ -74,6 +74,7 @@ export function Home() {
   const { products, loading, navigate, settings } = useShop()
   const fresh = useMemo(() => inStockFirst(products.filter(isNew).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))), [products])
   const best = useMemo(() => inStockFirst([...products].sort(byBest)), [products])
+  const sections = useSections()
   usePageMeta(null, null)
   if (loading) return <Loading />
   // The hero's New arrivals and Best sellers buttons scroll down to them
@@ -90,10 +91,18 @@ export function Home() {
       <CarReveal cars={settings.hero_cars} onOpen={id => navigate(`/product/${id}`)}
         slides={(settings.hero_slides || []).map(sl => ({ ...sl, onClick: sl?.link ? open(sl.link) : null }))} />
     </div>
-    <Shelf id="new-arrivals" label={ht.new_label} title={ht.new_title} list={fresh}
-      empty="New sets are on the way. Check back soon." />
-    <DriveOff lines={[ht.drive_1, ht.drive_2]} />
-    <Shelf id="best-sellers" label={ht.best_label} title={ht.best_title} list={best} />
+    {/* New arrivals, Best sellers, Sale and the campaigns, in the order set in
+        the back office (Website → Shop sections); the drive-off band after the first */}
+    {sections.map((sec, i) => (
+      <React.Fragment key={sec.key}>
+        {sec.key === 'new' ? <Shelf id="new-arrivals" to={sec.to} label={ht.new_label} title={ht.new_title} list={fresh}
+            empty="New sets are on the way. Check back soon." />
+          : sec.key === 'best' ? <Shelf id="best-sellers" to={sec.to} label={ht.best_label} title={ht.best_title} list={best} />
+          : <Shelf id={sec.key === 'sale' ? 'sale' : 'c-' + sec.key} to={sec.to} label={sec.label} title={sec.title}
+              list={inStockFirst(products.filter(sec.has))} />}
+        {i === 0 && <DriveOff lines={[ht.drive_1, ht.drive_2]} />}
+      </React.Fragment>
+    ))}
   </>)
 }
 
@@ -128,7 +137,7 @@ function Tile({ p, style, className = '' }) {
   )
 }
 
-function Shelf({ id, label, title, list, empty, frame = true }) {
+function Shelf({ id, to, label, title, list, empty, frame = true }) {
   const { navigate } = useShop()
   if (!list.length && !empty) return null
   return (
@@ -143,8 +152,8 @@ function Shelf({ id, label, title, list, empty, frame = true }) {
             <Tile key={p.id} p={p} style={{ animationDelay: `${i * 40}ms` }} />
           ))}
         </div>
-        {/* Show more opens the shelf's own page (/new-arrivals, /best-sellers) */}
-        {list.length > SHELF_STEP && <button className="na-more" onClick={() => navigate('/' + id)}>Show more</button>}
+        {/* Show more opens the shelf's own page (/new-arrivals, /sale, a campaign…) */}
+        {list.length > SHELF_STEP && <button className="na-more" onClick={() => navigate(to || '/' + id)}>Show more</button>}
       </>) : <div className="na-empty">{empty}</div>}
     </section>
   )
@@ -229,6 +238,38 @@ export function ByAge() {
 export const LISTS = {
   '/new-arrivals': { title: 'New arrivals', sort: 'new' },
   '/best-sellers': { title: 'Best sellers', sort: 'best' },
+  '/sale': { title: 'Sale', sort: 'best', sale: true },
+}
+
+// The shop's own lists — New arrivals, Best sellers, Sale and each campaign
+// that is on — in the order set in back office → Website → Shop sections.
+// Both the homepage and the row of tabs over a list follow it. Sale is there
+// only while some toy has a sale price; a campaign only while it is on.
+export const campaignLink = c => `/products?sale=${encodeURIComponent(c.id)}`
+export function sectionsFor(settings, products) {
+  const camps = (settings?.sales || []).filter(c => c && c.live && Object.keys(c.items || {}).length)
+  const pctOf = c => Math.max(0, ...Object.keys(c.items || {}).map(id => {
+    const own = c.items[id]; return own === '' || own == null ? num(c.percent) : num(own)
+  }))
+  const all = {
+    new: { key: 'new', name: 'New arrivals', to: '/new-arrivals' },
+    best: { key: 'best', name: 'Best sellers', to: '/best-sellers' },
+    sale: { key: 'sale', name: 'Sale', to: '/sale', label: 'Sale', title: 'On sale now', has: onSale },
+  }
+  for (const c of camps) {
+    const top = pctOf(c), ids = new Set(Object.keys(c.items))
+    all[c.id] = { key: c.id, name: c.name || 'Campaign', to: campaignLink(c), title: c.name || 'Campaign',
+      label: top > 0 && top < 100 ? `Up to ${top}% off` : 'Limited time', has: p => ids.has(String(p.id)) }
+  }
+  const order = [...(Array.isArray(settings?.section_order) ? settings.section_order : []), 'new', 'best', 'sale', ...camps.map(c => c.id)]
+  const seen = new Set()
+  return order.filter(k => all[k] && !seen.has(k) && seen.add(k))
+    .map(k => all[k])
+    .filter(sec => sec.key !== 'sale' || products.some(onSale))
+}
+export function useSections() {
+  const { settings, products } = useShop()
+  return useMemo(() => sectionsFor(settings, products), [settings, products])
 }
 
 // A line under each category on the All Toys page
@@ -287,6 +328,7 @@ function RangeSlider({ label, min, max, step, lo, hi, fmt, onCommit }) {
 export function Listing() {
   const { products, loading, loc, navigate, settings } = useShop()
   const preset = LISTS[loc.path]
+  const sections = useSections()
   const base = preset ? loc.path : '/products'
   const params = new URLSearchParams(loc.search)
   const q = params.get('q') || ''
@@ -357,6 +399,7 @@ export function Listing() {
     const hit = makeMatcher(q, settings?.search_words)
     return products.filter(p => {
       if (preset?.sort === 'new' && !isNew(p)) return false
+      if (preset?.sale && !onSale(p)) return false
       if (saleId && !saleIds.has(String(p.id))) return false
       if (cat && p.category !== cat) return false
       if (brand && p.brand !== brand) return false
@@ -421,15 +464,12 @@ export function Listing() {
   )
   const title = theSale ? (theSale.name || 'Sale') : saleId ? 'Sale' : q ? `Results for “${q}”` : age ? `Toys for ages ${age}` : cat || preset?.title || 'All toys'
   // The row of other lists under the title, like a store's department tabs
-  const tabs = [
-    ['New arrivals', '/new-arrivals'], ['Best sellers', '/best-sellers'],
-    ...cats.map(c => [c, `/products?cat=${encodeURIComponent(c)}`]),
-  ]
-  const here = preset && !cat ? loc.path : cat ? `/products?cat=${encodeURIComponent(cat)}` : ''
+  const tabs = sections.map(sec => [sec.name, sec.to])
+  const here = saleId ? campaignLink({ id: saleId }) : preset ? loc.path : ''
   return (
     <div className="lp">
       <h1 className="lp-title">{title}</h1>
-      {!q && !saleId && (
+      {!q && tabs.length > 1 && (
         <nav className="lp-tabs" aria-label="Collections">
           {tabs.map(([label, to]) => (
             <button key={to} className={to === here ? 'on' : ''} onClick={() => navigate(to)}>{label}</button>

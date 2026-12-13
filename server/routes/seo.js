@@ -34,6 +34,7 @@ const PAGES = {
   '/products': ['All toys', 'Every toy, building set and gift in the shop — delivered free across the Maldives.'],
   '/new-arrivals': ['New arrivals', 'The newest toys, building sets and gifts at Bricks & Joy — delivered free across the Maldives.'],
   '/best-sellers': ['Best sellers', 'The toys and building sets our customers love most — delivered free across the Maldives.'],
+  '/sale': ['Sale', 'Toys and building sets on sale now at Bricks & Joy — delivered free across the Maldives.'],
   '/shop-by-age': ['Shop by age', 'Find the right toy for every age, from little ones to grown-up builders.'],
   '/about': ['About & Contact', 'Who we are and how to reach Bricks & Joy — phone, email and Instagram.'],
   '/terms': ['Terms & Conditions', null],
@@ -167,6 +168,9 @@ async function render(req, file) {
     } else if (url === '/products' && typeof req.query.cat === 'string' && req.query.cat) {
       title = req.query.cat
       desc = `Shop our ${req.query.cat} collection — building sets & gifts delivered across the Maldives.`
+    } else if (url === '/products' && typeof req.query.sale === 'string') {
+      const c = (s.sales || []).find(x => x && String(x.id) === req.query.sale)
+      if (c?.name) { title = c.name; desc = `${c.name} at Bricks & Joy — toys and building sets delivered across the Maldives.` }
     } else if (PAGES[url]) {
       [title, desc] = PAGES[url]
     }
@@ -180,7 +184,8 @@ async function render(req, file) {
     html = setMeta(html, 'property', 'og:description', short(desc))
   }
   if (image) html = setMeta(html, 'property', 'og:image', image)
-  const canonical = `${SITE()}${url === '/' ? '/' : url}${url === '/products' && req.query.cat ? `?cat=${encodeURIComponent(req.query.cat)}` : ''}`
+  const canonical = `${SITE()}${url === '/' ? '/' : url}${url === '/products' && typeof req.query.cat === 'string' && req.query.cat ? `?cat=${encodeURIComponent(req.query.cat)}`
+    : url === '/products' && typeof req.query.sale === 'string' && req.query.sale ? `?sale=${encodeURIComponent(req.query.sale)}` : ''}`
   const head = `<link rel="canonical" href="${esc(canonical)}" />`
     + `<meta property="og:site_name" content="${esc(NAME)}" />`
     + `<meta property="og:url" content="${esc(canonical)}" />`
