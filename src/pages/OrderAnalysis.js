@@ -1220,6 +1220,11 @@ export default function OrderAnalysis() {
           .oa-kpi-l { font-size: 9.5px; }
           .oa-kpi-v { font-size: 14px; }
           .oa-cellpad { gap: 10px; }
+          .oa-table tbody tr { transition: background .15s; }
+          .oa-table tbody tr:hover { background: #fcfaf6; }
+          .oa-table tfoot td { white-space: nowrap; }
+          .oa-faint { color: #a39d93; }
+          .oa-demand-top { color: #0d1b2a; font-weight: 600; }
           /* Sizes of one product. The heading names the family once; each row
              then leads with its own size rather than repeating the whole name. */
           .oa-family { font-size: 10px; font-weight: 800; color: #b8740a; text-transform: uppercase;
@@ -1232,14 +1237,14 @@ export default function OrderAnalysis() {
             .oa-table th { padding: 12px 14px; font-size: 10.5px; }
             /* The row height is the change that does the work — it gives every
                product its own band to be read in, without enlarging the type. */
-            .oa-table td { padding: 24px 14px; }
+            .oa-table td { padding: 14px 12px; }
             /* The totals line is a summary, not a row to be read — it stays tight */
             .oa-table tfoot td { padding: 14px; }
             .oa-name { font-size: 13.5px; }
             .oa-sub { font-size: 11px; margin-top: 4px; }
             .oa-tiny { font-size: 10px; }
-            .oa-demand { font-size: 11.5px; min-width: 210px; line-height: 1.6; }
-            .oa-img { width: 84px; height: 84px; border-radius: 11px; }
+            .oa-demand { font-size: 12px; min-width: 250px; line-height: 1.5; }
+            .oa-img { width: 60px; height: 60px; border-radius: 10px; }
             .oa-in { width: 92px; padding: 9px 10px; font-size: 13px; }
             .oa-in-qty { width: 72px; }
             .oa-check { width: 16px; height: 16px; }
@@ -1313,10 +1318,10 @@ export default function OrderAnalysis() {
         </div>
 
         {/* Settings + extra costs */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: 14, marginBottom: 18 }} className="grid-collapse">
+        <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: 14, marginBottom: 18, alignItems: 'start' }} className="grid-collapse">
           <Card>
             <div style={{ fontSize: 12, fontWeight: 700, color: '#0d1b2a', marginBottom: 12 }}>Analysis settings</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 14px' }}>
               <Input label="Name" defaultValue={open.name} onBlur={e => patchAnalysis({ name: e.target.value })} />
               <Select label="Default vendor" value={open.supplier_id || ''}
                 onChange={e => {
@@ -1324,19 +1329,16 @@ export default function OrderAnalysis() {
                   patchAnalysis({ supplier_id: e.target.value || null, supplier_name: s?.name || '' })
                 }}
                 options={[{ value: '', label: '— None —' }, ...suppliers.map(s => ({ value: s.id, label: s.name }))]} />
-              <div style={{ fontSize: 11, color: '#bbb', marginTop: -4, lineHeight: 1.5 }}>
-                Only used for products with no vendor of their own — every product keeps its own supplier and gets its own order.
-              </div>
               <Input label="Target margin %" type="number" defaultValue={target}
                 onBlur={e => patchAnalysis({ target_margin: num(e.target.value) || 40 })} />
               <Input label="Dollar rate for this batch (MVR per USD)" type="number" step="0.01"
                 defaultValue={open.usd_rate ?? (getSettings().usdRate || 15.42)}
                 onBlur={e => patchAnalysis({ usd_rate: num(e.target.value) || (getSettings().usdRate || 15.42) })} />
-              <div style={{ fontSize: 11, color: '#bbb', marginTop: -4, lineHeight: 1.5 }}>
-                Locks the USD→MVR rate for this order so it stays fixed even if the Settings rate changes later.
-              </div>
-              <Input label="Notes" defaultValue={open.notes || ''} placeholder="Why this order, what to watch…"
+              <Input label="Notes" defaultValue={open.notes || ''} placeholder="Why this order, what to watch…" style={{ gridColumn: '1 / -1' }}
                 onBlur={e => patchAnalysis({ notes: e.target.value })} />
+              <div style={{ gridColumn: '1 / -1', fontSize: 11, color: '#a39d93', lineHeight: 1.5 }}>
+                The default vendor is only for products with no vendor of their own. The dollar rate is locked for this order, even if the Settings rate changes later.
+              </div>
             </div>
           </Card>
 
@@ -1532,7 +1534,7 @@ export default function OrderAnalysis() {
                             <input type="checkbox" className="oa-check" checked={ticked} onChange={() => toggleSelect(r.id)} />
                           </td>
                         )}
-                        <td style={{ ...cell, textAlign: 'left', minWidth: 250, ...(inFamily && !firstOfFamily ? { borderTop: 'none' } : null) }}>
+                        <td style={{ ...cell, textAlign: 'left', minWidth: 300, ...(inFamily && !firstOfFamily ? { borderTop: 'none' } : null) }}>
                           <div className="oa-cellpad" style={{ display: 'flex', alignItems: 'center' }}>
                             <ImageTile src={r.image_url} className="oa-img" style={{ background: '#f7f5f2', flexShrink: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                               {r.image_url
@@ -1555,7 +1557,7 @@ export default function OrderAnalysis() {
                               ) : (
                                 <div className="oa-name" style={{ fontWeight: 600, color: '#0d1b2a', whiteSpace: 'normal' }}>{r.product_name}</div>
                               )}
-                              <div className="oa-sub" style={{ color: '#bbb', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                              <div className="oa-sub" style={{ color: '#a39d93', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                                 {/* The product's own size, not its packed dimensions */}
                                 {r.sizes && <span className="oa-size">{r.sizes}</span>}
                                 {r.sku && <span>{r.sku}</span>}
@@ -1583,27 +1585,28 @@ export default function OrderAnalysis() {
                         <td style={{ ...cell, color: r.profitUnit >= 0 ? '#1D9E75' : '#E24B4A', fontWeight: 600 }}>{mv(r.profitUnit)}</td>
                         <td style={{ ...cell, fontWeight: 700, color: marginColor }}>
                           {pct(r.margin)}
-                          <div className="oa-tiny" style={{ color: '#c4c0b8', fontWeight: 500, marginTop: 2 }}>{pct(r.markup)} mark-up</div>
+                          <div className="oa-tiny oa-faint" style={{ fontWeight: 500, marginTop: 2 }}>{pct(r.markup)} mark-up</div>
                         </td>
                         <td style={{ ...cell, color: '#666' }}>{mv0(r.landedLine)}</td>
                         <td style={{ ...cell, fontWeight: 700, color: r.profit >= 0 ? '#1D9E75' : '#E24B4A' }}>{mv0(r.profit)}</td>
                         <td style={{ ...cell, color: r.roi >= 0 ? '#1D9E75' : '#E24B4A' }}>
                           {pct(r.roi)}
-                          {r.breakEven != null && <div className="oa-tiny" style={{ color: '#c4c0b8', marginTop: 2 }}>{r.breakEven} to break even</div>}
+                          {r.breakEven != null && <div className="oa-tiny oa-faint" style={{ marginTop: 2 }}>{r.breakEven} to break even</div>}
                         </td>
                         <td className="oa-demand" style={{ ...cell, textAlign: 'left', color: '#888', whiteSpace: 'normal' }}>
                           {r.known ? (
                             <>
-                              <div>{r.stock} in stock · sells {r.perMonth.toFixed(1)}/month</div>
-                              <div style={{ color: r.coverDays && r.coverDays > 270 ? '#e6940a' : '#bbb' }}>
+                              <div className="oa-demand-top">{r.stock} in stock · sells {r.perMonth.toFixed(1)}/month</div>
+                              <div style={{ color: r.coverDays && r.coverDays > 270 ? '#e6940a' : '#a39d93' }}
+                                title={r.coverDays ? `${Math.round(r.coverDays)} days of cover after arrival${r.monthsToSell ? ` · about ${r.monthsToSell.toFixed(1)} months to sell this batch` : ''}` : undefined}>
                                 {r.coverDays
-                                  ? `${Math.round(r.coverDays)} days of cover after arrival`
+                                  ? `${Math.round(r.coverDays)} days cover`
                                   : 'No sales in the last 60 days'}
-                                {r.monthsToSell ? ` · ~${r.monthsToSell.toFixed(1)} months to sell this batch` : ''}
+                                {r.monthsToSell ? ` · ~${r.monthsToSell.toFixed(1)} months to sell` : ''}
                               </div>
                             </>
                           ) : (
-                            <span style={{ color: '#bbb' }}>Not stocked yet — no sales history to judge demand</span>
+                            <><div className="oa-demand-top">New — not stocked yet</div><div className="oa-faint">No sales history to judge demand</div></>
                           )}
                         </td>
                         <td style={{ ...cell, textAlign: 'right' }}>
