@@ -492,6 +492,29 @@ async function openRequest(client, token, lock = false) {
 }
 
 // Shopper: what the link is for. Only the order number, amount and reason.
+// Reviews the shop shows: approved ones only, with just a first name and
+// initial, never who wrote them. One toy's (`product`), or the newest from
+// all toys for the home page, the ones with a photo of the finished build first.
+const UUID_RE = /^[0-9a-f-]{36}$/i
+router.post('/reviews', async (req, res) => {
+  try {
+    const product = String(req.body?.product || '')
+    const one = UUID_RE.test(product)
+    const { rows } = await db.query(
+      `select r.id, r.product_id, r.rating, r.comment, r.photo_url, r.created_at, r.author_name,
+              p.name as product_name, p.photo_url as product_photo
+         from product_reviews r join products p on p.id = r.product_id
+        where r.approved and not r.hidden and coalesce(p.discontinued, false) = false ${one ? 'and r.product_id = $1' : ''}
+        order by ${one ? '' : "(coalesce(r.photo_url, '') <> '') desc,"} r.created_at desc
+        limit ${one ? 50 : 12}`, one ? [product] : [])
+    const shortName = n => {
+      const w = String(n || '').trim().split(/\s+/).filter(Boolean)
+      return w.length ? w[0] + (w.length > 1 ? ` ${w[w.length - 1][0].toUpperCase()}.` : '') : 'Customer'
+    }
+    res.json({ data: rows.map(({ author_name, ...r }) => ({ ...r, name: shortName(author_name) })), error: null })
+  } catch (e) { fail(res, e, 'reviews') }
+})
+
 router.post('/slip-info', slipLimit, async (req, res) => {
   try {
     const r = await openRequest(db, req.body?.token)

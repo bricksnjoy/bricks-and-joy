@@ -22,6 +22,7 @@ import { track, trackCheckout, trackPurchase, reportError } from '../lib/visits'
 import { POLICY_PAGES, policyText, PolicyBody, DEFAULT_BUSINESS } from './policies'
 import { JoinCard, JoyPoints, JoyTier, OrdersPanel, AddressesPanel, DetailsPanel, SubPage, RewardsPage, PointsPage, OverviewPage, ReferPage, ACCOUNT_CSS, readTierPreview, setTierPreview, previewJoy, PreviewBar } from './account'
 import { TierBrick, TIER_CSS, tierLook } from './tiers'
+import { ProductReviews, HomeReviews, Stars as RvStars } from './reviews'
 
 // Google "G" mark (inline so it works under the strict CSP)
 function GoogleG() {
@@ -99,6 +100,8 @@ export function Home() {
         {i === 0 && <DriveOff lines={[ht.drive_1, ht.drive_2]} />}
       </React.Fragment>
     ))}
+    {/* The latest approved reviews, if there are any */}
+    <HomeReviews navigate={navigate} />
   </>)
 }
 
@@ -645,6 +648,11 @@ export function ProductPage() {
               </button>
             </div>
             <h1>{p.name}</h1>
+            {num(p.review_count) > 0 && (
+              <a className="pd-rate" href="#reviews" onClick={e => { e.preventDefault(); document.getElementById('reviews')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>
+                <RvStars n={Math.round(num(p.avg_rating))} size={15} /> {num(p.avg_rating).toFixed(1)} · {num(p.review_count)} review{num(p.review_count) === 1 ? '' : 's'}
+              </a>
+            )}
             <div className="pd-price">{money(effPrice(p))}{sale && <s>{money(p.sell_price)}</s>}</div>
 
             {versions.length > 1 && (
@@ -687,6 +695,7 @@ export function ProductPage() {
           </div>
         </div>
       </div>
+      <ProductReviews key={'rv' + p.id} productId={p.id} />
       <MoreToys key={p.id} current={p} />
     </div>
   )

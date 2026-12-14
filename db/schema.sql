@@ -700,6 +700,9 @@ create table if not exists customer_profiles (
 -- Safe, public view of products. cost_price is deliberately NOT selected, so it
 -- is never exposed. Includes review aggregates for "top rated" sorting and a
 -- sales rank for "best sellers".
+-- Staff can take an approved review off the shop without un-approving it
+-- (the customer keeps their points, and it doesn't go back in the queue)
+alter table product_reviews add column if not exists hidden boolean not null default false;
 drop view if exists shop_products;
 create view shop_products as
   -- stock_qty is capped at 10: enough for the shop to show "only 3 left" and
@@ -716,7 +719,7 @@ create view shop_products as
   from products p
   left join (
     select product_id, round(avg(rating)::numeric, 2) as avg_rating, count(*) as review_count
-    from product_reviews where approved group by product_id
+    from product_reviews where approved and not hidden group by product_id
   ) r on r.product_id = p.id
   -- For the Best sellers page: 1 = the most units sold. Only the place in the
   -- line-up is public, never how many were sold.

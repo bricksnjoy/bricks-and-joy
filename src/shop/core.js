@@ -1089,6 +1089,8 @@ export function ShopStyles() {
     .pd-heart{ background:none; border:none; padding:4px; cursor:pointer; display:flex; }
     .pd-col h1{ margin:8px 0 0; font-size:clamp(28px, 2.4vw, 40px); font-weight:400; line-height:1.25; letter-spacing:-.01em; }
     .pd-price{ margin-top:12px; font-size:21px; }
+    .pd-rate{ display:inline-flex; align-items:center; gap:6px; margin-top:8px; font-size:13px; color:#4b453f; text-decoration:none; }
+    .pd-rate .rv-stars{ display:inline-flex; color:#d8d3cb; } .pd-rate .rv-stars .on{ color:#FFB627; }
     .pd-price s{ margin-left:10px; color:#a59a8b; font-size:17px; }
     .pd-versions{ margin-top:24px; }
     .pd-vhead{ display:flex; justify-content:space-between; font-size:15px; margin-bottom:10px; }

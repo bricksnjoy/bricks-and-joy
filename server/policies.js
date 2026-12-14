@@ -138,7 +138,7 @@ const TABLES = {
   // Hero text, promos, shipping fees — the shop reads them, staff edit them.
   site_settings:         { select: ANY, insert: STAFF, update: STAFF, delete: STAFF },
 
-  // Anyone can read reviews; you must be signed in to leave one.
+  // Reviews: see below.
   //
   // A customer reaches insert through `own` rather than through the list, so
   // the server stamps author_id with whoever is actually signed in. Left on
@@ -146,9 +146,10 @@ const TABLES = {
   // Staff insert directly, because importing a review on a customer's behalf
   // is a thing the back office legitimately does.
   product_reviews: {
-    // Reviews were taken off the shop, so shoppers can no longer post them;
-    // the back office can still add one by hand.
-    select: ANY, insert: STAFF, update: STAFF, delete: STAFF,
+    // Shoppers post reviews through /api/loyalty/review and read the approved
+    // ones through /api/shop/reviews (first name only). The table itself, with
+    // the ones still waiting and who wrote them, is staff only.
+    select: STAFF, insert: STAFF, update: STAFF, delete: STAFF,
   },
 
   // Checkout writes the customer record on the server (routes/shop.js). A

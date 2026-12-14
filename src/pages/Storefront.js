@@ -102,10 +102,13 @@ export default function Storefront() {
   async function toggleCoupon(c) { await supabase.from('coupons').update({ active: !c.active }).eq('id', c.id); loadCoupons() }
   async function delCoupon(c) { if (!window.confirm(`Delete coupon ${c.code}?`)) return; await supabase.from('coupons').delete().eq('id', c.id); loadCoupons() }
 
+  // Publish a waiting review, or hide / show an approved one. Hiding keeps it
+  // approved, so the customer keeps their points and it stays out of the queue.
   async function toggleReview(r) {
-    const { error } = await supabase.from('product_reviews').update({ approved: !r.approved }).eq('id', r.id)
+    const change = !r.approved ? { approved: true, hidden: false } : { hidden: !r.hidden }
+    const { error } = await supabase.from('product_reviews').update(change).eq('id', r.id)
     if (error) { toast.error('Failed: ' + error.message); return }
-    toast.success(r.approved ? 'Hidden from the shop' : 'Published on the shop')
+    toast.success(!r.approved ? 'Published on the shop' : r.hidden ? 'Shown on the shop again' : 'Hidden from the shop')
     loadReviews()
   }
   async function delReview(r) {
@@ -335,7 +338,7 @@ export default function Storefront() {
             <MessageSquare size={16} color="#FFA500" /> What customers wrote
           </h3>
           <p style={{ fontSize: 12.5, color: '#8a8278', margin: '0 0 16px' }}>
-            Reviews are switched off on the shop for now, so nothing here is shown to customers. New ones can no longer be posted from the website.
+            Published reviews show under the toy and in “Built by you” on the home page. <b>Hide</b> takes one off the shop straight away (the customer keeps their points); <b>Show</b> puts it back. New ones are approved in Joy Club → Reviews to approve.
           </p>
 
           {reviews.length === 0 ? (
@@ -345,7 +348,7 @@ export default function Storefront() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {reviews.map(r => (
-                <div key={r.id} style={{ border: `1px solid ${r.approved ? '#b6ecd0' : '#eee'}`, background: r.approved ? '#f7fdfa' : '#fff', borderRadius: 11, padding: '12px 14px' }}>
+                <div key={r.id} style={{ border: `1px solid ${r.approved && !r.hidden ? '#b6ecd0' : '#eee'}`, background: r.approved && !r.hidden ? '#f7fdfa' : r.hidden ? '#f6f6f6' : '#fff', borderRadius: 11, padding: '12px 14px', opacity: r.hidden ? 0.75 : 1 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap', marginBottom: 6 }}>
                     <span style={{ display: 'inline-flex', gap: 1 }}>
                       {[1, 2, 3, 4, 5].map(n => (
@@ -354,15 +357,16 @@ export default function Storefront() {
                     </span>
                     <span style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a' }}>{r.author_name || 'Customer'}</span>
                     <span style={{ fontSize: 12, color: '#aaa' }}>on {reviewNames[String(r.product_id)] || 'a product'}</span>
-                    {r.approved ? <Badge color="green">Published</Badge> : <Badge color="orange">Waiting for you</Badge>}
+                    {!r.approved ? <Badge color="orange">Waiting for approval</Badge> : r.hidden ? <Badge color="gray">Hidden</Badge> : <Badge color="green">On the shop</Badge>}
                     {r.created_at && <span style={{ fontSize: 11.5, color: '#c4bcb0' }}>{String(r.created_at).slice(0, 10)}</span>}
                   </div>
                   <div style={{ fontSize: 13, color: '#556', lineHeight: 1.65, marginBottom: 9 }}>{r.comment}</div>
                   {r.photo_url && <a href={r.photo_url} target="_blank" rel="noreferrer"><img src={r.photo_url} alt="" style={{ width: 120, height: 90, objectFit: 'cover', borderRadius: 8, marginBottom: 9, display: 'block' }} /></a>}
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <Button variant={r.approved ? 'ghost' : 'primary'} size="sm" onClick={() => toggleReview(r)}>
-                      {r.approved ? <><EyeOff size={13} /> Hide</> : <><Check size={13} /> Publish</>}
+                    <Button variant={r.approved && !r.hidden ? 'ghost' : 'primary'} size="sm" onClick={() => toggleReview(r)}>
+                      {!r.approved ? <><Check size={13} /> Publish</> : r.hidden ? <><Eye size={13} /> Show</> : <><EyeOff size={13} /> Hide</>}
                     </Button>
+                    {r.approved && !r.hidden && r.product_id && <a href={`/product/${r.product_id}#reviews`} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}><Button variant="ghost" size="sm"><ExternalLink size={13} /> See it</Button></a>}
                     <Button variant="danger" size="sm" onClick={() => delReview(r)}><Trash2 size={13} /></Button>
                   </div>
                 </div>
