@@ -18,25 +18,39 @@ export const tierLook = i => TIER_LOOKS[Math.max(0, i) % TIER_LOOKS.length]
 export function TierBrick({ level = 0, size = 120, style }) {
   const c = tierLook(level)
   const id = `tb${level}`
+  // Faces sit high on the brick so the hero, which shows only the top of it,
+  // never cuts a mouth off. Open mouths clip their teeth and tongue to the
+  // mouth shape, so nothing pokes out past its edge.
   const eyes = [
     // 0 · Smile: friendly dots
-    <g key="e" fill={c.face}><circle cx="44" cy="70" r="5" /><circle cx="76" cy="70" r="5" /></g>,
-    // 1 · Grin: dots with a shine
-    <g key="e"><circle cx="44" cy="69" r="6" fill={c.face} /><circle cx="76" cy="69" r="6" fill={c.face} /><circle cx="46" cy="67" r="2" fill="#fff" /><circle cx="78" cy="67" r="2" fill="#fff" /></g>,
+    <g key="e" fill={c.face}><circle cx="44" cy="64" r="5.5" /><circle cx="76" cy="64" r="5.5" /><circle cx="45.8" cy="62.2" r="1.7" fill="#fff" /><circle cx="77.8" cy="62.2" r="1.7" fill="#fff" /></g>,
+    // 1 · Grin: bigger eyes with a shine
+    <g key="e"><circle cx="44" cy="63" r="6.5" fill={c.face} /><circle cx="76" cy="63" r="6.5" fill={c.face} /><circle cx="46.2" cy="60.8" r="2.2" fill="#fff" /><circle cx="78.2" cy="60.8" r="2.2" fill="#fff" /></g>,
     // 2 · Beam: happy closed arcs
-    <g key="e" fill="none" stroke={c.face} strokeWidth="4.5" strokeLinecap="round"><path d="M37 71 Q44 62 51 71" /><path d="M69 71 Q76 62 83 71" /></g>,
+    <g key="e" fill="none" stroke={c.face} strokeWidth="5" strokeLinecap="round"><path d="M37 66 Q44 57 51 66" /><path d="M69 66 Q76 57 83 66" /></g>,
     // 3 · Overjoyed: star eyes
-    <g key="e" fill="#ffd23f" stroke={c.face} strokeWidth="1.5" strokeLinejoin="round">
-      <path d="M44 61 l2.6 5.6 6 .6 -4.5 4 1.3 6 -5.4-3.1 -5.4 3.1 1.3-6 -4.5-4 6-.6z" />
-      <path d="M76 61 l2.6 5.6 6 .6 -4.5 4 1.3 6 -5.4-3.1 -5.4 3.1 1.3-6 -4.5-4 6-.6z" />
+    <g key="e" fill="#ffd23f" stroke={c.face} strokeWidth="1.6" strokeLinejoin="round">
+      <path d="M44 55 l2.8 5.9 6.4 .7 -4.8 4.3 1.4 6.3 -5.8-3.3 -5.8 3.3 1.4-6.3 -4.8-4.3 6.4-.7z" />
+      <path d="M76 55 l2.8 5.9 6.4 .7 -4.8 4.3 1.4 6.3 -5.8-3.3 -5.8 3.3 1.4-6.3 -4.8-4.3 6.4-.7z" />
     </g>,
   ][Math.min(3, level)]
-  const mouth = [
-    <path key="m" d="M48 84 Q60 94 72 84" fill="none" stroke={c.face} strokeWidth="4.5" strokeLinecap="round" />,
-    <g key="m"><path d="M44 82 Q60 100 76 82 Z" fill={c.face} /><path d="M47 83 H73 Q72 87 70 88 H50 Q48 87 47 83Z" fill="#fff" /></g>,
-    <g key="m"><path d="M42 81 Q60 104 78 81 Z" fill={c.face} /><path d="M50 93 Q60 99 70 93 Q60 89 50 93Z" fill="#ff7b8a" /></g>,
-    <g key="m"><path d="M40 79 Q60 112 80 79 Z" fill={c.face} /><path d="M43 80 H77 Q76 84 74 85 H46 Q44 84 43 80Z" fill="#fff" /><path d="M50 98 Q60 106 70 98 Q60 92 50 98Z" fill="#ff7b8a" /></g>,
-  ][Math.min(3, level)]
+  // open mouth: a soft "D" — gently curved top, round bottom, rounded corners
+  const open = (w, top, depth) => {
+    const l = 60 - w, r = 60 + w, bot = top + depth
+    return `M${l} ${top} Q60 ${top + 2.5} ${r} ${top} C${r} ${bot - depth * 0.2} ${60 + w * 0.55} ${bot} 60 ${bot} C${60 - w * 0.55} ${bot} ${l} ${bot - depth * 0.2} ${l} ${top}Z`
+  }
+  const mouthShape = [null, open(14, 76, 15), open(15, 75, 18), open(17, 74, 21)][Math.min(3, level)]
+  const clip = `${id}m`
+  const mouth = level === 0
+    ? <path key="m" d="M48 78 Q60 88 72 78" fill="none" stroke={c.face} strokeWidth="5" strokeLinecap="round" />
+    : <g key="m">
+        <clipPath id={clip}><path d={mouthShape} /></clipPath>
+        <path d={mouthShape} fill={c.face} stroke={c.face} strokeWidth="3" strokeLinejoin="round" />
+        <g clipPath={`url(#${clip})`}>
+          {level !== 2 && <rect x="40" y={level === 3 ? 72 : 74} width="40" height={level === 3 ? 7.5 : 6.5} rx="2" fill="#fff" />}
+          {level >= 2 && <ellipse cx="60" cy={level === 3 ? 96 : 93} rx={level === 3 ? 10 : 9} ry="6" fill="#ff7b8a" />}
+        </g>
+      </g>
   return (
     <svg viewBox="0 0 120 130" width={size} height={size * 130 / 120} style={style} aria-hidden="true">
       <defs>
@@ -60,7 +74,7 @@ export function TierBrick({ level = 0, size = 120, style }) {
       <rect x="12" y="36" width="96" height="76" rx="12" fill={`url(#${id}b)`} />
       <rect x="18" y="41" width="84" height="6" rx="3" fill="#fff" opacity="0.35" />
       {/* cheeks */}
-      {level >= 1 && <g fill={c.cheek} opacity="0.8"><ellipse cx="31" cy="83" rx="7" ry="4.5" /><ellipse cx="89" cy="83" rx="7" ry="4.5" /></g>}
+      {<g fill={c.cheek} opacity={level ? 0.8 : 0.7}><ellipse cx="29" cy="77" rx="7" ry="4.5" /><ellipse cx="91" cy="77" rx="7" ry="4.5" /></g>}
       {eyes}{mouth}
       {/* sparkles */}
       {level >= 2 && <g fill="#fff"><path d="M8 30 l2 6 6 2 -6 2 -2 6 -2-6 -6-2 6-2z" /><path d="M108 22 l1.6 4.4 4.4 1.6 -4.4 1.6 -1.6 4.4 -1.6-4.4 -4.4-1.6 4.4-1.6z" /></g>}
