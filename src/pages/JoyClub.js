@@ -7,7 +7,7 @@ import { supabase } from '../lib/supabase'
 import { TierBrick, tierLook } from '../shop/tiers'
 import { REGION_NAMES } from '../shop/account'
 import { PageHeader, Card, Button, Input, Select, Badge, Spinner, Modal, useToast, Toasts } from '../components/UI'
-import { Search, Plus, RefreshCw, Gift, Check, X, Users, Image, BarChart2, Settings2, Power } from 'lucide-react'
+import { Search, RefreshCw, Gift, Check, X, Users, Image, BarChart2, Settings2, Power } from 'lucide-react'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const mvr = n => `MVR ${(Number(n) || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`
@@ -97,7 +97,6 @@ function Members({ rules, toast }) {
   const [q, setQ] = useState('')
   const [list, setList] = useState(null)
   const [open, setOpen] = useState(null)
-  const [adding, setAdding] = useState(false)
   const load = (query = q) => supabase.loyalty.get(`admin/members?q=${encodeURIComponent(query)}`).then(({ data, error }) => {
     if (error) toast.error(error.message); else setList(data)
   })
@@ -112,7 +111,6 @@ function Members({ rules, toast }) {
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find by phone, name, email or referral code"
             style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px 10px 34px', border: '1px solid #e0e0e0', borderRadius: 9, fontSize: 13.5, fontFamily: 'inherit' }} />
         </div>
-        <Button onClick={() => setAdding(true)}><Plus size={15} /> Sign up a customer</Button>
       </div>
       {!list ? <Spinner /> : list.length === 0 ? (
         <div style={{ textAlign: 'center', color: '#999', padding: 30, fontSize: 13.5 }}>{q ? 'No member matches that.' : 'No members yet.'}</div>
@@ -140,35 +138,7 @@ function Members({ rules, toast }) {
         </div>
       )}
       {open && <Member id={open} rules={rules} toast={toast} onClose={() => { setOpen(null); load() }} />}
-      {adding && <AddMember toast={toast} onClose={() => setAdding(false)} onAdded={s => { setAdding(false); load(); setOpen(s.member.id) }} />}
     </Card>
-  )
-}
-
-function AddMember({ toast, onClose, onAdded }) {
-  const [f, setF] = useState({ phone: '', name: '', birthday: '', region: 'Maldives', opt_in: false })
-  const [busy, setBusy] = useState(false)
-  async function save() {
-    setBusy(true)
-    const { data, error } = await supabase.loyalty.post('admin/join', f)
-    setBusy(false)
-    if (error) return toast.error(error.message)
-    toast.success(`${f.name || f.phone} joined`)
-    onAdded(data)
-  }
-  return (
-    <Modal title="Sign up a customer" subtitle="For customers who order in the shop or by DM. Their phone number is their member number." onClose={onClose} width={460}>
-      <div style={{ display: 'grid', gap: 12 }}>
-        <Input label="Mobile number" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} placeholder="7xxxxxx" inputMode="tel" />
-        <Input label="Name" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} />
-        <Input label="Date of birth (optional — theirs or their child's)" type="date" value={f.birthday} max={new Date().toISOString().slice(0, 10)} onChange={e => setF({ ...f, birthday: e.target.value })} />
-        <Select label="Lives in (their birthday runs 00:00–23:59 there)" value={f.region} onChange={e => setF({ ...f, region: e.target.value })}
-          options={REGION_NAMES.map(r => ({ value: r, label: r }))} />
-        <label style={{ fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={f.opt_in} onChange={e => setF({ ...f, opt_in: e.target.checked })} /> They said yes to news and offers</label>
-        <Button onClick={save} disabled={busy || f.phone.replace(/\D/g, '').length < 7}>{busy ? 'Saving…' : 'Sign up'}</Button>
-        <div style={{ fontSize: 12, color: '#999' }}>Their orders count from today: any order with this phone number on the customer earns points once delivered.</div>
-      </div>
-    </Modal>
   )
 }
 
