@@ -1700,7 +1700,7 @@ export function AccountPage() {
     if (!auth.first.trim()) { setErr('Enter your name'); return }
     if (auth.phone.replace(/\D/g, '').length < 7) { setErr('Enter your phone number'); return }
     if (!auth.email || !auth.password) { setErr('Email and password are required'); return }
-    if (auth.password.length < 6) { setErr('Password must be at least 6 characters'); return }
+    if (auth.password.length < 8) { setErr('Password must be at least 8 characters'); return }
     setBusy(true); setErr(''); setInfo('')
     const { data, error } = await supabase.auth.signUp({
       email: auth.email.trim(), password: auth.password,
@@ -1738,12 +1738,53 @@ export function AccountPage() {
     if (error) setErr(error.message)
     // signed in: the account page takes over
   }
+  // Opened from the "Choose a new password" email: ask for the new one
+  const [resetting, setResetting] = useState(() => supabase.auth.hasRecoveryToken())
+  const [newPw, setNewPw] = useState({ a: '', b: '' })
+  async function saveNewPassword() {
+    if (newPw.a.length < 8) { setErr('Password must be at least 8 characters'); return }
+    if (newPw.a !== newPw.b) { setErr('The two passwords don’t match'); return }
+    setBusy(true); setErr('')
+    const { error } = await supabase.auth.updateUser({ password: newPw.a })
+    setBusy(false)
+    if (error) { setErr(error.message); return }
+    setResetting(false); navigate('/account')
+  }
+
   async function forgot() {
     if (!auth.email) { setErr('Enter your email first, then tap Forgot password'); return }
     setBusy(true); setErr(''); setInfo('')
     const { error } = await supabase.auth.resetPasswordForEmail(auth.email.trim(), { redirectTo: window.location.origin + '/account' })
     setBusy(false)
     if (error) setErr(error.message); else setInfo(`Password reset link sent to ${auth.email}.`)
+  }
+
+  if (resetting) {
+    const pw = k => e => { setNewPw(v => ({ ...v, [k]: e.target.value })); setErr('') }
+    return (
+      <div className="sh-auth">
+        <Logo className="sh-auth-logo" onClick={() => navigate('/')} onError={e => { e.target.style.display = 'none' }} />
+        <div className="pg-in">
+          <h1>Choose a new password</h1>
+          <p className="sub">Pick a password with at least 8 characters.</p>
+          <div className="sh-field" style={{ textAlign: 'left' }}>
+            <label>New password</label>
+            <div style={{ position: 'relative' }}>
+              <input type={showPw ? 'text' : 'password'} value={newPw.a} onChange={pw('a')} autoComplete="new-password" autoFocus style={{ width: '100%', paddingRight: 42 }} />
+              <button type="button" onClick={() => setShowPw(s => !s)} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#999', display: 'flex' }}>{showPw ? <EyeOff size={17} /> : <Eye size={17} />}</button>
+            </div>
+          </div>
+          <Field label="Type it again"><input type={showPw ? 'text' : 'password'} value={newPw.b} onChange={pw('b')} autoComplete="new-password" onKeyDown={e => e.key === 'Enter' && saveNewPassword()} /></Field>
+          {err && <p className="sh-err">{err}</p>}
+          <button className="sh-authbtn" disabled={busy} onClick={saveNewPassword}>{busy ? 'Saving…' : 'Save new password'}</button>
+          {/expired/i.test(err) && (
+            <p style={{ fontSize: 13, color: '#77706a', marginTop: 16 }}>
+              <button className="sh-toggle-link" onClick={() => { setResetting(false); setErr(''); setMode('login') }}>Back to login</button> to ask for a new link.
+            </p>
+          )}
+        </div>
+      </div>
+    )
   }
 
   // ── not signed in: sign up / log in ──

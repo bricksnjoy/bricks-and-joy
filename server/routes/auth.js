@@ -229,6 +229,8 @@ router.post('/recover', tight, async (req, res) => {
 
 router.post('/reset', tight, async (req, res) => {
   const { token, password } = req.body || {}
+  // Check the new password first, so a too-short one doesn't use up the link
+  if (!password || password.length < 8) return no(res, 400, 'Password must be at least 8 characters')
   const userId = await auth.consumeResetToken(token)
   if (!userId) return no(res, 400, 'That reset link has expired — ask for a new one')
   try {
