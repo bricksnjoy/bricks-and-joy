@@ -1261,23 +1261,26 @@ export function ShopStyles() {
     .acctp-hero .joy-next-bar{ background:rgba(0,0,0,.1); }
     .acctp-hero.dark .joy-next, .acctp-hero.dark .joy-fine, .acctp-hero.dark .joy-pending{ color:rgba(255,255,255,.75); }
     @media(max-width:880px){
-      .acctp-hero{ padding:36px 0 0; }
-      .acctp-hero-in{ grid-template-columns:1fr; gap:0; padding:0 22px; }
-      .acctp-left{ padding:0 0 26px; text-align:center; }
-      .acctp-name{ margin-bottom:14px; font-size:17px; }
+      /* phones: name and points on the left, the tier character beside them,
+         then the benefits as a list — all on the same margins as the menu */
+      .acctp-hero{ padding:28px 0 0; }
+      .acctp-hero-in{ grid-template-columns:1fr 128px; column-gap:12px; row-gap:0; padding:0 28px; align-items:start; }
+      .acctp-left{ grid-column:1; grid-row:1; padding:0 0 20px; text-align:left; }
+      .acctp-name{ margin:0; font-size:17px; }
       .acctp-menu{ display:none; }
-      .acctp-left{ padding:0 0 30px; }
-      .acctp-blist{ display:flex; gap:10px; overflow-x:auto; scroll-snap-type:x mandatory; margin:0 -22px; padding:0 22px; scrollbar-width:none; }
-      .acctp-blist::-webkit-scrollbar{ display:none; }
-      .acctp-blist .acctp-benefit{ flex:0 0 58%; scroll-snap-align:start; flex-direction:column; align-items:flex-start; gap:14px; padding:20px 18px; min-height:96px; margin:0; text-align:left; font-weight:600; }
-      .acctp-benefits .joy-next{ margin-top:12px; }
       .acctp-mid{ display:contents; }
-      .acctp-pts{ order:1; margin:0 auto 30px; }
-      .acctp-benefits{ order:2; padding:0 0 10px; }
-      .acctp-char{ order:3; }
-      .acctp-pts .n{ font-size:84px; }
-      .acctp-char{ height:230px; }
-      .acctp-char svg{ width:260px; }
+      .acctp-pts{ grid-column:1; grid-row:2; margin:0; max-width:none; text-align:left; }
+      .acctp-pts .n{ font-size:68px; letter-spacing:-4px; transform-origin:bottom left; }
+      .acctp-pts .n span{ font-size:11px; top:4px; letter-spacing:.3px; }
+      .acctp-bar{ margin:22px 0 7px; }
+      .acctp-barlbl{ flex-wrap:wrap; gap:2px 10px; font-size:10.5px; }
+      .acctp-char{ grid-column:2; grid-row:1 / span 2; height:auto; margin:0; align-self:center; justify-content:flex-end; }
+      .acctp-char svg{ width:128px; max-width:100%; filter:drop-shadow(0 10px 16px rgba(0,0,0,.16)); }
+      .acctp-benefits{ grid-column:1 / -1; grid-row:3; padding:26px 0 28px; }
+      .acctp-benefits .bh{ text-align:left; font-size:12px; letter-spacing:.6px; margin-bottom:10px; }
+      .acctp-blist{ display:flex; flex-direction:column; gap:4px; }
+      .acctp-blist .acctp-benefit{ margin:0; padding:14px 16px; font-size:13.5px; font-weight:600; }
+      .acctp-benefits .joy-next{ margin-top:14px; }
     }
     .acctp-mmenu{ display:none; }
     @media(max-width:880px){

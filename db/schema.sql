@@ -1448,3 +1448,13 @@ having bool_and(status in ('delivered', 'cancelled')) and bool_or(status = 'deli
 on conflict do nothing;
 update site_settings set data = data || '{"thanks_seeded_2026_12": true}'::jsonb
  where id = 1 and not (data ? 'thanks_seeded_2026_12');
+-- Once: orders finished in the last few days when the thank-you email went live
+-- were marked thanked with the old ones, so they never got one. Those (all
+-- marked in that one statement, at one moment) are let go, so the next run
+-- thanks them. Real sends are never touched.
+delete from order_thanks
+ where not exists (select 1 from site_settings where id = 1 and data ? 'thanks_reseed_2026_12')
+   and sent_at = (select min(sent_at) from order_thanks)
+   and invoice_number in (select invoice_number from orders where order_date >= current_date - 3);
+update site_settings set data = data || '{"thanks_reseed_2026_12": true}'::jsonb
+ where id = 1 and not (data ? 'thanks_reseed_2026_12');
