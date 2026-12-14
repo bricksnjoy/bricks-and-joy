@@ -39,7 +39,7 @@ export function JoinCard({ rules, profile, onJoined }) {
     setBusy(false)
     if (error) { setErr(error.message); return }
     try { localStorage.removeItem(REF_KEY) } catch { /* fine */ }
-    onJoined(data, f.dob || null)
+    onJoined(data, f.dob || null, f.opt_in)
   }
   return (
     <div className="joy-join">

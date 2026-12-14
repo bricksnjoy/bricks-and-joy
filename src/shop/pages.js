@@ -1583,6 +1583,13 @@ export function AccountPage() {
 
   // The Joy Club: rules, and this shopper's membership (null until they join)
   const [joyReal, setJoy] = useState(null)
+  // One switch for news & offers: a Joy Club member who said yes when joining
+  // has it on in My details too (and on their back-office customer record)
+  const memberOptIn = !!joyReal?.member?.member?.opt_in
+  useEffect(() => {
+    if (loaded && memberOptIn && !profile.news_opt_in) saveProfile({ news_opt_in: true })
+  }, [loaded, memberOptIn]) // eslint-disable-line
+
   // Staff can preview any tier (Back office → Joy Club → Preview)
   const [previewTier, setPreviewTierState] = useState(readTierPreview)
   const pickPreview = i => { setTierPreview(i); setPreviewTierState(i) }
@@ -1823,7 +1830,12 @@ export function AccountPage() {
                 <JoyTier joy={joy} />
               </>) : (
                 <div style={{ gridColumn: 'span 2' }}>
-                  <JoinCard rules={club} profile={profile} onJoined={(m, dob) => { setJoy(j => ({ ...j, member: m })); if (dob && !profile.dob) saveProfile({ dob }) }} />
+                  <JoinCard rules={club} profile={profile} onJoined={(m, dob, optIn) => {
+                    setJoy(j => ({ ...j, member: m }))
+                    // the offers tick on the join card is the same thing as News & offers in My details
+                    const over = { ...(dob && !profile.dob ? { dob } : {}), ...(optIn ? { news_opt_in: true } : {}) }
+                    if (Object.keys(over).length) saveProfile(over)
+                  }} />
                 </div>
               ))}
             </div>
