@@ -74,7 +74,7 @@ export function TierBrick({ level = 0, size = 120, style }) {
       <rect x="12" y="36" width="96" height="76" rx="12" fill={`url(#${id}b)`} />
       <rect x="18" y="41" width="84" height="6" rx="3" fill="#fff" opacity="0.35" />
       {/* cheeks */}
-      {<g fill={c.cheek} opacity={level ? 0.8 : 0.7}><ellipse cx="29" cy="77" rx="7" ry="4.5" /><ellipse cx="91" cy="77" rx="7" ry="4.5" /></g>}
+      {level >= 1 && <g fill={c.cheek} opacity="0.8"><ellipse cx="29" cy="77" rx="7" ry="4.5" /><ellipse cx="91" cy="77" rx="7" ry="4.5" /></g>}
       {eyes}{mouth}
       {/* sparkles */}
       {level >= 2 && <g fill="#fff"><path d="M8 30 l2 6 6 2 -6 2 -2 6 -2-6 -6-2 6-2z" /><path d="M108 22 l1.6 4.4 4.4 1.6 -4.4 1.6 -1.6 4.4 -1.6-4.4 -4.4-1.6 4.4-1.6z" /></g>}

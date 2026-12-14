@@ -383,7 +383,36 @@ export function OrdersPanel({ orders, joy, navigate }) {
 
 // ── Saved addresses ─────────────────────────────────────────────────────────
 
-export function AddressesPanel({ page } = {}) {
+// "Your name" box on the address book page: the name on the account, orders
+// and deliveries
+function NameBox({ name, onSave }) {
+  const [val, setVal] = useState(name || '')
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { setVal(name || '') }, [name])
+  const changed = val.trim() !== (name || '').trim()
+  async function save() {
+    if (!val.trim()) { setMsg('Enter your name'); return }
+    setBusy(true); setMsg('')
+    const error = await onSave(val.trim())
+    setBusy(false)
+    setMsg(error ? 'Could not save: ' + error.message : 'Saved ✓')
+  }
+  return (
+    <div style={{ marginBottom: 26 }}>
+      <div className="subp-h2" style={{ marginTop: 0 }}>Your name</div>
+      <div className="ab-box">
+        <Field label="Full name"><input value={val} onChange={e => { setVal(e.target.value); setMsg('') }} placeholder="Your name" /></Field>
+        <div className="addr-btns" style={{ alignItems: 'center' }}>
+          <button className="sq-btn" disabled={busy || !changed} onClick={save}>{busy ? 'Saving…' : 'Save name'}</button>
+          {msg && <span style={{ fontSize: 13, fontWeight: 600, color: msg.startsWith('Saved') ? '#1D9E75' : '#E24B4A' }}>{msg}</span>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function AddressesPanel({ page, name, onSaveName } = {}) {
   const [list, setList] = useState([])
   const [edit, setEdit] = useState(null)   // null | {} (new) | address
   const [err, setErr] = useState('')
@@ -438,6 +467,7 @@ export function AddressesPanel({ page } = {}) {
     <div className="ab">
       <div><button className="sq-btn wide" onClick={() => setEdit({})}>+ Add an address</button></div>
       <div>
+        {onSaveName && name != null && <NameBox name={name} onSave={onSaveName} />}
         <div className="subp-h2" style={{ marginTop: 0 }}>Your addresses</div>
         <div className="ab-box">
           {form || (list.length ? rows : <div className="rw-empty" style={{ border: 'none', padding: 0 }}>No saved addresses yet. Save one and pick it at checkout with a single tap.</div>)}
@@ -509,6 +539,7 @@ export const ACCOUNT_CSS = `
   .addr-form .sh-field input, .addr-form .sh-field select{ border-radius:2px; }
   .addr-btns{ display:flex; gap:10px; margin-top:14px; }
   .sq-btn{ background:#111; color:#fff; border:1px solid #111; padding:12px 34px; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; }
+  .sq-btn:disabled{ opacity:.4; cursor:default; }
   .sq-btn.ghost{ background:#fff; color:#111; border-color:#ccc; }
   .sq-btn.wide{ width:100%; padding:14px; }
   /* main account page: lower cards */

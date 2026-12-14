@@ -1592,7 +1592,12 @@ export function AccountPage() {
 
   const set = (k, v) => { setProfile(p => ({ ...p, [k]: v })); setSavedMsg('') }
 
-  async function saveProfile() {
+  async function saveProfile(over) {
+    const profile_ = over ? { ...profile, ...over } : profile
+    if (over) setProfile(profile_)
+    return writeProfile(profile_)
+  }
+  async function writeProfile(profile) {
     setSaving(true)
     const { error } = await supabase.from('customer_profiles').upsert({
       id: user.id, email: user.email, ...profile, updated_at: new Date().toISOString(),
@@ -1604,6 +1609,7 @@ export function AccountPage() {
     while (cErr && dropMissingCol(cErr, cust)) { cErr = (await supabase.from('customers').upsert(cust, { onConflict: 'id' })).error }
     setSaving(false)
     setSavedMsg(error ? 'Could not save: ' + error.message : 'Saved ✓')
+    return error
   }
 
   // ── auth actions ──
@@ -1742,7 +1748,7 @@ export function AccountPage() {
     const setMember = m => setJoy(j => ({ ...j, member: m }))
     let body
     if (sub === 'orders' && !joy) body = <SubPage title="Orders" navigate={navigate}><OrdersPanel orders={orders} joy={null} navigate={navigate} /></SubPage>
-    else if (sub === 'addresses') body = <SubPage title="Address book" navigate={navigate}><AddressesPanel page /></SubPage>
+    else if (sub === 'addresses') body = <SubPage title="Address book" navigate={navigate}><AddressesPanel page name={loaded ? profile.full_name : null} onSaveName={full_name => saveProfile({ full_name })} /></SubPage>
     else if (!joy) body = <div className="sh-spin" />
     else if (!member) body = <SubPage title="Joy Club" navigate={navigate}><div className="rw-empty">Join the club from your account page first.</div></SubPage>
     else if (sub === 'rewards') body = <RewardsPage joy={joy} name={displayName} navigate={navigate} />
@@ -1844,7 +1850,7 @@ export function AccountPage() {
                 <Field label="Delivery address"><input value={profile.address} onChange={e => set('address', e.target.value)} placeholder="House / street / landmark" /></Field>
                 <Field label="Notes (optional)"><textarea rows={2} value={profile.notes} onChange={e => set('notes', e.target.value)} placeholder="Anything we should know for deliveries?" /></Field>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 6 }}>
-                  <button className="sh-btn sh-btn-o" disabled={saving || !loaded} onClick={saveProfile}>{saving ? 'Saving…' : 'Save details'}</button>
+                  <button className="sh-btn sh-btn-o" disabled={saving || !loaded} onClick={() => saveProfile()}>{saving ? 'Saving…' : 'Save details'}</button>
                   {savedMsg && <span style={{ fontSize: 13, fontWeight: 600, color: savedMsg.startsWith('Saved') ? '#1D9E75' : '#E24B4A' }}>{savedMsg}</span>}
                 </div>
               </div>
