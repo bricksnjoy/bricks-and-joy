@@ -657,7 +657,7 @@ export function ProductPage() {
                 <div className="pd-vlist">
                   {versions.map(v => (
                     <button key={v.id} className={String(v.id) === String(p.id) ? 'on' : ''} title={v.variant_label || v.name} onClick={() => navigate(`/product/${v.id}`)}>
-                      <ProductImage src={v.photo_url} name={v.variant_label || v.name} style={{ width: '100%', height: '100%', padding: 4 }} />
+                      <ProductImage sizes="140px" src={v.photo_url} name={v.variant_label || v.name} style={{ width: '100%', height: '100%', padding: 4 }} />
                     </button>
                   ))}
                 </div>
@@ -777,7 +777,7 @@ export function CartPage() {
           return (
             <div key={it.id} className="ct-row">
               <div className="ct-item">
-                <button className="ct-pic" onClick={() => navigate(`/product/${it.id}`)}><ProductImage src={it.photo_url} name={it.name} style={{ width: '100%', height: '100%', padding: 6 }} /></button>
+                <button className="ct-pic" onClick={() => navigate(`/product/${it.id}`)}><ProductImage sizes="140px" src={it.photo_url} name={it.name} style={{ width: '100%', height: '100%', padding: 6 }} /></button>
                 <div>
                   <button className="ct-name" onClick={() => navigate(`/product/${it.id}`)}>{it.name}</button>
                   {(p?.variant_label || p?.brand) && <div className="ct-meta">{p.variant_label || p.brand}</div>}
@@ -1217,7 +1217,7 @@ export function CheckoutPage() {
           </div>
           {cart.map(it => (
             <div key={it.id} className="co-item">
-              <div className="th" onClick={() => navigate(`/product/${it.id}`)} style={{ cursor: 'pointer' }}><ProductImage src={it.photo_url} name={it.name} style={{ width: 118, height: 118, borderRadius: 12, border: '1px solid #e6e0d6' }} /><span className="qb">{it.qty}</span></div>
+              <div className="th" onClick={() => navigate(`/product/${it.id}`)} style={{ cursor: 'pointer' }}><ProductImage sizes="140px" src={it.photo_url} name={it.name} style={{ width: 118, height: 118, borderRadius: 12, border: '1px solid #e6e0d6' }} /><span className="qb">{it.qty}</span></div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 14, fontWeight: 600, cursor: 'pointer' }} onClick={() => navigate(`/product/${it.id}`)}>{it.name}</div>
                 <button type="button" className="co-remove" onClick={() => removeFromOrder(it.id)}><Trash2 size={13} /> Remove</button>

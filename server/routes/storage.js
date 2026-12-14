@@ -23,6 +23,7 @@ const rateLimit = require('express-rate-limit')
 const crypto = require('crypto')
 const { pipeline } = require('stream')
 const r2 = require('../lib/r2')
+const thumbs = require('../lib/thumbs')
 const { sniff } = require('../lib/filetype')
 
 const router = express.Router()
@@ -136,6 +137,26 @@ router.get('/:bucket/:key', async (req, res) => {
 
   const key = decodeURIComponent(req.params.key)
   if (!r2.isSafeKey(key)) return res.status(400).end()
+
+  // ?w=500 — a smaller copy for a product card (see lib/thumbs.js). The product
+  // page asks without it and gets the original, full size.
+  const width = Number(req.query.w)
+  if (thumbs.WIDTHS.has(width)) {
+    try {
+      const out = await thumbs.get(key, width, async () => {
+        const obj = await r2.get(key)
+        return { body: Buffer.from(await obj.Body.transformToByteArray()), type: obj.ContentType }
+      })
+      res.set('Content-Type', out.type || 'application/octet-stream')
+      res.set('Cache-Control', 'public, max-age=31536000, immutable')
+      res.set('X-Thumb', out.made)
+      return res.end(out.body)
+    } catch (e) {
+      if (e?.$metadata?.httpStatusCode === 404 || e?.name === 'NoSuchKey') return res.status(404).end()
+      console.error('[storage] thumbnail failed:', e.message)
+      // fall through and send the original
+    }
+  }
 
   try {
     const obj = await r2.get(key)

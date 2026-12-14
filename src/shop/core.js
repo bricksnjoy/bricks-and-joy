@@ -241,9 +241,21 @@ function useTrimmed(src, on) {
   return trimmedCache.get(src)?.url || src
 }
 
-export function ProductImage({ src: given, name, style, className, trim = false, eager = false }) {
+// Our own storage hands back a smaller copy when asked with ?w= (one of the
+// widths in server/lib/thumbs.js). Cards and thumbnails use those; the product
+// page passes `trim` and always gets the original, full resolution. Anything
+// that is not our storage — an old Supabase link, another site's photo, a
+// blob: — is used exactly as it is.
+const THUMB_WIDTHS = [200, 300, 500, 800]
+const CARD_SIZES = '(max-width: 700px) 50vw, 420px'
+const isOwnStorage = u => /\/api\/storage\/uploads\/[^?/#]+$/.test(String(u || ''))
+
+export function ProductImage({ src: given, name, style, className, trim = false, eager = false, sizes = CARD_SIZES }) {
   const src = useTrimmed(given, trim)
   const [failed, setFailed] = useState(false)
+  // If the small copy ever fails to load, try the original before giving up.
+  const [fullFor, setFullFor] = useState(null)
+  const small = !trim && isOwnStorage(src) && fullFor !== src
   if (!src || failed) {
     return (
       <div className={className} style={{ ...style, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg,#fff4e0,#ffe9c7)' }}>
@@ -257,9 +269,15 @@ export function ProductImage({ src: given, name, style, className, trim = false,
   // Lazy unless it is the first thing on screen: a page of cards otherwise asks
   // for every photo at once, and the ones in view queue behind the ones far
   // below. `eager` is for the product page's main picture.
+  // `sizes` is set before `srcSet` on purpose: given srcSet first, some browsers
+  // pick (and download) a picture before they know how wide it will be shown.
   return (
-    <img className={className} src={src} alt={name} onError={() => setFailed(true)}
+    <img className={className} alt={name}
       loading={eager ? 'eager' : 'lazy'} decoding="async"
+      sizes={small ? sizes : undefined}
+      srcSet={small ? THUMB_WIDTHS.map(w => `${src}?w=${w} ${w}w`).join(', ') : undefined}
+      src={small ? `${src}?w=500` : src}
+      onError={() => (small ? setFullFor(src) : setFailed(true))}
       style={{ objectFit: 'contain', background: '#fff', padding: 5, boxSizing: 'border-box', ...style }} />
   )
 }
@@ -585,7 +603,7 @@ export function CartDrawer() {
                   const p = byId(it.id)
                   return (
                     <div key={it.id} className="bag-line">
-                      <button className="bag-pic" onClick={() => go(`/product/${it.id}`)}><ProductImage src={it.photo_url} name={it.name} style={{ width: '100%', height: '100%', padding: 6 }} /></button>
+                      <button className="bag-pic" onClick={() => go(`/product/${it.id}`)}><ProductImage sizes="140px" src={it.photo_url} name={it.name} style={{ width: '100%', height: '100%', padding: 6 }} /></button>
                       <div className="bag-info">
                         <button className="bag-name" onClick={() => go(`/product/${it.id}`)}>{it.name}</button>
                         {(p?.variant_label || p?.brand) && <div className="bag-meta">{p.variant_label || p.brand}</div>}
@@ -615,7 +633,7 @@ export function CartDrawer() {
               <div className="bag-ideas-h">You'll love this too</div>
               {ideas.map(p => (
                 <div key={p.id} className="bag-idea">
-                  <button className="bag-pic sm" onClick={() => go(`/product/${p.id}`)}><ProductImage src={p.photo_url} name={p.name} style={{ width: '100%', height: '100%', padding: 4 }} /></button>
+                  <button className="bag-pic sm" onClick={() => go(`/product/${p.id}`)}><ProductImage sizes="140px" src={p.photo_url} name={p.name} style={{ width: '100%', height: '100%', padding: 4 }} /></button>
                   <div className="bag-info">
                     <button className="bag-name" onClick={() => go(`/product/${p.id}`)}>{p.name}</button>
                     <div className="bag-price">{money(effPrice(p))}</div>
