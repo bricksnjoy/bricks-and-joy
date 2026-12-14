@@ -194,10 +194,12 @@ export function OverviewPage({ joy, navigate, setMember }) {
           <div key={t} className={'ov-e' + (isDone ? ' done' : '')}><span className="ov-i"><Icon size={16} /></span>{t}{isDone && <CheckCircle2 size={14} color="#1D9E75" />}</div>
         ))}
       </div>
-      <div className="ov-two">
-        <Showcase s={s} rules={rules} setMember={setMember} />
-        <Birthday s={s} setMember={setMember} />
-      </div>
+      {joy.preview == null && (
+        <div className="ov-two">
+          <Showcase s={s} rules={rules} setMember={setMember} />
+          <Birthday s={s} setMember={setMember} />
+        </div>
+      )}
       <TierCards rules={rules} current={s.tierIndex} />
       <div className="subp-note" style={{ marginTop: 22 }}>
         Bonus points (everything but orders and referrals) add up to {rules.engagement_cap} a year — {s.engagementLeft} left this year. Points arrive {rules.pending_days} days after delivery and last {rules.expiry_months} months. Your tier is set by the points you earn in 12 months.
@@ -452,6 +454,11 @@ export function AddressesPanel({ page } = {}) {
 }
 
 export const ACCOUNT_CSS = `
+  .pvbar{ position:sticky; top:0; z-index:30; display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; justify-content:space-between; background:#0d1b2a; color:#fff; padding:10px 22px; font-size:13px; }
+  .pvbar-btns{ display:flex; gap:6px; flex-wrap:wrap; }
+  .pvbar button{ background:rgba(255,255,255,.12); color:#fff; border:none; border-radius:99px; padding:6px 12px; font-size:12px; font-weight:700; cursor:pointer; font-family:inherit; }
+  .pvbar button.on{ background:#FFA500; color:#111; }
+  .pvbar button.exit{ background:#fff; color:#111; }
   /* sub-pages */
   .subp{ max-width:1240px; margin:0 auto; padding:34px 40px 80px; }
   @media(max-width:880px){ .subp{ padding:24px 20px 60px; } }
@@ -603,3 +610,70 @@ export const ACCOUNT_CSS = `
   .addr button{ background:none; border:none; color:#b8740a; cursor:pointer; font-family:inherit; font-size:12.5px; font-weight:600; }
   .addr-def{ font-size:10px; font-weight:800; background:#e6f6ef; color:#1D9E75; padding:2px 7px; border-radius:99px; margin-left:6px; }
 `
+
+// ── Tier preview (staff only) ───────────────────────────────────────────────
+// Back office → Joy Club → "Preview" opens /account?previewTier=N. The account
+// page then shows that tier with made-up numbers, so staff can see what a
+// Smile, Grin, Beam or Overjoyed member sees. Nothing is saved; the server is
+// never told. Kept for the tab in sessionStorage so the sub-pages follow it.
+const PREVIEW_KEY = 'bnj_tier_preview'
+export function readTierPreview() {
+  try {
+    const q = new URLSearchParams(window.location.search).get('previewTier')
+    if (q === 'off') sessionStorage.removeItem(PREVIEW_KEY)
+    else if (q != null && /^\d+$/.test(q)) sessionStorage.setItem(PREVIEW_KEY, q)
+    const v = sessionStorage.getItem(PREVIEW_KEY)
+    return v == null ? null : parseInt(v)
+  } catch { return null }
+}
+export function setTierPreview(i) {
+  try { if (i == null) sessionStorage.removeItem(PREVIEW_KEY); else sessionStorage.setItem(PREVIEW_KEY, String(i)) } catch { /* private mode */ }
+}
+
+export function previewJoy(joy, i, name) {
+  const rules = joy.rules, tiers = rules.tiers || []
+  const ti = Math.max(0, Math.min(tiers.length - 1, i))
+  const t = tiers[ti], next = tiers[ti + 1] || null
+  const qualifying = next ? Math.round((num(t.min) + num(next.min)) / 2) : num(t.min) + 240
+  const balance = Math.round(num(rules.voucher_points) * 0.6)
+  const day = n => new Date(Date.now() + n * 86_400_000).toISOString()
+  const vouchers = [
+    { id: 'pv1', code: 'JOY-SAMPLE', kind: 'amount', value: rules.voucher_value, source: 'points', status: 'active', issued_at: day(-10), expires_at: day(80) },
+    num(t.unlock) > 0 && { id: 'pv2', code: 'JOY-TIERUP', kind: 'amount', value: t.unlock, source: 'tier', status: 'active', issued_at: day(-3), expires_at: day(87) },
+    { id: 'pv3', code: 'JOY-BDAY' + num(t.birthday), kind: 'percent', value: t.birthday, source: 'birthday', status: 'active', issued_at: day(-1), expires_at: day(20) },
+    { id: 'pv4', code: 'JOY-USED01', kind: 'amount', value: rules.voucher_value, source: 'points', status: 'used', issued_at: day(-60), expires_at: day(30), invoice: 'INV-000101', used_at: day(-40) },
+  ].filter(Boolean)
+  const mult = num(t.multiplier) || 1
+  const history = [
+    { id: 'ph1', kind: 'order', points: Math.floor(64 * mult), status: 'pending', note: `Order INV-000188${mult !== 1 ? ` · ${mult}× ${t.name}` : ''}`, created_at: day(-2), available_at: day(5) },
+    { id: 'ph2', kind: 'voucher', points: -num(rules.voucher_points), status: 'active', note: `1 × ${money(rules.voucher_value)} voucher`, created_at: day(-10), available_at: day(-10) },
+    { id: 'ph3', kind: 'order', points: Math.floor(180 * mult), status: 'active', note: `Order INV-000150${mult !== 1 ? ` · ${mult}× ${t.name}` : ''}`, created_at: day(-20), available_at: day(-13) },
+    { id: 'ph4', kind: 'action', action: 'optin', points: rules.actions.optin, status: 'active', note: 'Said yes to updates', created_at: day(-30), available_at: day(-30) },
+    { id: 'ph5', kind: 'action', action: 'join', points: rules.actions.join, status: 'active', note: `Joined the ${rules.club}`, created_at: day(-30), available_at: day(-30) },
+  ]
+  return {
+    ...joy,
+    preview: ti,
+    member: {
+      member: { id: 'preview', phone: '7xxxxxx', name: name || 'Sample Member', birthday_month: null, opt_in: true, referral_code: 'SAMPLE1', joined_at: day(-30) },
+      balance, pending: Math.floor(64 * mult), qualifying,
+      tier: t, tierIndex: ti, earnedTier: t, nextTier: next,
+      toNextVoucher: Math.max(0, num(rules.voucher_points) - balance),
+      vouchers, history, showcase: [], referred: 2,
+      engagementLeft: Math.max(0, num(rules.engagement_cap) - num(rules.actions.join) - num(rules.actions.optin)),
+    },
+  }
+}
+
+export function PreviewBar({ joy, onPick }) {
+  const tiers = joy.rules.tiers || []
+  return (
+    <div className="pvbar">
+      <span><b>Preview</b> — what a {tiers[joy.preview]?.name} member sees. Sample numbers; nothing is saved.</span>
+      <span className="pvbar-btns">
+        {tiers.map((t, i) => <button key={t.key || i} className={i === joy.preview ? 'on' : ''} onClick={() => onPick(i)}>{t.name}</button>)}
+        <button className="exit" onClick={() => onPick(null)}>Exit preview</button>
+      </span>
+    </div>
+  )
+}

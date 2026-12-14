@@ -4,6 +4,7 @@
 
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { TierBrick, tierLook } from '../shop/tiers'
 import { PageHeader, Card, Button, Input, Select, Badge, Spinner, Modal, useToast, Toasts } from '../components/UI'
 import { Search, Plus, RefreshCw, Gift, Check, X, Users, Image, BarChart2, Settings2, Power } from 'lucide-react'
 
@@ -51,6 +52,26 @@ export default function JoyClub() {
           {rules.enabled
             ? <><b>Open.</b> Customers can join from their account, and earn on delivered orders. Staff accounts earn nothing.</>
             : <><b>Test mode — customers can’t see it yet.</b> Staff can join from the shop’s account page and try everything: their accounts earn points and vouchers while it’s closed. Press <b>Open to customers</b> when you’re ready.</>}
+        </div>
+      </Card>
+      {/* What a member of each tier sees, in the shop, with sample numbers */}
+      <Card style={{ marginBottom: 16 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+          <div style={{ flex: '1 1 220px' }}>
+            <div style={{ fontWeight: 700, fontSize: 14 }}>Preview the tier pages</div>
+            <div style={{ fontSize: 12.5, color: '#888', marginTop: 2 }}>Opens the shop’s account page as a member of that tier would see it, with sample numbers. Nothing is saved.</div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {(rules.tiers || []).map((t, i) => {
+              const look = tierLook(i)
+              return (
+                <button key={t.key || i} onClick={() => window.open(`/account?previewTier=${i}`, '_blank', 'noopener')}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 14px 6px 8px', borderRadius: 12, border: 'none', background: look.bg, color: i ? '#fff' : '#1b1b1b', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
+                  <TierBrick level={i} size={30} /> {t.name}
+                </button>
+              )
+            })}
+          </div>
         </div>
       </Card>
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>

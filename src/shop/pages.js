@@ -20,7 +20,7 @@ import { orderCategories } from '../lib/shopCategories'
 import { makeMatcher } from '../lib/shopSearch'
 import { track, trackCheckout, trackPurchase, reportError } from '../lib/visits'
 import { POLICY_PAGES, policyText, PolicyBody, DEFAULT_BUSINESS } from './policies'
-import { JoinCard, JoyPoints, JoyTier, OrdersPanel, AddressesPanel, SubPage, RewardsPage, PointsPage, OverviewPage, ReferPage, ACCOUNT_CSS } from './account'
+import { JoinCard, JoyPoints, JoyTier, OrdersPanel, AddressesPanel, SubPage, RewardsPage, PointsPage, OverviewPage, ReferPage, ACCOUNT_CSS, readTierPreview, setTierPreview, previewJoy, PreviewBar } from './account'
 import { TierBrick, TIER_CSS, tierLook } from './tiers'
 
 // Google "G" mark (inline so it works under the strict CSP)
@@ -1562,7 +1562,14 @@ export function AccountPage() {
   }
 
   // The Joy Club: rules, and this shopper's membership (null until they join)
-  const [joy, setJoy] = useState(null)
+  const [joyReal, setJoy] = useState(null)
+  // Staff can preview any tier (Back office → Joy Club → Preview)
+  const [previewTier, setPreviewTierState] = useState(readTierPreview)
+  const pickPreview = i => { setTierPreview(i); setPreviewTierState(i) }
+  const joy = joyReal && joyReal.staff && previewTier != null && joyReal.rules?.tiers?.length
+    ? previewJoy(joyReal, previewTier, profile.full_name)
+    : joyReal
+  const pvBar = joy?.preview != null ? <PreviewBar joy={joy} onPick={pickPreview} /> : null
   useEffect(() => {
     if (!user) { setJoy(null); return }
     supabase.loyalty.get('me').then(({ data }) => setJoy(data || null))
@@ -1744,12 +1751,13 @@ export function AccountPage() {
     else if (sub === 'refer') body = <ReferPage joy={joy} navigate={navigate} />
     else if (sub === 'orders') body = <SubPage title="Orders" navigate={navigate}><OrdersPanel orders={orders} joy={joy} navigate={navigate} /></SubPage>
     else body = <SubPage title="Not found" navigate={navigate}><div className="rw-empty">That page isn’t here.</div></SubPage>
-    return <div className="acctp"><style>{ACCOUNT_CSS + TIER_CSS}</style>{body}</div>
+    return <div className="acctp"><style>{ACCOUNT_CSS + TIER_CSS}</style>{pvBar}{body}</div>
   }
 
   return (
     <div className="acctp">
       <style>{ACCOUNT_CSS + TIER_CSS}</style>
+      {pvBar}
       {/* full-width hero in the shopper's tier colour: name & menu · points and
           their tier character · tier benefits */}
       {(() => {
