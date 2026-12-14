@@ -9,7 +9,7 @@ import { printHtml } from '../lib/printWindow'
 import { escapeHtml } from '../lib/escapeHtml'
 import {
   ArrowLeft, CheckCircle2, Clock, Download, Mail, MessageSquare, Upload, Gift, Truck, ShieldCheck, BatteryCharging, Boxes,
-  Sparkles, ShoppingCart, Trash2, LogOut, Star, Package, ChevronRight, Eye, EyeOff, Heart, Plus, SlidersHorizontal, X, Minus, Phone
+  Sparkles, ShoppingCart, Trash2, LogOut, Star, Package, ChevronRight, Eye, EyeOff, Heart, Plus, SlidersHorizontal, X, Minus
 } from 'lucide-react'
 import { netOf, sumNet } from '../lib/money'
 import { uploadImage, SLIP } from '../lib/uploadImage'
@@ -20,7 +20,7 @@ import { orderCategories } from '../lib/shopCategories'
 import { makeMatcher } from '../lib/shopSearch'
 import { track, trackCheckout, trackPurchase, reportError } from '../lib/visits'
 import { POLICY_PAGES, policyText, PolicyBody, DEFAULT_BUSINESS } from './policies'
-import { JoinCard, JoyPoints, JoyTier, OrdersPanel, AddressesPanel, SubPage, RewardsPage, PointsPage, OverviewPage, ReferPage, ACCOUNT_CSS, readTierPreview, setTierPreview, previewJoy, PreviewBar } from './account'
+import { JoinCard, JoyPoints, JoyTier, OrdersPanel, AddressesPanel, DetailsPanel, SubPage, RewardsPage, PointsPage, OverviewPage, ReferPage, ACCOUNT_CSS, readTierPreview, setTierPreview, previewJoy, PreviewBar } from './account'
 import { TierBrick, TIER_CSS, tierLook } from './tiers'
 
 // Google "G" mark (inline so it works under the strict CSP)
@@ -838,9 +838,11 @@ export function CheckoutPage() {
   // the customer's own fields instead of being flattened into one line.
   const [form, setForm] = useState({
     name: meta.full_name || [meta.first_name, meta.last_name].filter(Boolean).join(' ') || '',
-    phone: meta.phone || '', island: '', address: '', landmark: '', email: user?.email || '',
+    phone: meta.phone || '', island: '', address: '', landmark: '', email: /@phone\./.test(user?.email || '') ? '' : user?.email || '',
     boatPhone: '', boatName: '', boatTime: '', boatSpot: '', news: false,
   })
+  // Already signed up for news & offers (My details): don't ask again
+  const [newsAlready, setNewsAlready] = useState(false)
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }))
   const [tried, setTried] = useState(false)          // show what is missing once they try to pay
   const fullName = (form.name || '').trim()
@@ -878,7 +880,7 @@ export function CheckoutPage() {
     name: !fullName,
     phone: !form.phone.trim(),
     via: !via,
-    island: via === 'male' && !form.island,
+    island: !!via && !form.island.trim(),
     address: via === 'male' && !form.address.trim(),
     boatPhone: boat && !form.boatPhone.trim(),
     boatName: boat && !form.boatName.trim(),
@@ -886,7 +888,7 @@ export function CheckoutPage() {
     boatSpot: boat && !form.boatSpot.trim(),
   }
   const LABELS = {
-    email: 'a valid email', name: 'name', phone: 'contact number', via: 'delivery option', island: 'island', address: 'address',
+    email: 'a valid email', name: 'name', phone: 'contact number', via: 'delivery option', island: boat ? 'the island it’s going to' : 'island', address: 'address',
     boatPhone: 'boat phone number', boatName: 'boat name', boatTime: 'departure time', boatSpot: 'boat location',
   }
   const missing = Object.keys(need).filter(k => need[k]).map(k => LABELS[k])
@@ -905,12 +907,15 @@ export function CheckoutPage() {
         // The form keeps one `name`, not a first and a last. Writing to fields
         // that are not in it meant a returning shopper typed their name out
         // again every time, and nothing said why.
-        name: f.name || data.full_name || '',
-        phone: f.phone || data.phone || '',
+        name: data.full_name || f.name || '',
+        phone: data.phone || f.phone || '',
+        email: (data.email && !/@phone\./.test(data.email) ? data.email : '') || f.email,
         island: f.island || (ISLANDS.includes(data.island) ? data.island : ''),
         address: f.address || data.address || '',
         landmark: f.landmark || data.landmark || '',
+        news: f.news || !!data.news_opt_in,
       }))
+      if (data.news_opt_in) setNewsAlready(true)
     })
   }, [user]) // eslint-disable-line
 
@@ -976,10 +981,11 @@ export function CheckoutPage() {
         payMethod, slipUrl: cash ? '' : slip?.url, slipAmount: cash ? null : slip?.amount ?? null,
       })
       if (error || !data) throw new Error(error?.message || 'Please try again')
-      if (user && saveAddr && via === 'male' && form.address.trim() && !addresses.some(a => a.address === form.address.trim() && a.island === form.island)) {
+      if (user && saveAddr && form.address.trim() && !addresses.some(a => a.address === form.address.trim() && a.island === form.island.trim())) {
         supabase.from('customer_addresses').insert({
-          label: addresses.length ? 'Address ' + (addresses.length + 1) : 'Home', island: form.island,
-          address: form.address.trim(), landmark: form.landmark.trim() || null, is_default: !addresses.length,
+          label: addresses.length ? 'Address ' + (addresses.length + 1) : 'Home', island: form.island.trim(),
+          address: form.address.trim(), landmark: (!boat && form.landmark.trim()) || null, is_default: !addresses.length,
+          ...(boat ? { kind: 'island', boat_name: form.boatName.trim(), boat_phone: form.boatPhone.trim(), boat_spot: form.boatSpot.trim() } : { kind: 'male' }),
         }).then(() => {}, () => {})
       }
       setLastOrder({ ...data, cash })
@@ -1063,10 +1069,12 @@ export function CheckoutPage() {
             <div className="co-field"><input className={req('name')} value={form.name} onChange={set('name')} autoComplete="name" placeholder="Name *" /></div>
             <div className="co-field"><input className={req('phone')} value={form.phone} onChange={set('phone')} inputMode="tel" autoComplete="tel" placeholder="Contact number / WhatsApp *" /></div>
             <div className="co-field"><input className={emailBad && tried ? 'bad' : ''} type="email" autoComplete="email" value={form.email} onChange={set('email')} placeholder="Email" /></div>
-            <label className="co-check">
-              <input type="checkbox" checked={form.news} onChange={e => setForm(f => ({ ...f, news: e.target.checked }))} />
-              <span>Email me with news and offers</span>
-            </label>
+            {!newsAlready && (
+              <label className="co-check">
+                <input type="checkbox" checked={form.news} onChange={e => setForm(f => ({ ...f, news: e.target.checked }))} />
+                <span>Email me with news and offers</span>
+              </label>
+            )}
           </div>
 
           {/* DELIVERY — both ways are free */}
@@ -1074,7 +1082,12 @@ export function CheckoutPage() {
             <div className="co-h">Delivery</div>
             <div className={'co-pick' + (need.via && tried ? ' bad' : '')} style={via ? undefined : { marginBottom: 0 }} role="radiogroup" aria-label="Delivery">
               {[['male', 'Within Malé area', 'To your door'], ['boat', 'Boats', 'To your boat before it leaves']].map(([k, t, d]) => (
-                <button key={k} type="button" role="radio" aria-checked={via === k} className={'co-opt' + (via === k ? ' on' : '')} onClick={() => setVia(k)}>
+                <button key={k} type="button" role="radio" aria-checked={via === k} className={'co-opt' + (via === k ? ' on' : '')}
+                  onClick={() => {
+                    // a Malé address doesn't belong on a boat order, nor an island one at the door
+                    if (k !== via) setForm(f => (k === 'male') === ISLANDS.includes(f.island) ? f : { ...f, island: '', address: '', landmark: '' })
+                    setVia(k)
+                  }}>
                   <span className="dot" />
                   <span className="txt"><b>{t}</b><small>{d}</small></span>
                   <span className="free">Free</span>
@@ -1084,9 +1097,9 @@ export function CheckoutPage() {
 
             {via === 'male' && <>
               {/* A signed-in shopper's saved addresses: one tap fills the form */}
-              {addresses.length > 0 && (
+              {addresses.some(a => a.kind !== 'island') && (
                 <div className="co-saved">
-                  {addresses.map(a => {
+                  {addresses.filter(a => a.kind !== 'island').map(a => {
                     const on = form.address === a.address && form.island === a.island
                     return (
                       <button type="button" key={a.id} className={on ? 'on' : ''}
@@ -1113,6 +1126,24 @@ export function CheckoutPage() {
             </>}
 
             {boat && <>
+              {/* saved island addresses: one tap fills the island and the boat */}
+              {addresses.some(a => a.kind === 'island') && (
+                <div className="co-saved">
+                  {addresses.filter(a => a.kind === 'island').map(a => {
+                    const on = form.island === a.island && form.address === a.address && form.boatName === (a.boat_name || '')
+                    return (
+                      <button type="button" key={a.id} className={on ? 'on' : ''}
+                        onClick={() => setForm(f => ({ ...f, island: a.island || '', address: a.address || '', boatName: a.boat_name || '', boatPhone: a.boat_phone || '', boatSpot: a.boat_spot || '' }))}>
+                        <b>{a.label || 'Saved'}</b><span>{[a.address, a.island].filter(Boolean).join(', ')} · 🚤 {a.boat_name}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+              <div className="co-two" style={{ marginBottom: 12 }}>
+                <div className="co-field"><input className={req('island')} value={form.island} onChange={set('island')} placeholder="Island you live on (e.g. Th. Vilufushi) *" /></div>
+                <div className="co-field"><input value={form.address} onChange={set('address')} autoComplete="street-address" placeholder="Address on the island" /></div>
+              </div>
               <div className="co-sub">Boat details</div>
               <div className="co-two" style={{ marginBottom: 12 }}>
                 <div className="co-field"><input className={req('boatName')} value={form.boatName} onChange={set('boatName')} placeholder="Boat name *" /></div>
@@ -1123,6 +1154,11 @@ export function CheckoutPage() {
                 <input id="boatTime" className={req('boatTime')} type="datetime-local" value={form.boatTime} onChange={set('boatTime')} />
               </div>
               <div className="co-field"><input className={req('boatSpot')} value={form.boatSpot} onChange={set('boatSpot')} placeholder="Boat location (e.g. Jetty 5, North Harbour) *" /></div>
+              {user && form.island.trim() && form.address.trim() && !addresses.some(a => a.address === form.address.trim() && a.island === form.island.trim()) && (
+                <label className="co-check" style={{ margin: '-4px 0 12px' }}>
+                  <input type="checkbox" checked={saveAddr} onChange={e => setSaveAddr(e.target.checked)} /> Save this island and boat for next time
+                </label>
+              )}
             </>}
           </div>
 
@@ -1326,7 +1362,7 @@ export function CheckoutPage() {
                 ['Name', fullName],
                 ['Contact number', form.phone],
                 ...(boat
-                  ? [['Boat', form.boatName], ['Departs', form.boatTime ? new Date(form.boatTime).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''], ['Location', form.boatSpot], ['Boat phone', form.boatPhone]]
+                  ? [['Going to', [form.address, form.island].filter(Boolean).join(', ')], ['Boat', form.boatName], ['Departs', form.boatTime ? new Date(form.boatTime).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''], ['Location', form.boatSpot], ['Boat phone', form.boatPhone]]
                   : [['Address', [form.address, form.island].filter(Boolean).join(', ')], ['Landmark', form.landmark]]),
               ].map(([k, v]) => (
                 <div key={k} style={{ display: 'flex', gap: 12, justifyContent: 'space-between', padding: '3px 0', fontSize: 13 }}>
@@ -1523,12 +1559,9 @@ export function Wishlist() {
 export function AccountPage() {
   const { user, signIn, signOut, navigate, settings, loc } = useShop()
   const sub = (loc?.path || '').split('/')[2] || ''
-  const [profile, setProfile] = useState({ full_name: '', phone: '', island: '', address: '', notes: '' })
+  const [profile, setProfile] = useState({ full_name: '', phone: '', email: '', dob: '', region: 'Maldives', news_opt_in: false, island: '', address: '', notes: '' })
   const [orders, setOrders] = useState([])
   const [loaded, setLoaded] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [savedMsg, setSavedMsg] = useState('')
-  const [showDetails, setShowDetails] = useState(false)
   // email/password auth
   const [mode, setMode] = useState('login')
   const [auth, setAuth] = useState({ first: '', last: '', dob: '', phone: '', email: '', password: '', marketing: false })
@@ -1540,26 +1573,10 @@ export function AccountPage() {
   const setA = (k, v) => { setAuth(a => ({ ...a, [k]: v })); setErr(''); setInfo('') }
   // Which sign-in ways the server offers; Google and phone only show when set up
   const [providers, setProviders] = useState({ password: true, google: false, phone: false })
-  const [ph, setPh] = useState({ open: false, phone: '', code: '', sent: false })
   useEffect(() => {
     if (user) return
     supabase.auth.providers().then(({ data }) => { if (data) setProviders(p => ({ ...p, ...data })) })
   }, [user])
-  const sendCode = async () => {
-    setErr(''); setInfo(''); setBusy(true)
-    const { error } = await supabase.auth.sendPhoneCode(ph.phone)
-    setBusy(false)
-    if (error) return setErr(error.message || 'Could not send the code.')
-    setPh(x => ({ ...x, sent: true, code: '' }))
-    setInfo('We sent a 6-digit code by SMS. It works for 10 minutes.')
-  }
-  const verifyCode = async () => {
-    setErr(''); setBusy(true)
-    const { error } = await supabase.auth.signInWithPhone({ phone: ph.phone, code: ph.code })
-    setBusy(false)
-    if (error) return setErr(error.message || 'That code did not work.')
-    setInfo('')
-  }
 
   // The Joy Club: rules, and this shopper's membership (null until they join)
   const [joyReal, setJoy] = useState(null)
@@ -1583,6 +1600,9 @@ export function AccountPage() {
       setProfile({
         full_name: data?.full_name || user.user_metadata?.full_name || '',
         phone: data?.phone || user.user_metadata?.phone || '', island: data?.island || '',
+        email: data?.email && !/@phone\./.test(data.email) ? data.email : (/@phone\./.test(user.email || '') ? '' : user.email || ''),
+        dob: (data?.dob || user.user_metadata?.dob || '').slice(0, 10), region: data?.region || 'Maldives',
+        news_opt_in: data?.news_opt_in != null ? !!data.news_opt_in : !!user.user_metadata?.marketing,
         address: data?.address || '', notes: data?.notes || '',
       })
       setLoaded(true)
@@ -1590,7 +1610,6 @@ export function AccountPage() {
     supabase.from('orders').select('*').eq('customer_id', user.id).order('order_date', { ascending: false }).then(({ data }) => setOrders(data || []))
   }, [user])
 
-  const set = (k, v) => { setProfile(p => ({ ...p, [k]: v })); setSavedMsg('') }
 
   async function saveProfile(over) {
     const profile_ = over ? { ...profile, ...over } : profile
@@ -1598,28 +1617,39 @@ export function AccountPage() {
     return writeProfile(profile_)
   }
   async function writeProfile(profile) {
-    setSaving(true)
     const { error } = await supabase.from('customer_profiles').upsert({
-      id: user.id, email: user.email, ...profile, updated_at: new Date().toISOString(),
+      id: user.id, ...profile, email: profile.email || user.email, dob: profile.dob || null, updated_at: new Date().toISOString(),
     }, { onConflict: 'id' })
     // also mirror into the back-office Customers list so staff can see & message them
     const addr = [profile.address, profile.island].filter(Boolean).join(', ')
-    const cust = { id: user.id, name: profile.full_name || user.user_metadata?.full_name || 'Customer', phone: profile.phone || null, email: user.email, address: addr || null }
+    const cust = {
+      id: user.id, name: profile.full_name || user.user_metadata?.full_name || 'Customer', phone: profile.phone || null,
+      email: profile.email || (/@phone\./.test(user.email || '') ? null : user.email), address: addr || null,
+      dob: profile.dob || null, news_opt_in: !!profile.news_opt_in,
+    }
     let { error: cErr } = await supabase.from('customers').upsert(cust, { onConflict: 'id' })
     while (cErr && dropMissingCol(cErr, cust)) { cErr = (await supabase.from('customers').upsert(cust, { onConflict: 'id' })).error }
-    setSaving(false)
-    setSavedMsg(error ? 'Could not save: ' + error.message : 'Saved ✓')
+    // keep the Joy Club card in step: name, the offers switch, and the birthday
+    // month from the date of birth if none is set yet
+    if (!error && joyReal?.member) {
+      const mem = joyReal.member.member || {}
+      const birthday = profile.dob && !mem.birthday_day && (!mem.birthday_month || mem.birthday_month === Number(profile.dob.slice(5, 7))) ? profile.dob : undefined
+      const { data } = await supabase.loyalty.post('me', { name: profile.full_name || undefined, opt_in: !!profile.news_opt_in, birthday, region: profile.region || 'Maldives' })
+      if (data) setJoy(j => ({ ...j, member: data }))
+    }
     return error
   }
 
   // ── auth actions ──
   async function doSignup() {
+    if (!auth.first.trim()) { setErr('Enter your name'); return }
+    if (auth.phone.replace(/\D/g, '').length < 7) { setErr('Enter your phone number'); return }
     if (!auth.email || !auth.password) { setErr('Email and password are required'); return }
     if (auth.password.length < 6) { setErr('Password must be at least 6 characters'); return }
     setBusy(true); setErr(''); setInfo('')
     const { data, error } = await supabase.auth.signUp({
       email: auth.email.trim(), password: auth.password,
-      options: { data: { full_name: `${auth.first} ${auth.last}`.trim(), first_name: auth.first, last_name: auth.last, dob: auth.dob, phone: auth.phone, marketing: auth.marketing } },
+      options: { data: { full_name: auth.first.trim(), phone: auth.phone.trim() } },
     })
     setBusy(false)
     if (error) { setErr(error.message); return }
@@ -1660,32 +1690,13 @@ export function AccountPage() {
     return (
       <div className="sh-auth">
         <Logo className="sh-auth-logo" onClick={() => navigate('/')} onError={e => { e.target.style.display = 'none' }} />
-        <h1>{signup ? 'Create your account' : 'Bricks & Joy login'}</h1>
+        <h1>{signup ? 'Create your account' : 'Login'}</h1>
         <p className="sub">{signup ? 'One account to check out faster, save your details and track your orders.' : 'Log in to check out faster, save your picks & track your orders.'}</p>
 
-        {providers.phone && ph.open && (
-          <div className="sh-phone-login" style={{ textAlign: 'left', marginBottom: 6 }}>
-            <Field label="Mobile number"><input value={ph.phone} onChange={e => setPh(x => ({ ...x, phone: e.target.value, sent: false }))} inputMode="tel" placeholder="7xxxxxx" autoComplete="tel" /></Field>
-            {ph.sent && <Field label="6-digit code"><input value={ph.code} onChange={e => setPh(x => ({ ...x, code: e.target.value.replace(/\D/g, '').slice(0, 6) }))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" /></Field>}
-            {err && <p className="sh-err">{err}</p>}
-            {info && <p className="sh-info">{info}</p>}
-            {!ph.sent
-              ? <button className="sh-authbtn" disabled={busy || ph.phone.replace(/\D/g, '').length < 7} onClick={sendCode}>{busy ? 'Sending…' : 'Send me a code'}</button>
-              : <button className="sh-authbtn" disabled={busy || ph.code.length !== 6} onClick={verifyCode}>{busy ? 'Checking…' : 'Sign in'}</button>}
-            <p style={{ textAlign: 'center', marginTop: 10 }}>
-              {ph.sent && <button className="sh-toggle-link" disabled={busy} onClick={sendCode} style={{ marginRight: 14 }}>Send a new code</button>}
-              <button className="sh-toggle-link" onClick={() => { setPh({ open: false, phone: '', code: '', sent: false }); setErr(''); setInfo('') }}>Use email instead</button>
-            </p>
-          </div>
-        )}
-
-        {!ph.open && (<>
         {signup && (
           <>
-            <Field label="First name"><input value={auth.first} onChange={e => setA('first', e.target.value)} placeholder="First name" /></Field>
-            <Field label="Last name"><input value={auth.last} onChange={e => setA('last', e.target.value)} placeholder="Last name" /></Field>
-            <Field label="Phone / WhatsApp"><input value={auth.phone} onChange={e => setA('phone', e.target.value)} inputMode="tel" placeholder="7xxxxxx" /></Field>
-            <Field label="Date of birth (optional)"><input type="date" value={auth.dob} onChange={e => setA('dob', e.target.value)} /></Field>
+            <Field label="Name"><input value={auth.first} onChange={e => setA('first', e.target.value)} autoComplete="name" /></Field>
+            <Field label="Phone number"><input value={auth.phone} onChange={e => setA('phone', e.target.value)} inputMode="tel" autoComplete="tel" placeholder="7xxxxxx" /></Field>
           </>
         )}
         <Field label="Email address"><input type="email" value={auth.email} onChange={e => setA('email', e.target.value)} autoComplete="email" /></Field>
@@ -1697,12 +1708,6 @@ export function AccountPage() {
           </div>
         </div>
         {!signup && <button className="sh-toggle-link sh-forgot" onClick={forgot}>Forgot password?</button>}
-        {signup && (
-          <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start', textAlign: 'left', fontSize: 12.5, color: '#77706a', margin: '4px 0 16px', cursor: 'pointer' }}>
-            <input type="checkbox" checked={auth.marketing} onChange={e => setA('marketing', e.target.checked)} style={{ marginTop: 2, accentColor: '#111' }} />
-            <span>Email me about new toys, sales & exclusive offers.</span>
-          </label>
-        )}
 
         {err && <p className="sh-err">{err}</p>}
         {/* The one case where the error is not the end of it: the account exists
@@ -1720,16 +1725,12 @@ export function AccountPage() {
 
         <div className="sh-or">or</div>
         {/* Google needs its keys on the server; until then it says so instead of failing */}
-        <button className="sh-google" onClick={() => providers.google ? signIn() : (setInfo(''), setErr('Signing in with Google is coming soon — please use your email or phone for now.'))}><GoogleG /> {signup ? 'Sign up' : 'Log in'} with Google</button>
-        {providers.phone && (
-          <button className="sh-google" style={{ marginTop: 8 }} onClick={() => { setPh(x => ({ ...x, open: true })); setErr(''); setInfo('') }}><Phone size={17} /> {signup ? 'Sign up' : 'Log in'} with your phone number</button>
-        )}
+        <button className="sh-google" onClick={() => providers.google ? signIn() : (setInfo(''), setErr('Signing in with Google is coming soon — please use your email for now.'))}><GoogleG /> {signup ? 'Sign up' : 'Log in'} with Google</button>
 
         <p style={{ fontSize: 13.5, color: '#77706a', marginTop: 18 }}>
           {signup ? 'Already have an account? ' : "Don't have an account? "}
           <button className="sh-toggle-link" onClick={() => { setMode(signup ? 'login' : 'signup'); setErr(''); setInfo('') }}>{signup ? 'Log in' : 'Sign up'}</button>
         </p>
-        </>)}
         <p style={{ marginTop: 14 }}>
           <button className="sh-toggle-link" style={{ color: '#b8740a' }} onClick={() => navigate('/products')}>Or keep shopping as a guest →</button>
         </p>
@@ -1740,7 +1741,7 @@ export function AccountPage() {
   // ── signed in: dashboard ──
   const displayName = profile.full_name || user.user_metadata?.full_name || (user.email || '').replace(/@phone\..*$/, '').split('@')[0]
   const club = joy?.rules && (joy.rules.enabled || joy.staff) ? joy.rules : null
-  const go = id => () => { if (id === 'acctp-details') setShowDetails(true); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }
+  const go = id => () => { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }
 
   // ── sub-pages: /account/rewards, /points, /overview, /refer, /addresses ──
   if (sub) {
@@ -1748,7 +1749,8 @@ export function AccountPage() {
     const setMember = m => setJoy(j => ({ ...j, member: m }))
     let body
     if (sub === 'orders' && !joy) body = <SubPage title="Orders" navigate={navigate}><OrdersPanel orders={orders} joy={null} navigate={navigate} /></SubPage>
-    else if (sub === 'addresses') body = <SubPage title="Address book" navigate={navigate}><AddressesPanel page name={loaded ? profile.full_name : null} onSaveName={full_name => saveProfile({ full_name })} /></SubPage>
+    else if (sub === 'addresses') body = <SubPage title="Address book" navigate={navigate}><AddressesPanel page /></SubPage>
+    else if (sub === 'details') body = <SubPage title="My details" navigate={navigate}><DetailsPanel profile={profile} loaded={loaded} onSave={saveProfile} /></SubPage>
     else if (!joy) body = <div className="sh-spin" />
     else if (!member) body = <SubPage title="Joy Club" navigate={navigate}><div className="rw-empty">Join the club from your account page first.</div></SubPage>
     else if (sub === 'rewards') body = <RewardsPage joy={joy} name={displayName} navigate={navigate} />
@@ -1783,8 +1785,8 @@ export function AccountPage() {
                     <button onClick={() => navigate('/account/overview')}>{club.club} overview</button>
                   </> : <>
                     <button onClick={go('acctp-orders')}>Orders</button>
+                    <button onClick={() => navigate('/account/details')}>My details</button>
                     <button onClick={() => navigate('/account/addresses')}>Address book</button>
-                    <button onClick={go('acctp-details')}>My details</button>
                   </>}
                 </div>
               </div>
@@ -1796,7 +1798,7 @@ export function AccountPage() {
                 <JoyTier joy={joy} />
               </>) : (
                 <div style={{ gridColumn: 'span 2' }}>
-                  <JoinCard rules={club} profile={profile} onJoined={m => setJoy(j => ({ ...j, member: m }))} />
+                  <JoinCard rules={club} profile={profile} onJoined={(m, dob) => { setJoy(j => ({ ...j, member: m })); if (dob && !profile.dob) saveProfile({ dob }) }} />
                 </div>
               ))}
             </div>
@@ -1812,6 +1814,7 @@ export function AccountPage() {
           <button onClick={() => navigate('/account/overview')}>{club.club} overview <ChevronRight size={17} /></button>
         </> : <>
           <button onClick={go('acctp-orders')}>Orders <ChevronRight size={17} /></button>
+          <button onClick={() => navigate('/account/details')}>My details <ChevronRight size={17} /></button>
           <button onClick={() => navigate('/account/addresses')}>Address book <ChevronRight size={17} /></button>
         </>}
       </div>
@@ -1825,6 +1828,10 @@ export function AccountPage() {
             <div><div className="acc-card-h">Orders</div></div>
             <ChevronRight size={18} />
           </button>
+          <button className="acc-link" onClick={() => navigate('/account/details')}>
+            <div><div className="acc-card-h">My details</div><div className="s">Name, phone, email, date of birth and news & offers.</div></div>
+            <ChevronRight size={18} />
+          </button>
           <button className="acc-link" onClick={() => navigate('/account/addresses')}>
             <div><div className="acc-card-h">Address book</div><div className="s">Save addresses and pick one at checkout with a single tap.</div></div>
             <ChevronRight size={18} />
@@ -1835,28 +1842,6 @@ export function AccountPage() {
               <ChevronRight size={18} />
             </button>
           )}
-          {/* details (expandable) */}
-          <div id="acctp-details" className="acctp-panel" style={{ padding: 0, overflow: 'hidden' }}>
-            <button className="acctp-row" onClick={() => setShowDetails(s => !s)}>
-              <div><div className="t">MY DETAILS</div><div className="s">Name, phone & delivery notes</div></div>
-              <ChevronRight size={18} color="#bbb" style={{ transform: showDetails ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }} />
-            </button>
-            {showDetails && (
-              <div style={{ padding: '4px 20px 20px' }}>
-                <p style={{ fontSize: 12.5, color: '#8a8278', margin: '0 0 12px' }}>Fills in checkout for you. Nothing saves until you press Save.</p>
-                <Field label="Full name"><input value={profile.full_name} onChange={e => set('full_name', e.target.value)} placeholder="Your name" /></Field>
-                <Field label="Phone / WhatsApp"><input value={profile.phone} onChange={e => set('phone', e.target.value)} inputMode="tel" placeholder="7xxxxxx" /></Field>
-                <Field label="Island"><input value={profile.island} onChange={e => set('island', e.target.value)} placeholder="e.g. Malé, Hulhumalé" /></Field>
-                <Field label="Delivery address"><input value={profile.address} onChange={e => set('address', e.target.value)} placeholder="House / street / landmark" /></Field>
-                <Field label="Notes (optional)"><textarea rows={2} value={profile.notes} onChange={e => set('notes', e.target.value)} placeholder="Anything we should know for deliveries?" /></Field>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 6 }}>
-                  <button className="sh-btn sh-btn-o" disabled={saving || !loaded} onClick={() => saveProfile()}>{saving ? 'Saving…' : 'Save details'}</button>
-                  {savedMsg && <span style={{ fontSize: 13, fontWeight: 600, color: savedMsg.startsWith('Saved') ? '#1D9E75' : '#E24B4A' }}>{savedMsg}</span>}
-                </div>
-              </div>
-            )}
-          </div>
-
           <button className="acctp-panel acctp-row" onClick={signOut}>
             <div><div className="t" style={{ color: '#E24B4A' }}>SIGN OUT</div><div className="s">{/@phone\./.test(user.email || '') ? user.user_metadata?.phone || '' : user.email}</div></div>
             <LogOut size={17} color="#E24B4A" />

@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { TierBrick, tierLook } from '../shop/tiers'
+import { REGION_NAMES } from '../shop/account'
 import { PageHeader, Card, Button, Input, Select, Badge, Spinner, Modal, useToast, Toasts } from '../components/UI'
 import { Search, Plus, RefreshCw, Gift, Check, X, Users, Image, BarChart2, Settings2, Power } from 'lucide-react'
 
@@ -237,8 +238,13 @@ function Member({ id, rules, toast, onClose }) {
           <h4 style={{ margin: '0 0 8px', fontSize: 13 }}>Details</h4>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             <Input label="Name" value={edit.name || ''} onChange={e => setEdit({ ...edit, name: e.target.value })} />
-            <Select label="Birthday month" value={edit.birthday_month ? String(edit.birthday_month) : ''} onChange={e => setEdit({ ...edit, birthday_month: e.target.value })}
-              options={[{ value: '', label: '—' }, ...MONTHS.map((mo, i) => ({ value: String(i + 1), label: mo }))]} />
+            <div style={{ display: 'flex', gap: 6 }}>
+              <Input label="Birthday" type="number" min="1" max="31" placeholder="Day" value={edit.birthday_day || ''} onChange={e => setEdit({ ...edit, birthday_day: e.target.value })} style={{ width: 70 }} />
+              <div style={{ flex: 1 }}><Select label="&nbsp;" value={edit.birthday_month ? String(edit.birthday_month) : ''} onChange={e => setEdit({ ...edit, birthday_month: e.target.value })}
+                options={[{ value: '', label: '—' }, ...MONTHS.map((mo, i) => ({ value: String(i + 1), label: mo }))]} /></div>
+            </div>
+            <Select label="Lives in (sets their birthday's time zone)" value={edit.region || 'Maldives'} onChange={e => setEdit({ ...edit, region: e.target.value })}
+              options={REGION_NAMES.map(r => ({ value: r, label: r }))} />
             <Input label="Staff note" value={edit.note || ''} onChange={e => setEdit({ ...edit, note: e.target.value })} style={{ gridColumn: 'span 2' }} />
           </div>
           <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginTop: 8, fontSize: 13, flexWrap: 'wrap' }}>

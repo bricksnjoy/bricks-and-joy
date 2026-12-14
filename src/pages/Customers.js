@@ -10,7 +10,7 @@ import { printHtml } from '../lib/printWindow'
 import { escObj } from '../lib/escapeHtml'
 import { netOf, sumNet, sumGross } from '../lib/money'
 
-const EMPTY = { name: '', email: '', instagram: '', phone: '', address: '', landmark: '', notes: '' }
+const EMPTY = { name: '', email: '', instagram: '', phone: '', address: '', landmark: '', notes: '', dob: '', news_opt_in: false }
 
 function TierBadge({ tier, size = 'md' }) {
   const pad = size === 'sm' ? '2px 8px' : '3px 10px'
@@ -70,7 +70,7 @@ export default function Customers() {
   async function save() {
     if (!form.name) return
     setSaving(true)
-    const payload = { ...form }
+    const payload = { ...form, dob: form.dob || null, news_opt_in: !!form.news_opt_in }
     const run = () => modal === 'add'
       ? supabase.from('customers').insert(payload).select().single()
       : supabase.from('customers').update(payload).eq('id', form.id).select().single()
@@ -411,6 +411,7 @@ export default function Customers() {
             {viewModal.email && <div style={{ fontSize: 13 }}>📧 {viewModal.email}{viewModal.news_opt_in ? ' · wants news & offers emails' : ''}</div>}
             {viewModal.instagram && <div style={{ fontSize: 13 }}>📷 {viewModal.instagram}</div>}
             {viewModal.phone && <div style={{ fontSize: 13 }}>📞 {viewModal.phone}</div>}
+            {viewModal.dob && <div style={{ fontSize: 13 }}>🎂 {new Date(String(viewModal.dob).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</div>}
             {viewModal.address && <div style={{ fontSize: 13 }}>📍 {viewModal.address}{viewModal.landmark ? ` · ${viewModal.landmark}` : ''}</div>}
           </div>
 
@@ -506,7 +507,11 @@ export default function Customers() {
           </FormRow>
           <FormRow>
             <Input label="Instagram username" value={form.instagram} onChange={f('instagram')} placeholder="@username" />
+            <Input label="Date of birth" type="date" value={form.dob ? String(form.dob).slice(0, 10) : ''} onChange={f('dob')} />
           </FormRow>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 12, cursor: 'pointer' }}>
+            <input type="checkbox" checked={!!form.news_opt_in} onChange={e => setForm(p => ({ ...p, news_opt_in: e.target.checked }))} /> Receives news and offers
+          </label>
           <Input label="Address" value={form.address} onChange={f('address')} placeholder="Street, City" style={{ marginBottom: 12 }} />
           <Input label="Landmark" value={form.landmark} onChange={f('landmark')} placeholder="e.g. near Sifco (optional)" style={{ marginBottom: 12 }} />
           <div style={{ marginBottom: 16 }}>

@@ -191,6 +191,7 @@ function readOrder(body) {
     if (!o.boatPhone) missing.push('boat phone number')
     if (!o.boatTime || Number.isNaN(Date.parse(o.boatTime))) missing.push('departure time')
     if (!o.boatSpot) missing.push('boat location')
+    if (!o.island) missing.push('the island it is going to')
   }
   if (!o.payMethod) missing.push('payment method')
   if (missing.length) throw new Refusal(`Please add your ${missing.join(', ')}`)
@@ -274,7 +275,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
       const orderDate = maldivesToday()
       const boat = o.via === 'boat'
       const when = boat ? new Date(o.boatTime).toLocaleString('en-GB', { timeZone: 'Indian/Maldives', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''
-      const addr = boat ? `Boat: ${o.boatName} — ${o.boatSpot}` : [o.address, o.island].filter(Boolean).join(', ')
+      const addr = boat ? `${[o.address, o.island].filter(Boolean).join(', ')} (by boat: ${o.boatName} — ${o.boatSpot})` : [o.address, o.island].filter(Boolean).join(', ')
       const payLabel = cash ? 'Cash' : 'Bank Transfer'
 
       // What the shopper's own phone read off the slip is a hint, nothing more —
@@ -286,6 +287,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
 
       const extras = [
         boat ? 'Website order · 🚤 BOAT delivery' : `Website order · ${o.island}`,
+        boat ? `Going to: ${[o.address, o.island].filter(Boolean).join(', ')}` : '',
         boat ? `Boat: ${o.boatName}` : '',
         boat ? `Departs: ${when}` : '',
         boat ? `Boat location: ${o.boatSpot}` : '',

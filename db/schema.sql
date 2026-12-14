@@ -1330,3 +1330,32 @@ create table if not exists phone_codes (
 -- Accounts made by signing in with a phone number (an SMS code) carry it here
 alter table app_users add column if not exists phone text;
 create unique index if not exists app_users_phone_idx on app_users(phone) where phone is not null;
+
+-- My details on the shop's account page: date of birth and the news & offers
+-- tick, kept on the shopper's profile and mirrored to the back-office customer
+alter table customer_profiles add column if not exists dob date;
+alter table customer_profiles add column if not exists news_opt_in boolean;
+alter table customers add column if not exists dob date;
+alter table customer_profiles add column if not exists region text default 'Maldives';
+
+-- Saved addresses can be on an island outside the Malé area, reached by boat:
+-- kind 'island' keeps the island and home address plus the boat to send it on
+alter table customer_addresses add column if not exists kind text not null default 'male';
+alter table customer_addresses add column if not exists boat_name text;
+alter table customer_addresses add column if not exists boat_phone text;
+alter table customer_addresses add column if not exists boat_spot text;
+
+-- Birthday vouchers are good for the day itself, 00:00–23:59 where the member
+-- lives (the Maldives unless they say otherwise), so the club needs the day too
+alter table loyalty_members add column if not exists birthday_day int check (birthday_day between 1 and 31);
+alter table loyalty_members add column if not exists region text not null default 'Maldives';
+
+-- Joy Club rates, Dec 2026: 1 point per MVR 15 (was 10), 50 points for a
+-- referral (was 100), and the birthday discount is for the day, not the month.
+-- Applied once to saved rules; later back-office edits stand.
+update site_settings set data = jsonb_set(
+    case when data ? 'loyalty' then replace(jsonb_set(jsonb_set(data, '{loyalty,earn_per_mvr}', '15'),
+         '{loyalty,actions}', coalesce(data->'loyalty'->'actions', '{}'::jsonb) || '{"referral":50}')::text,
+         'in your birthday month', 'on your birthday')::jsonb else data end,
+    '{loyalty_rates_2026_12}', 'true')
+  where id = 1 and not (data ? 'loyalty_rates_2026_12');

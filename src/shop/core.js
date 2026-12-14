@@ -1317,9 +1317,12 @@ export function ShopStyles() {
     .sh-authpage{ background:#fff; }
     .sh-footer-logo{ height:32px; width:auto; display:block; margin-bottom:14px; cursor:pointer; }
     @media(max-width:820px){ .sh-footer-logo{ height:64px; } }
-    .sh-auth{ max-width:360px; margin:70px auto; padding:0 22px 60px; text-align:center; }
-    .sh-auth-logo{ height:44px; width:auto; margin:0 auto 26px; display:block; cursor:pointer; }
-    @media(max-width:820px){ .sh-auth{ margin:40px auto; } .sh-auth-logo{ height:64px; } }
+    /* centred on the page, top to bottom, with the logo on top */
+    .sh-auth{ max-width:420px; min-height:100vh; box-sizing:border-box; margin:0 auto; padding:40px 22px; text-align:center;
+      display:flex; flex-direction:column; justify-content:center; }
+    .sh-auth > *{ flex-shrink:0; }
+    .sh-auth-logo{ height:50px; width:auto; margin:0 auto 26px; display:block; cursor:pointer; }
+    @media(max-width:820px){ .sh-auth{ padding:32px 22px; } .sh-auth-logo{ height:64px; } }
     .sh-auth h1{ font-size:19px; font-weight:900; letter-spacing:-0.2px; text-transform:uppercase; margin:0 0 14px; transform:scaleY(1.12); }
     .sh-auth .sub{ color:#444; font-size:13.5px; line-height:1.55; margin:0 auto 26px; max-width:310px; }
     /* boxes with the label inside, like a printed form */

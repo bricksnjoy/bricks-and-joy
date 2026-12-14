@@ -16,12 +16,17 @@ const ISLANDS = ['Malé', 'Hulhumalé', 'Villimalé']
 const day = d => (d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 const vLabel = v => (v.kind === 'percent' ? `${num(v.value)}% off` : money(v.value))
 const REF_KEY = 'bnj_ref'
+// Where a member lives picks the time zone of their birthday (the server keeps
+// the same list in server/lib/loyalty.js)
+export const REGION_NAMES = ['Maldives', 'Sri Lanka', 'India', 'Bangladesh', 'Pakistan', 'United Arab Emirates', 'Saudi Arabia', 'Qatar',
+  'Malaysia', 'Singapore', 'Thailand', 'China', 'Japan', 'Australia', 'United Kingdom', 'Germany', 'Turkey', 'United States', 'Canada']
+const bdayLabel = m => (m.birthday_month ? `${m.birthday_day ? m.birthday_day + ' ' : ''}${MONTHS[m.birthday_month - 1]}` : '')
 
 // ── Joining ─────────────────────────────────────────────────────────────────
 
 export function JoinCard({ rules, profile, onJoined }) {
   const [f, setF] = useState({
-    phone: (profile.phone || '').replace(/\D/g, '').slice(-7), month: '', opt_in: true,
+    phone: (profile.phone || '').replace(/\D/g, '').slice(-7), dob: profile.dob || '', opt_in: true,
     referral: (() => { try { return localStorage.getItem(REF_KEY) || '' } catch { return '' } })(),
   })
   const [busy, setBusy] = useState(false)
@@ -29,12 +34,12 @@ export function JoinCard({ rules, profile, onJoined }) {
   async function join() {
     setBusy(true); setErr('')
     const { data, error } = await supabase.loyalty.post('join', {
-      phone: f.phone, birthday_month: f.month || null, opt_in: f.opt_in, referral: f.referral, name: profile.full_name,
+      phone: f.phone, birthday: f.dob || null, region: profile.region || 'Maldives', opt_in: f.opt_in, referral: f.referral, name: profile.full_name,
     })
     setBusy(false)
     if (error) { setErr(error.message); return }
     try { localStorage.removeItem(REF_KEY) } catch { /* fine */ }
-    onJoined(data)
+    onJoined(data, f.dob || null)
   }
   return (
     <div className="joy-join">
@@ -46,10 +51,8 @@ export function JoinCard({ rules, profile, onJoined }) {
       </p>
       <div className="joy-form">
         <input value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} inputMode="tel" placeholder="Mobile number (7 digits)" />
-        <select value={f.month} onChange={e => setF({ ...f, month: e.target.value })}>
-          <option value="">Birthday month (yours or your child’s)</option>
-          {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-        </select>
+        {!profile.dob && <label className="joy-dob">Date of birth (yours or your child’s) — for a birthday discount on the day
+          <input type="date" value={f.dob} max={new Date().toISOString().slice(0, 10)} onChange={e => setF({ ...f, dob: e.target.value })} /></label>}
         <input value={f.referral} onChange={e => setF({ ...f, referral: e.target.value.toUpperCase() })} placeholder="Friend’s referral code (optional)" />
         <label><input type="checkbox" checked={f.opt_in} onChange={e => setF({ ...f, opt_in: e.target.checked })} /> Send me offers by WhatsApp or email (+{rules.actions.optin} points)</label>
       </div>
@@ -175,7 +178,7 @@ export function OverviewPage({ joy, navigate, setMember }) {
   const earn = [
     [ShoppingBag, `Earn 1 point for every MVR ${rules.earn_per_mvr} you spend on toys${num(s.tier.multiplier) > 1 ? ` — ${s.tier.multiplier}× as a ${s.tier.name} member` : ''}`],
     [Gift, `Join the ${rules.club}: +${A.join}`, done('join')],
-    [UserRound, `Complete your profile — name, island and birthday month: +${A.profile}`, done('profile')],
+    [UserRound, `Complete your profile — name, island and birthday: +${A.profile}`, done('profile')],
     [Mail, `Say yes to offers by WhatsApp or email: +${A.optin}`, done('optin')],
     [Star, `Review a toy you bought: +${A.review} (up to ${A.review_per_year} a year)`],
     [Camera, `Share a photo of your finished build: +${A.showcase} (up to ${A.showcase_per_month} a month)`],
@@ -273,24 +276,22 @@ function Showcase({ s, rules, setMember }) {
 }
 
 function Birthday({ s, setMember }) {
-  const [month, setMonth] = useState('')
-  if (s.member.birthday_month) {
-    return <div className="joy-fine" style={{ textAlign: 'center', marginTop: 16 }}>🎂 Your birthday month is {MONTHS[s.member.birthday_month - 1]} — a {s.tier.birthday}% off voucher arrives then.</div>
+  const [dob, setDob] = useState('')
+  const m = s.member
+  if (m.birthday_month && m.birthday_day) {
+    return <div className="joy-fine" style={{ textAlign: 'center', marginTop: 16 }}>🎂 Your birthday is {bdayLabel(m)}. A {s.tier.birthday}% off voucher arrives at midnight and is good for that day only ({m.region || 'Maldives'} time).</div>
   }
   async function save() {
-    const { data, error } = await supabase.loyalty.post('me', { birthday_month: month })
+    const { data, error } = await supabase.loyalty.post('me', { birthday: dob })
     if (error) alert(error.message); else setMember(data)
   }
   return (
     <div className="joy-show">
-      <div className="joy-sub">Birthday month</div>
-      <div className="joy-fine" style={{ marginTop: 0 }}>Yours or your child’s — chosen once. You get {s.tier.birthday}% off one order that month.</div>
+      <div className="joy-sub">Your birthday</div>
+      <div className="joy-fine" style={{ marginTop: 0 }}>Yours or your child’s — set once. You get {s.tier.birthday}% off one order on the day itself, 00:00 to 23:59.</div>
       <div style={{ display: 'flex', gap: 8 }}>
-        <select className="joy-cap" value={month} onChange={e => setMonth(e.target.value)}>
-          <option value="">Pick a month</option>
-          {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-        </select>
-        <button className="joy-btn" disabled={!month} onClick={save}>Save</button>
+        <input className="joy-cap" type="date" value={dob} max={new Date().toISOString().slice(0, 10)} onChange={e => setDob(e.target.value)} />
+        <button className="joy-btn" disabled={!dob} onClick={save}>Save</button>
       </div>
     </div>
   )
@@ -383,36 +384,75 @@ export function OrdersPanel({ orders, joy, navigate }) {
 
 // ── Saved addresses ─────────────────────────────────────────────────────────
 
-// "Your name" box on the address book page: the name on the account, orders
-// and deliveries
-function NameBox({ name, onSave }) {
-  const [val, setVal] = useState(name || '')
-  const [msg, setMsg] = useState('')
+// My details: name, phone, email, date of birth and the news & offers tick.
+// Laid out like the address book: a box that reads back what is saved, and an
+// edit form in its place. Saved to the shopper's profile and their customer
+// record in the back office.
+const dobLabel = d => (d ? new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '')
+export function DetailsPanel({ profile, loaded, onSave }) {
+  const [edit, setEdit] = useState(null)
+  const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  useEffect(() => { setVal(name || '') }, [name])
-  const changed = val.trim() !== (name || '').trim()
+  const [msg, setMsg] = useState('')
+  const start = () => { setErr(''); setMsg(''); setEdit({ full_name: profile.full_name || '', phone: profile.phone || '', email: profile.email || '', dob: profile.dob || '', region: profile.region || 'Maldives', news_opt_in: !!profile.news_opt_in }) }
   async function save() {
-    if (!val.trim()) { setMsg('Enter your name'); return }
-    setBusy(true); setMsg('')
-    const error = await onSave(val.trim())
+    setErr('')
+    if (!edit.full_name.trim()) { setErr('Enter your name'); return }
+    if (edit.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(edit.email.trim())) { setErr('That email doesn’t look right'); return }
+    if (edit.dob && (edit.dob > new Date().toISOString().slice(0, 10) || edit.dob < '1900-01-01')) { setErr('Check the date of birth'); return }
+    setBusy(true)
+    const error = await onSave({ ...edit, full_name: edit.full_name.trim(), phone: edit.phone.trim(), email: edit.email.trim(), dob: profile.dob || edit.dob || null })
     setBusy(false)
-    setMsg(error ? 'Could not save: ' + error.message : 'Saved ✓')
+    if (error) { setErr(error.message || 'Could not save'); return }
+    setEdit(null); setMsg('Saved ✓')
   }
+  const rows = [
+    ['Name', profile.full_name], ['Phone', profile.phone], ['Email', profile.email],
+    ['Date of birth', dobLabel(profile.dob)], ['Where you live', profile.region || 'Maldives'], ['News & offers', profile.news_opt_in ? 'Yes, email me' : 'No'],
+  ]
   return (
-    <div style={{ marginBottom: 26 }}>
-      <div className="subp-h2" style={{ marginTop: 0 }}>Your name</div>
-      <div className="ab-box">
-        <Field label="Full name"><input value={val} onChange={e => { setVal(e.target.value); setMsg('') }} placeholder="Your name" /></Field>
-        <div className="addr-btns" style={{ alignItems: 'center' }}>
-          <button className="sq-btn" disabled={busy || !changed} onClick={save}>{busy ? 'Saving…' : 'Save name'}</button>
-          {msg && <span style={{ fontSize: 13, fontWeight: 600, color: msg.startsWith('Saved') ? '#1D9E75' : '#E24B4A' }}>{msg}</span>}
+    <div className="ab">
+      <div><button className="sq-btn wide" disabled={!loaded || !!edit} onClick={start}>Edit my details</button></div>
+      <div>
+        <div className="subp-h2" style={{ marginTop: 0 }}>Your details</div>
+        <div className="ab-box">
+          {edit ? (
+            <div className="addr-form">
+              <Field label="Name"><input value={edit.full_name} onChange={e => setEdit({ ...edit, full_name: e.target.value })} placeholder="Your name" autoComplete="name" /></Field>
+              <Field label="Phone number"><input value={edit.phone} onChange={e => setEdit({ ...edit, phone: e.target.value })} inputMode="tel" placeholder="7-digit number" autoComplete="tel" /></Field>
+              <Field label="Email"><input value={edit.email} onChange={e => setEdit({ ...edit, email: e.target.value })} type="email" placeholder="you@example.com" autoComplete="email" /></Field>
+              <Field label="Date of birth">
+                {profile.dob
+                  ? <input value={dobLabel(profile.dob)} disabled />
+                  : <input value={edit.dob} onChange={e => setEdit({ ...edit, dob: e.target.value })} type="date" max={new Date().toISOString().slice(0, 10)} />}
+              </Field>
+              <div className="dt-hint">{profile.dob ? 'Your date of birth is set. Message us if it needs changing.' : 'Set once — your birthday discount is for that day.'}</div>
+              <Field label="Where you live">
+                <select value={edit.region} onChange={e => setEdit({ ...edit, region: e.target.value })}>
+                  {REGION_NAMES.map(r => <option key={r}>{r}</option>)}
+                </select>
+              </Field>
+              <div className="dt-hint">Your birthday runs from 00:00 to 23:59 in this place’s time.</div>
+              <label className="joy-check"><input type="checkbox" checked={edit.news_opt_in} onChange={e => setEdit({ ...edit, news_opt_in: e.target.checked })} /> Receive news and offers</label>
+              {err && <div className="joy-err">{err}</div>}
+              <div className="addr-btns">
+                <button className="sq-btn" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+                <button className="sq-btn ghost" disabled={busy} onClick={() => { setEdit(null); setErr('') }}>Cancel</button>
+              </div>
+            </div>
+          ) : !loaded ? <div className="sh-spin" /> : (
+            <div className="dt-list">
+              {rows.map(([k, v]) => <div key={k} className="dt-row"><span>{k}</span><b>{v || <i>Not added</i>}</b></div>)}
+              {msg && <div style={{ fontSize: 13, fontWeight: 600, color: '#1D9E75', marginTop: 10 }}>{msg}</div>}
+            </div>
+          )}
         </div>
       </div>
     </div>
   )
 }
 
-export function AddressesPanel({ page, name, onSaveName } = {}) {
+export function AddressesPanel({ page } = {}) {
   const [list, setList] = useState([])
   const [edit, setEdit] = useState(null)   // null | {} (new) | address
   const [err, setErr] = useState('')
@@ -421,8 +461,16 @@ export function AddressesPanel({ page, name, onSaveName } = {}) {
   useEffect(() => { load() }, [])
   async function save() {
     setErr('')
+    const far = edit.kind === 'island'
+    if (far && !edit.island?.trim()) { setErr('Enter the island you live on'); return }
+    if (!far && !edit.island) { setErr('Pick the island'); return }
     if (!edit.address?.trim()) { setErr('Enter the address'); return }
-    const row = { label: edit.label?.trim() || 'Home', island: edit.island || '', address: edit.address.trim(), landmark: edit.landmark?.trim() || null, is_default: !!edit.is_default || !list.length }
+    if (far && (!edit.boat_name?.trim() || !edit.boat_phone?.trim() || !edit.boat_spot?.trim())) { setErr('Add the boat’s name, phone number and where it leaves from'); return }
+    const row = {
+      label: edit.label?.trim() || 'Home', kind: far ? 'island' : 'male', island: far ? edit.island.trim() : edit.island || '',
+      address: edit.address.trim(), landmark: edit.landmark?.trim() || null, is_default: !!edit.is_default || !list.length,
+      boat_name: far ? edit.boat_name.trim() : null, boat_phone: far ? edit.boat_phone.trim() : null, boat_spot: far ? edit.boat_spot.trim() : null,
+    }
     if (row.is_default) await Promise.all(list.filter(a => a.is_default && a.id !== edit.id).map(a => supabase.from('customer_addresses').update({ is_default: false }).eq('id', a.id)))
     const { error } = edit.id
       ? await supabase.from('customer_addresses').update(row).eq('id', edit.id)
@@ -440,6 +488,7 @@ export function AddressesPanel({ page, name, onSaveName } = {}) {
       <div style={{ flex: 1, minWidth: 0 }}>
         <b>{a.label}</b>{a.is_default && <span className="addr-def">Main</span>}
         <div>{[a.address, a.island].filter(Boolean).join(', ')}{a.landmark ? ` · ${a.landmark}` : ''}</div>
+        {a.kind === 'island' && <div className="addr-boat">🚤 By boat: {a.boat_name} · {a.boat_phone} · leaves from {a.boat_spot}</div>}
       </div>
       <button onClick={() => setEdit(a)}>Edit</button>
       <button onClick={() => remove(a)} aria-label="Delete"><Trash2 size={14} /></button>
@@ -447,14 +496,30 @@ export function AddressesPanel({ page, name, onSaveName } = {}) {
   ))
   const form = edit && (
     <div className="addr-form">
+      <div className="addr-kind" role="radiogroup" aria-label="Where is it">
+        {[['male', 'Malé area', 'Malé, Hulhumalé, Villimalé — to your door'], ['island', 'Another island', 'We send it on your boat from Malé']].map(([k, t, d]) => (
+          <button key={k} type="button" role="radio" aria-checked={(edit.kind || 'male') === k} className={(edit.kind || 'male') === k ? 'on' : ''}
+            onClick={() => setEdit({ ...edit, kind: k, island: k === (edit.kind || 'male') ? edit.island : '' })}><b>{t}</b><small>{d}</small></button>
+        ))}
+      </div>
       <Field label="Name for it"><input value={edit.label || ''} onChange={e => setEdit({ ...edit, label: e.target.value })} placeholder="Home, Office, Grandma's…" /></Field>
-      <Field label="Island">
-        <select value={edit.island || ''} onChange={e => setEdit({ ...edit, island: e.target.value })}>
-          <option value="">Please choose</option>{ISLANDS.map(i => <option key={i}>{i}</option>)}
-        </select>
-      </Field>
-      <Field label="Address"><input value={edit.address || ''} onChange={e => setEdit({ ...edit, address: e.target.value })} placeholder="House / street" /></Field>
-      <Field label="Landmark (optional)"><input value={edit.landmark || ''} onChange={e => setEdit({ ...edit, landmark: e.target.value })} placeholder="e.g. near Sifco" /></Field>
+      {edit.kind === 'island' ? <>
+        <Field label="Island you live on"><input value={edit.island || ''} onChange={e => setEdit({ ...edit, island: e.target.value })} placeholder="Atoll and island, e.g. Th. Vilufushi" /></Field>
+        <Field label="Address"><input value={edit.address || ''} onChange={e => setEdit({ ...edit, address: e.target.value })} placeholder="House / street on the island" /></Field>
+        <div className="subp-h2" style={{ margin: '18px 0 10px', fontSize: 13 }}>Boat details</div>
+        <Field label="Boat name"><input value={edit.boat_name || ''} onChange={e => setEdit({ ...edit, boat_name: e.target.value })} placeholder="e.g. Vilu Express" /></Field>
+        <Field label="Boat phone number"><input value={edit.boat_phone || ''} onChange={e => setEdit({ ...edit, boat_phone: e.target.value })} inputMode="tel" placeholder="Captain or boat contact" /></Field>
+        <Field label="Where the boat leaves from"><input value={edit.boat_spot || ''} onChange={e => setEdit({ ...edit, boat_spot: e.target.value })} placeholder="e.g. Jetty 5, North Harbour" /></Field>
+        <div className="dt-hint">You give the departure time when you order.</div>
+      </> : <>
+        <Field label="Island">
+          <select value={edit.island || ''} onChange={e => setEdit({ ...edit, island: e.target.value })}>
+            <option value="">Please choose</option>{ISLANDS.map(i => <option key={i}>{i}</option>)}
+          </select>
+        </Field>
+        <Field label="Address"><input value={edit.address || ''} onChange={e => setEdit({ ...edit, address: e.target.value })} placeholder="House / street" /></Field>
+        <Field label="Landmark (optional)"><input value={edit.landmark || ''} onChange={e => setEdit({ ...edit, landmark: e.target.value })} placeholder="e.g. near Sifco" /></Field>
+      </>}
       <label className="joy-check"><input type="checkbox" checked={!!edit.is_default} onChange={e => setEdit({ ...edit, is_default: e.target.checked })} /> Make this my main address</label>
       {err && <div className="joy-err">{err}</div>}
       <div className="addr-btns">
@@ -465,9 +530,8 @@ export function AddressesPanel({ page, name, onSaveName } = {}) {
   )
   if (page) return (
     <div className="ab">
-      <div><button className="sq-btn wide" onClick={() => setEdit({})}>+ Add an address</button></div>
+      <div><button className="sq-btn wide" onClick={() => setEdit({ kind: 'male' })}>+ Add an address</button></div>
       <div>
-        {onSaveName && name != null && <NameBox name={name} onSave={onSaveName} />}
         <div className="subp-h2" style={{ marginTop: 0 }}>Your addresses</div>
         <div className="ab-box">
           {form || (list.length ? rows : <div className="rw-empty" style={{ border: 'none', padding: 0 }}>No saved addresses yet. Save one and pick it at checkout with a single tap.</div>)}
@@ -539,6 +603,20 @@ export const ACCOUNT_CSS = `
   .addr-form .sh-field input, .addr-form .sh-field select{ border-radius:2px; }
   .addr-btns{ display:flex; gap:10px; margin-top:14px; }
   .sq-btn{ background:#111; color:#fff; border:1px solid #111; padding:12px 34px; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; }
+  .dt-row{ display:flex; justify-content:space-between; gap:16px; padding:12px 0; border-bottom:1px solid #eee9e2; font-size:13.5px; }
+  .dt-row:last-of-type{ border-bottom:none; }
+  .dt-row span{ color:#8a8278; }
+  .dt-row b{ font-weight:600; color:#111; text-align:right; word-break:break-word; }
+  .dt-row i{ font-style:normal; color:#b5aea5; font-weight:400; }
+  .dt-hint{ font-size:11.5px; color:#8a8278; margin:-6px 0 12px; }
+  .joy-dob{ display:block; font-size:12px; color:#555; }
+  .joy-dob input{ display:block; width:100%; margin-top:4px; }
+  .addr-kind{ display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:16px; }
+  .addr-kind button{ text-align:left; background:#fff; border:1px solid #dedad3; padding:12px 14px; cursor:pointer; font-family:inherit; }
+  .addr-kind button.on{ border-color:#111; box-shadow:inset 0 0 0 1px #111; }
+  .addr-kind b{ display:block; font-size:13px; color:#111; }
+  .addr-kind small{ display:block; font-size:11.5px; color:#8a8278; margin-top:2px; }
+  .addr-boat{ font-size:12px; color:#8a8278; margin-top:3px; }
   .sq-btn:disabled{ opacity:.4; cursor:default; }
   .sq-btn.ghost{ background:#fff; color:#111; border-color:#ccc; }
   .sq-btn.wide{ width:100%; padding:14px; }

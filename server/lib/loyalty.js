@@ -1,7 +1,7 @@
 // Joy Club — the loyalty programme's rules, in one place.
 //
 // How points move:
-//   • An order earns 1 point per MVR 10 paid for toys (after discounts, not
+//   • An order earns 1 point per MVR 15 paid for toys (after discounts, not
 //     delivery or gift wrap), times the member's tier multiplier. The points
 //     wait as "pending" for the return window (7 days), then turn active.
 //   • Bonus points (joining, a full profile, opting in, reviews, build photos,
@@ -27,7 +27,7 @@ const DEFAULTS = {
   enabled: false,
   club: 'Joy Club',
   points_name: 'Joy Points',
-  earn_per_mvr: 10,        // MVR paid per base point
+  earn_per_mvr: 15,        // MVR paid per base point
   voucher_points: 150,     // points per voucher
   voucher_value: 50,       // MVR value of a points voucher
   voucher_days: 90,
@@ -40,11 +40,11 @@ const DEFAULTS = {
     join: 50, profile: 25, optin: 25,
     review: 20, review_per_year: 6,
     showcase: 20, showcase_per_month: 2,
-    referral: 100, referral_per_year: 10,
+    referral: 50, referral_per_year: 10,
   },
   tiers: [
     { key: 'smile', name: 'Smile', min: 0, multiplier: 1, unlock: 0, birthday: 10,
-      perks: ['10% off one order in your birthday month', 'Monthly member prices on selected sets'] },
+      perks: ['10% off one order on your birthday', 'Monthly member prices on selected sets'] },
     { key: 'grin', name: 'Grin', min: 250, multiplier: 1.2, unlock: 100, birthday: 15,
       perks: ['1.2× points on every order', 'MVR 100 voucher when you reach Grin', '15% birthday discount', 'Monthly member prices'] },
     { key: 'beam', name: 'Beam', min: 500, multiplier: 1.3, unlock: 150, birthday: 20,
@@ -96,8 +96,37 @@ const tierForPoints = (L, q) => L.tiers.reduce((best, t, i) => (q >= num(t.min) 
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const randomCode = (n = 6) => Array.from(crypto.randomBytes(n), b => ALPHA[b % ALPHA.length]).join('')
 
-// Maldives calendar, whatever the server's clock says
-const maleNow = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Indian/Maldives' }))
+// Where a member lives sets which day is their birthday. The Maldives unless
+// they pick another place in My details; the list is fixed here so a time zone
+// can't be made up. The day is always worked out on the server's clock.
+const REGIONS = {
+  Maldives: 'Indian/Maldives', 'Sri Lanka': 'Asia/Colombo', India: 'Asia/Kolkata', Bangladesh: 'Asia/Dhaka',
+  Pakistan: 'Asia/Karachi', 'United Arab Emirates': 'Asia/Dubai', 'Saudi Arabia': 'Asia/Riyadh', Qatar: 'Asia/Qatar',
+  Malaysia: 'Asia/Kuala_Lumpur', Singapore: 'Asia/Singapore', Thailand: 'Asia/Bangkok', China: 'Asia/Shanghai',
+  Japan: 'Asia/Tokyo', Australia: 'Australia/Sydney', 'United Kingdom': 'Europe/London', Germany: 'Europe/Berlin',
+  Turkey: 'Europe/Istanbul', 'United States': 'America/New_York', Canada: 'America/Toronto',
+}
+const regionTz = r => REGIONS[r] || REGIONS.Maldives
+// The calendar date somewhere, and the last moment of that day there
+function localDay(tz, at = new Date()) {
+  const f = new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' })
+  const p = Object.fromEntries(f.formatToParts(at).map(x => [x.type, Number(x.value)]))
+  const offset = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(at.getTime() / 1000) * 1000
+  return { year: p.year, month: p.month, day: p.day, end: new Date(Date.UTC(p.year, p.month - 1, p.day + 1) - offset - 1) }
+}
+const isLeap = y => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
+// A 29 February birthday is kept on the 28th in other years
+const birthdayToday = (m, d) => m.birthday_month === d.month &&
+  (m.birthday_day === d.day || (m.birthday_month === 2 && m.birthday_day === 29 && d.day === 28 && !isLeap(d.year)))
+// "YYYY-MM-DD" → { month, day }, or null
+function parseBirthday(v) {
+  const x = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || ''))
+  if (!x) return null
+  const y = +x[1], mo = +x[2], d = +x[3]
+  const dt = new Date(Date.UTC(y, mo - 1, d))
+  if (dt.getUTCMonth() !== mo - 1 || y < 1900 || dt > new Date()) throw new Refusal('Check the date of birth')
+  return { month: mo, day: d }
+}
 
 // ── ledger helpers ──────────────────────────────────────────────────────────
 
@@ -170,11 +199,12 @@ async function isStaffMember(client, member) {
 
 // ── joining ─────────────────────────────────────────────────────────────────
 
-async function join({ userId = null, phone, name, birthdayMonth, optIn, referral, via = 'shop', staffId = null }) {
+async function join({ userId = null, phone, name, birthdayMonth, birthday, region, optIn, referral, via = 'shop', staffId = null }) {
   const L = await config()
   const p = normPhone(phone)
   if (!p) throw new Refusal('Enter a 7-digit Maldivian mobile number')
-  const month = birthdayMonth ? int(birthdayMonth) : null
+  const bd = parseBirthday(birthday)
+  const month = bd ? bd.month : birthdayMonth ? int(birthdayMonth) : null
   if (month != null && !(month >= 1 && month <= 12)) throw new Refusal('Pick a birthday month')
 
   return db.withTransaction(async client => {
@@ -207,9 +237,9 @@ async function join({ userId = null, phone, name, birthdayMonth, optIn, referral
     for (let attempt = 0; attempt < 5 && !member; attempt++) {
       try {
         const { rows } = await client.query(
-          `insert into loyalty_members (phone, user_id, name, birthday_month, opt_in, referral_code, referred_by, joined_via)
-           values ($1, $2, $3, $4, $5, $6, $7, $8) returning *`,
-          [p, userId, String(name || '').trim().slice(0, 120) || null, month, !!optIn, randomCode(7), referredBy, via])
+          `insert into loyalty_members (phone, user_id, name, birthday_month, birthday_day, region, opt_in, referral_code, referred_by, joined_via)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *`,
+          [p, userId, String(name || '').trim().slice(0, 120) || null, month, bd ? bd.day : null, REGIONS[region] ? region : 'Maldives', !!optIn, randomCode(7), referredBy, via])
         member = rows[0]
       } catch (e) {
         if (e.code === '23505' && /referral_code/.test(e.constraint || '')) continue
@@ -497,18 +527,20 @@ async function tiers(L, notes) {
   return { up, kept, down }
 }
 
+// Birthday vouchers: good for the member's birthday only, 00:00 to 23:59 where
+// they live, by the server's clock. Runs every 15 minutes, so the voucher
+// lands just after midnight there.
 async function birthdays(L, notes) {
-  const now = maleNow()
-  const month = now.getMonth() + 1, year = now.getFullYear()
-  const end = new Date(Date.UTC(year, month, 1) - 5 * 3600_000 - 1)   // last moment of the month in Malé
   const { rows } = await db.query(
     `select lm.* from loyalty_members lm left join app_users u on u.id = lm.user_id
-      where not lm.closed and lm.birthday_month = $1 ${noStaff(L)}`, [month])
+      where not lm.closed and lm.birthday_month is not null and lm.birthday_day is not null ${noStaff(L)}`)
   let made = 0
   for (const m of rows) {
+    const today = localDay(regionTz(m.region))
+    if (!birthdayToday(m, today)) continue
     const t = L.tiers[tierIndex(L, m.tier)]
     if (!(num(t.birthday) > 0)) continue
-    const v = await issueVoucher(db, L, m.id, { kind: 'percent', value: num(t.birthday), source: 'birthday', ref: `birthday:${year}`, expiresAt: end, note: 'Happy birthday month!' })
+    const v = await issueVoucher(db, L, m.id, { kind: 'percent', value: num(t.birthday), source: 'birthday', ref: `birthday:${today.year}`, expiresAt: today.end, note: 'Happy birthday!' })
     if (v) { made++; notes.push({ member_id: m.id, kind: 'birthday', voucher: v }) }
   }
   return made
@@ -535,7 +567,7 @@ function message(L, n) {
   const until = `Use it by ${vDate(v.expires_at)} — code ${v.code}.`
   if (n.kind === 'voucher') return { subject: `Your ${vLabel(v)} ${L.club} voucher is ready`, text: `Your ${L.points_name} just turned into a ${vLabel(v)} voucher. ${until}` }
   if (n.kind === 'tier') return { subject: n.kept ? `You're still ${n.tier.name} — here's your reward` : `Welcome to ${n.tier.name}!`, text: `${n.kept ? `You kept your ${n.tier.name} tier for another year` : `You've reached ${n.tier.name} in the ${L.club}`}. Here's a ${vLabel(v)} voucher to celebrate. ${until}` }
-  if (n.kind === 'birthday') return { subject: 'Happy birthday month from Bricks & Joy!', text: `It's your birthday month — enjoy ${vLabel(v)} one order this month. ${until}` }
+  if (n.kind === 'birthday') return { subject: 'Happy birthday from Bricks & Joy!', text: `Happy birthday! Enjoy ${vLabel(v)} one order today — it's good until midnight. Code ${v.code}.` }
   return { subject: `Your ${vLabel(v)} voucher runs out in 7 days`, text: `A reminder: your ${vLabel(v)} ${L.club} voucher expires on ${vDate(v.expires_at)}. Code ${v.code}.` }
 }
 
@@ -575,7 +607,10 @@ async function quick() {
   const L = await config()
   const orders = await syncOrders(L)
   const actions = await syncActions(L)
-  return { orders, actions }
+  const notes = []
+  const birthdaysMade = await birthdays(L, notes)
+  if (notes.length) await tell(L, notes)
+  return { orders, actions, birthdays: birthdaysMade }
 }
 
 // Nightly: everything, in the order the rules need
@@ -590,7 +625,6 @@ async function nightly() {
     vouchersMade: await convert(L, notes),
     vouchersExpired: await expireVouchers(),
     tiers: await tiers(L, notes),
-    birthdays: await birthdays(L, notes),
     reminders: await expiringSoon(notes),
   }
   out.told = await tell(L, notes)
@@ -616,7 +650,7 @@ async function summary(memberId, L) {
     `select id, photo_url, caption, status, created_at from loyalty_submissions where member_id = $1 order by created_at desc limit 20`, [memberId])
   const { rows: [ref] } = await db.query(`select count(*)::int as n from loyalty_members where referred_by = $1`, [memberId])
   return {
-    member: { id: m.id, phone: m.phone, name: m.name, birthday_month: m.birthday_month, opt_in: m.opt_in,
+    member: { id: m.id, phone: m.phone, name: m.name, birthday_month: m.birthday_month, birthday_day: m.birthday_day, region: m.region || 'Maldives', opt_in: m.opt_in,
       referral_code: m.referral_code, joined_at: m.joined_at, tier_since: m.tier_since, tier_review_at: m.tier_review_at,
       user_id: m.user_id, joined_via: m.joined_via, closed: m.closed, note: m.note },
     balance: t.balance, pending: t.pending, qualifying: t.qualifying,
@@ -668,7 +702,7 @@ async function reserveVouchers(client, vouchers, invoice) {
 }
 
 module.exports = {
-  DEFAULTS, Refusal, config, merge, normPhone, join, summary, publicRules,
+  DEFAULTS, Refusal, config, merge, normPhone, join, summary, publicRules, REGIONS, parseBirthday,
   quick, nightly, voucherDiscount, reserveVouchers, issueVoucher, addRow, totals,
-  _test: { syncOrders, syncActions, activate, expirePoints, convert, tiers, birthdays },
+  _test: { syncOrders, syncActions, activate, expirePoints, convert, tiers, birthdays, localDay, birthdayToday },
 }

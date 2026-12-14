@@ -53,13 +53,14 @@ router.post('/join', limit, async (req, res) => {
     const conf = await L.config()
     if (!conf.enabled && req.auth.role !== 'staff') throw new L.Refusal(`The ${conf.club} is not open yet`, 403)
     const b = req.body || {}
-    const m = await L.join({ userId: uid, phone: b.phone, name: text(b.name, 120), birthdayMonth: b.birthday_month, optIn: !!b.opt_in, referral: text(b.referral, 20) })
+    const m = await L.join({ userId: uid, phone: b.phone, name: text(b.name, 120), birthdayMonth: b.birthday_month, birthday: b.birthday, region: b.region, optIn: !!b.opt_in, referral: text(b.referral, 20) })
     ok(res, await L.summary(m.id, conf))
   } catch (e) { fail(res, e, 'join') }
 })
 
-// Their own details: name, the updates switch, and the birthday month — which is
-// chosen once, so it cannot be moved around the calendar for extra discounts
+// Their own details: name, the updates switch, where they live, and the
+// birthday — which is set once, so it cannot be moved around the calendar for
+// extra discounts. Where they live picks the time zone of their birthday.
 router.post('/me', limit, async (req, res) => {
   try {
     const uid = signedIn(req)
@@ -68,12 +69,17 @@ router.post('/me', limit, async (req, res) => {
     const m = rows[0]
     if (!m) throw new L.Refusal('Join first', 404)
     const b = req.body || {}
-    const month = b.birthday_month != null && b.birthday_month !== '' ? int(b.birthday_month) : null
-    if (m.birthday_month && month && month !== m.birthday_month) throw new L.Refusal('Your birthday month is already set — ask us if it needs changing')
+    const bd = L.parseBirthday(b.birthday)
+    const month = bd ? bd.month : b.birthday_month != null && b.birthday_month !== '' ? int(b.birthday_month) : null
     if (month != null && !(month >= 1 && month <= 12)) throw new L.Refusal('Pick a birthday month')
+    const locked = 'Your birthday is already set — ask us if it needs changing'
+    if (m.birthday_month && month && month !== m.birthday_month) throw new L.Refusal(locked)
+    if (m.birthday_day && bd && bd.day !== m.birthday_day) throw new L.Refusal(locked)
+    if (b.region != null && !L.REGIONS[b.region]) throw new L.Refusal('Pick where you live from the list')
     await db.query(
-      `update loyalty_members set name = coalesce($2, name), opt_in = coalesce($3, opt_in), birthday_month = coalesce(birthday_month, $4) where id = $1`,
-      [m.id, b.name != null ? text(b.name, 120) || null : null, typeof b.opt_in === 'boolean' ? b.opt_in : null, month])
+      `update loyalty_members set name = coalesce($2, name), opt_in = coalesce($3, opt_in), birthday_month = coalesce(birthday_month, $4),
+              birthday_day = coalesce(birthday_day, $5), region = coalesce($6, region) where id = $1`,
+      [m.id, b.name != null ? text(b.name, 120) || null : null, typeof b.opt_in === 'boolean' ? b.opt_in : null, month, bd ? bd.day : null, b.region || null])
     ok(res, await L.summary(m.id))
   } catch (e) { fail(res, e, 'update') }
 })
@@ -151,9 +157,12 @@ router.post('/admin/member/:id', staffOnly, async (req, res) => {
     const b = req.body || {}
     const month = b.birthday_month === '' || b.birthday_month == null ? null : int(b.birthday_month)
     if (month != null && !(month >= 1 && month <= 12)) throw new L.Refusal('Pick a birthday month')
+    const dayN = b.birthday_day === '' || b.birthday_day == null || month == null ? null : int(b.birthday_day)
+    if (dayN != null && !(dayN >= 1 && dayN <= new Date(Date.UTC(2024, month, 0)).getUTCDate())) throw new L.Refusal('That day is not in that month')
+    if (b.region != null && b.region !== '' && !L.REGIONS[b.region]) throw new L.Refusal('Pick a region from the list')
     await db.query(
-      `update loyalty_members set name = $2, birthday_month = $3, opt_in = $4, note = $5, closed = $6 where id = $1`,
-      [req.params.id, text(b.name, 120) || null, month, !!b.opt_in, text(b.note, 500) || null, !!b.closed])
+      `update loyalty_members set name = $2, birthday_month = $3, birthday_day = $4, region = coalesce($5, region), opt_in = $6, note = $7, closed = $8 where id = $1`,
+      [req.params.id, text(b.name, 120) || null, month, dayN, b.region || null, !!b.opt_in, text(b.note, 500) || null, !!b.closed])
     ok(res, await L.summary(req.params.id))
   } catch (e) { fail(res, e, 'member update') }
 })

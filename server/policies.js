@@ -57,7 +57,7 @@ const GUARDS = {
   // Not `notes`: that is where staff write about a customer, and a shopper
   // must not be able to rewrite what the shop has noted about them.
   customers: guard(
-    ['id', 'name', 'phone', 'email', 'address', 'landmark', 'news_opt_in'],
+    ['id', 'name', 'phone', 'email', 'address', 'landmark', 'news_opt_in', 'dob'],
   ),
 
   // A review is written by a stranger and read by everyone, so it waits for
@@ -72,11 +72,11 @@ const GUARDS = {
   ),
 
   customer_profiles: guard(
-    ['id', 'email', 'full_name', 'phone', 'island', 'address', 'landmark', 'notes', 'updated_at'],
+    ['id', 'email', 'full_name', 'phone', 'island', 'address', 'landmark', 'notes', 'updated_at', 'dob', 'news_opt_in', 'region'],
   ),
 
   // A shopper's saved delivery addresses; user_id is pinned by the `own` rule
-  customer_addresses: guard(['label', 'island', 'address', 'landmark', 'is_default']),
+  customer_addresses: guard(['label', 'island', 'address', 'landmark', 'is_default', 'kind', 'boat_name', 'boat_phone', 'boat_spot']),
 }
 
 const TABLES = {
