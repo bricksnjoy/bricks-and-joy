@@ -673,7 +673,7 @@ export const ACCOUNT_CSS = `
   .acctp-lower .acctp-panel, .acctp-lower .acctp-row{ background:#f4f4f2; border:none; border-radius:0; }
   .acctp-lower .acctp-panel{ padding:30px 32px; }
   .acctp-lower .acctp-row{ padding:30px 32px; }
-  .acctp-lower .acctp-row:hover{ background:#eeeeeb; }
+  @media(hover:hover){ .acctp-lower .acctp-row:hover{ background:#eeeeeb; } }
   .acctp-lower .acctp-panel-h, .acctp-lower .acctp-row .t{ font-size:16px; font-weight:900; text-transform:uppercase; letter-spacing:0; color:#0d1b2a; transform:scaleY(1.12); transform-origin:left; }
   .acctp-lower .ord{ border-bottom-color:#e4e1db; }
   .rv-open{ display:flex; align-items:center; gap:7px; width:100%; margin:2px 0 10px; padding:10px 12px; background:#fff; border:1px dashed #cfc6b8; font:inherit; font-size:12.5px; font-weight:600; color:#0d1b2a; cursor:pointer; text-align:left; transition:border-color .15s, background .15s; }
@@ -699,20 +699,22 @@ export const ACCOUNT_CSS = `
   .acc-card{ background:#f4f4f2; padding:30px 32px; }
   .acc-card-h{ font-size:16px; font-weight:900; text-transform:uppercase; color:#0d1b2a; transform:scaleY(1.12); transform-origin:left; }
   .acc-link{ width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px; background:#f4f4f2; border:none; padding:30px 32px; cursor:pointer; text-align:left; font-family:inherit; }
-  .acc-link:hover{ background:#eeeeeb; }
+  @media(hover:hover){ .acc-link:hover{ background:#eeeeeb; } }
   .acc-link .s{ font-size:12.5px; color:#555; margin-top:8px; }
   .acc-col{ display:flex; flex-direction:column; gap:14px; }
   .acc-m{ display:none !important; }
   @media(max-width:880px){
     .acc-d{ display:none; }
     .acc-m{ display:flex !important; }
-    .acctp-lower{ background:#fff; padding:0 0 40px !important; gap:0 !important; }
-    .acc-col{ gap:0; border-top:1px solid #e6e3de; margin:0 20px; }
-    .acc-col .acc-link, .acc-col .acctp-panel, .acc-col .acctp-row{ background:#fff !important; padding:24px 8px !important; }
-    .acc-col .acctp-panel{ padding:0 !important; }
+    .acctp-lower{ background:#fff; padding:0 0 40px !important; gap:0 !important; max-width:none !important; }
+    /* phones: one plain list, the same as the Rewards / Points rows above it */
+    .acc-col{ gap:0; margin:0; }
+    .acc-col .acc-link, .acc-col .acctp-row{ background:#fff !important; padding:24px 28px !important; border-bottom:1px solid #f0eeea; box-shadow:none !important; }
     .acc-col .acc-link .s, .acc-col .acctp-row .s{ display:none; }
-    .acc-col .acc-card-h, .acc-col .acctp-row .t{ font-size:18px !important; }
+    .acc-col .acc-card-h, .acc-col .acctp-row .t{ font-size:16px !important; font-weight:600 !important; text-transform:none !important; transform:none !important; letter-spacing:0 !important; color:#111; }
+    .acc-col .acctp-row .t{ color:#E24B4A !important; }
     .acc-col svg{ color:#bbb; }
+    .acc-col .acctp-row svg{ color:#E24B4A; }
   }
   .joy-join{ text-align:left; max-width:440px; margin:0 auto; }
   .joy-kicker{ font-size:11px; font-weight:800; letter-spacing:1.4px; text-transform:uppercase; color:#b8740a; }

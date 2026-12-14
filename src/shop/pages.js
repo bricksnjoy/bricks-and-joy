@@ -1966,7 +1966,7 @@ export function AccountPage() {
             </button>
           )}
           <button className="acctp-panel acctp-row" onClick={signOut}>
-            <div><div className="t" style={{ color: '#E24B4A' }}>SIGN OUT</div><div className="s">{/@phone\./.test(user.email || '') ? user.user_metadata?.phone || '' : user.email}</div></div>
+            <div><div className="t" style={{ color: '#E24B4A' }}>Sign out</div><div className="s">{/@phone\./.test(user.email || '') ? user.user_metadata?.phone || '' : user.email}</div></div>
             <LogOut size={17} color="#E24B4A" />
           </button>
         </div>

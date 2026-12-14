@@ -683,7 +683,7 @@ export function ShopStyles() {
     .sh-badge{ position:absolute; top:-3px; right:-3px; background:#FFA500; color:#fff; font-size:10.5px; font-weight:800; min-width:18px; height:18px; border-radius:99px; display:flex; align-items:center; justify-content:center; padding:0 4px; border:2px solid #fff; }
     .sh-mobilenav{ display:none; flex-direction:column; padding:6px 14px 12px; border-top:1px solid #f0ebe3; background:#fff; }
     .sh-mobilenav button{ text-align:left; background:none; border:none; padding:11px 6px; font-size:14.5px; font-weight:600; color:#0d1b2a; cursor:pointer; border-bottom:1px solid #f6f2ec; }
-    @media(max-width:820px){ .sh-nav{ display:none; } .sh-burger{ display:flex; } .sh-mobilenav{ display:flex; } }
+    @media(max-width:820px){ .sh-head{ background:#fff; backdrop-filter:none; } .sh-nav{ display:none; } .sh-burger{ display:flex; } .sh-mobilenav{ display:flex; } }
     @media(max-width:560px){ .sh-logo span:last-child{ display:none; } }
 
     /* layout */
@@ -1281,7 +1281,7 @@ export function ShopStyles() {
     }
     .acctp-mmenu{ display:none; }
     @media(max-width:880px){
-      .acctp-mmenu{ display:block; background:#fff; padding:6px 0; }
+      .acctp-mmenu{ display:block; background:#fff; padding:6px 0 0; }
       .acctp-mmenu button{ width:100%; display:flex; justify-content:space-between; align-items:center; background:none; border:none; border-bottom:1px solid #f0eeea; padding:24px 28px; font-family:inherit; font-size:16px; font-weight:600; color:#111; cursor:pointer; text-align:left; }
       .acctp-mmenu button svg{ color:#bbb; }
     }
@@ -1290,7 +1290,7 @@ export function ShopStyles() {
     .acctp-panel{ background:#fff; border:1px solid #f0ebe3; border-radius:14px; padding:26px 28px; }
     .acctp-panel-h{ font-size:14px; font-weight:800; letter-spacing:0.5px; color:#0d1b2a; margin-bottom:6px; }
     .acctp-row{ width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:24px 28px; border:none; background:#fff; cursor:pointer; text-align:left; font-family:inherit; }
-    .acctp-row:hover{ background:#faf9f6; }
+    @media(hover:hover){ .acctp-row:hover{ background:#faf9f6; } }
     .acctp-row .t{ font-size:13.5px; font-weight:800; letter-spacing:0.5px; color:#0d1b2a; }
     .acctp-row .s{ font-size:12.5px; color:#8a8278; margin-top:2px; }
 
@@ -1323,9 +1323,13 @@ export function ShopStyles() {
     .acc-col > *:nth-child(2){ animation-delay:.05s; } .acc-col > *:nth-child(3){ animation-delay:.1s; }
     .acc-col > *:nth-child(4){ animation-delay:.15s; } .acc-col > *:nth-child(5){ animation-delay:.2s; } .acc-col > *:nth-child(6){ animation-delay:.25s; }
     .acc-link, .acctp-row, .acctp-menu button, .acctp-mmenu button{ transition:background-color .2s, transform .15s, box-shadow .2s; }
-    .acc-link:hover, .acctp-row:hover{ box-shadow:0 6px 18px rgba(0,0,0,.06); }
     .acc-link svg, .acctp-row svg, .acctp-mmenu svg{ transition:transform .2s; }
-    .acc-link:hover svg, .acctp-row:hover svg, .acctp-mmenu button:hover svg{ transform:translateX(4px); }
+    /* only where there is a mouse: on a phone a tap leaves :hover stuck on */
+    @media(hover:hover){
+      .acc-link:hover, .acctp-row:hover{ box-shadow:0 6px 18px rgba(0,0,0,.06); }
+      .acc-link:hover svg, .acctp-row:hover svg, .acctp-mmenu button:hover svg{ transform:translateX(4px); }
+    }
+    .acc-link:active, .acctp-row:active, .acctp-mmenu button:active{ background-color:#f7f6f3 !important; }
     .acc-link:active, .acctp-row:active, .acctp-menu button:active, .acctp-mmenu button:active{ transform:scale(.985); }
     .sq-btn, .sh-authbtn, .sh-google, .joy-btn{ transition:opacity .15s, transform .12s, background-color .2s; }
     .sq-btn:active:not(:disabled), .sh-authbtn:active:not(:disabled), .sh-google:active, .joy-btn:active:not(:disabled){ transform:scale(.97); }
