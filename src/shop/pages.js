@@ -1930,23 +1930,26 @@ export function AccountPage() {
       })()}
 
       {/* phones: the hero menu sits under the hero as plain rows */}
-      <div className="acctp-mmenu">
-        {club && joy.member ? <>
-          <button onClick={() => navigate('/account/rewards')}>Rewards <ChevronRight size={17} /></button>
-          <button onClick={() => navigate('/account/points')}>Points history <ChevronRight size={17} /></button>
-          <button onClick={() => navigate('/account/overview')}>{club.club} overview <ChevronRight size={17} /></button>
-        </> : <>
-          <button onClick={go('acctp-orders')}>Orders <ChevronRight size={17} /></button>
-          <button onClick={() => navigate('/account/details')}>My details <ChevronRight size={17} /></button>
-          <button onClick={() => navigate('/account/addresses')}>Address book <ChevronRight size={17} /></button>
-        </>}
-      </div>
+      {/* phones: the club's own pages, in the tier's colour, set apart from
+          the account rows below */}
+      {club && joy.member && (() => {
+        const lvl = Math.max(0, joy.member.tierIndex || 0)
+        return (
+          <div className={'acctp-mmenu' + (lvl > 0 ? ' dark' : '')} style={{ background: tierLook(lvl).bg }}>
+            <div className="mm-lbl">{club.club.toUpperCase()}</div>
+            <button onClick={() => navigate('/account/rewards')}><span className="mm-i"><Gift size={17} /></span>Rewards <ChevronRight size={17} /></button>
+            <button onClick={() => navigate('/account/points')}><span className="mm-i"><Clock size={17} /></span>Points history <ChevronRight size={17} /></button>
+            <button onClick={() => navigate('/account/overview')}><span className="mm-i"><Sparkles size={17} /></span>{club.club} overview <ChevronRight size={17} /></button>
+          </div>
+        )
+      })()}
 
       {/* lower: orders · address book, refer a friend, details, sign out */}
       <div className="acctp-lower">
         <div className="acc-d"><OrdersPanel orders={orders} joy={joy} navigate={navigate} /></div>
 
         <div className="acc-col">
+          <div className="acc-lbl">ACCOUNT</div>
           <button className="acc-link acc-m" onClick={() => navigate('/account/orders')}>
             <div><div className="acc-card-h">Orders</div></div>
             <ChevronRight size={18} />
