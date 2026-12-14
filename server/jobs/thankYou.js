@@ -24,17 +24,27 @@ function build({ name, invoice, toys, member, rules, biz }) {
   const pts = member ? Number(rules.actions?.review) || 0 : 0
   const club = rules.club || 'Joy Club'
   const F = C.FONT
+  const step = (n, line) => `<tr>
+          <td valign="top" width="38" style="padding:0 0 12px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td align="center" width="28" height="28" bgcolor="${C.INK}" style="background:${C.INK};border-radius:14px;font-family:${F};font-size:14px;font-weight:900;color:${C.SUN}">${n}</td></tr></table></td>
+          <td valign="top" style="padding:4px 0 12px;font-family:${F};font-size:16px;line-height:1.45;color:${C.INK};font-weight:600">${line}</td></tr>`
   const review = member ? `
-  <tr><td class="px" style="padding:30px 32px 0">
+  <tr><td class="px" style="padding:32px 32px 0">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${C.SUN}" style="background:${C.SUN};border-radius:18px">
-      <tr><td style="padding:28px 24px 6px;text-align:center;font-family:${F}">
-        <div style="font-size:11px;letter-spacing:2.5px;font-weight:800;color:#5a3a00">${esc(club.toUpperCase())}</div>
-        <div style="font-size:26px;font-weight:900;color:${C.INK};padding-top:8px;line-height:1.15;text-transform:uppercase">Built it? Show us!</div>
-        <div style="font-size:15px;color:#2b2105;line-height:1.6;padding-top:10px">Once it’s built, rate it and take a picture of the final product${pts ? ` — and get <b>${pts} ${esc(rules.points_name || 'points')}</b>` : ''}. One for each toy you bought.</div>
+      <tr><td style="padding:28px 24px 4px;text-align:center;font-family:${F}">
+        <div style="font-size:12px;letter-spacing:2.5px;font-weight:800;color:${C.INK}">${esc(club.toUpperCase())}</div>
+        <div style="font-size:28px;font-weight:900;color:${C.INK};padding-top:8px;line-height:1.1;text-transform:uppercase">Review it &amp; get ${pts ? `+${pts}` : 'points'}</div>
+        <div style="font-size:16px;color:${C.INK};line-height:1.5;padding-top:10px">Tell us how the build went and show us the finished set${pts ? ` — we’ll add <b>${pts} ${esc(rules.points_name || 'points')}</b> for each toy you review` : ''}.</div>
       </td></tr>
-      <tr><td style="padding:18px 24px 26px" align="center">
-        <table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${C.INK}" style="background:${C.INK};border-radius:999px">
-          <a href="${esc(orderLink)}" style="display:block;padding:14px 28px;font-family:${F};font-size:14px;font-weight:800;letter-spacing:1.2px;color:#fff;text-decoration:none;text-transform:uppercase">Review with a photo${pts ? ` · +${pts}` : ''}</a>
+      <tr><td style="padding:18px 26px 0">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+          ${step(1, 'Build your set')}
+          ${step(2, 'Click the <b>Write a review</b> button below')}
+          ${step(3, 'Give it stars and take a picture of the final product')}
+        </table>
+      </td></tr>
+      <tr><td style="padding:10px 24px 28px" align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" bgcolor="${C.INK}" style="background:${C.INK};border-radius:999px">
+          <a href="${esc(orderLink)}" style="display:block;padding:16px 20px;font-family:${F};font-size:15px;font-weight:800;letter-spacing:1.2px;color:#fff;text-decoration:none;text-transform:uppercase">Write a review${pts ? ` · +${pts}` : ''}</a>
         </td></tr></table>
       </td></tr>
     </table>
@@ -44,13 +54,13 @@ function build({ name, invoice, toys, member, rules, biz }) {
   <tr><td class="px" align="center" style="padding:34px 32px 0;font-family:${F}">
     <div style="font-size:12px;letter-spacing:2.5px;font-weight:700;color:${C.SUN}">DELIVERED · ${esc(invoice)}</div>
     <div class="hx" style="font-size:44px;line-height:1;font-weight:900;color:#fff;padding-top:12px;text-transform:uppercase;letter-spacing:-.5px">Thank you, ${esc(first(name))}!</div>
-    <div style="font-size:16px;color:${C.MUTED};line-height:1.6;padding-top:14px">Your order is with you and all paid up. We hope it brings lots of joy — happy building!</div>
+    <div style="font-size:17px;color:${C.MUTED};line-height:1.6;padding-top:14px">Your order is with you and all paid up. We hope it brings lots of joy — happy building!</div>
   </td></tr>
   ${toys.length ? `<tr><td class="px" style="padding:28px 27px 0">${tiles(toys)}</td></tr>` : ''}
   ${review}
   <tr><td class="px" align="center" style="padding:40px 32px 0;font-family:${F}">
     <div style="font-size:26px;font-weight:900;color:#fff;text-transform:uppercase;line-height:1.1">Ready for the next build?</div>
-    <div style="font-size:15px;color:${C.MUTED};padding-top:10px;line-height:1.6">New sets land all the time — come and see what’s just arrived.</div>
+    <div style="font-size:17px;color:${C.MUTED};padding-top:10px;line-height:1.6">New sets land all the time — come and see what’s just arrived.</div>
   </td></tr>
   <tr><td class="px" style="padding:22px 32px 0">${button(`${site}/new-arrivals`, 'New arrivals')}</td></tr>
   <tr><td class="px" style="padding:12px 32px 0">${button(`${site}/products`, 'Shop all toys', { outline: true })}</td></tr>`
@@ -64,7 +74,7 @@ function build({ name, invoice, toys, member, rules, biz }) {
     `Thank you, ${first(name)}!`, '',
     `Your order ${invoice} is delivered and paid. We hope it brings lots of joy — happy building!`, '',
     ...toys.map(t => `• ${t.name}`), '',
-    member ? `Built it? Rate it and take a picture of the final product${pts ? ` for ${pts} ${rules.points_name || 'points'}` : ''} — one for each toy you bought:\n${orderLink}\n` : '',
+    member ? `Review it: build your set, click the link below, give it stars and take a picture of the final product${pts ? ` for ${pts} ${rules.points_name || 'points'}` : ''} — one for each toy you bought:\n${orderLink}\n` : '',
     `New arrivals: ${site}/new-arrivals`, '',
     shopName,
   ].filter((x, i, a) => !(x === '' && a[i - 1] === '')).join('\n')

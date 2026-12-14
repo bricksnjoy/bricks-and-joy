@@ -154,6 +154,27 @@ def main():
     with open(MANIFEST, 'w') as fh:
         json.dump(made, fh, indent=1)
         fh.write('\n')
+    emails(made)
+
+
+# Emails get a small PNG of each: Outlook shows no WebP. The server reads
+# which picture goes with which photo from server/lib/emailCutouts.json.
+def emails(made):
+    folder = os.path.join(OUT, 'email')
+    os.makedirs(folder, exist_ok=True)
+    out = {}
+    for url, e in made.items():
+        name = e['sm'].rsplit('/', 1)[1].rsplit('.', 1)[0] + '.png'
+        im = Image.open(os.path.join(OUT, 'sm', e['sm'].rsplit('/', 1)[1])).convert('RGBA')
+        im.thumbnail((360, 360), Image.LANCZOS)
+        im.quantize(colors=256, method=Image.FASTOCTREE).save(os.path.join(folder, name), optimize=True)
+        out[url] = '/cutouts/email/' + name
+    for f in os.listdir(folder):
+        if f not in {v.rsplit('/', 1)[1] for v in out.values()}:
+            os.remove(os.path.join(folder, f))
+    with open(os.path.join(os.path.dirname(__file__), '..', 'server', 'lib', 'emailCutouts.json'), 'w') as fh:
+        json.dump(out, fh, indent=1)
+        fh.write('\n')
 
 
 if __name__ == '__main__':
