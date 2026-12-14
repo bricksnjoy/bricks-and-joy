@@ -252,7 +252,11 @@ export default function Shop() {
           </div>
         )}
         <Header />
-        <main className="sh-main"><Page /></main>
+        <main className="sh-main">
+          {/* a new page eases in; the account's own pages animate inside it, so
+              moving between them doesn't reload the account */}
+          <div key={loc.path.startsWith('/account') ? '/account' : loc.path} className="sh-pg"><Page /></div>
+        </main>
         <Footer />
         <CartDrawer />
       </div>

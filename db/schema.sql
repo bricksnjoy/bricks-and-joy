@@ -1359,3 +1359,14 @@ update site_settings set data = jsonb_set(
          'in your birthday month', 'on your birthday')::jsonb else data end,
     '{loyalty_rates_2026_12}', 'true')
   where id = 1 and not (data ? 'loyalty_rates_2026_12');
+
+-- Sign-up confirmation by a 6-digit code from the email, typed into the shop.
+-- One live code per account (a new email replaces it), stored hashed, good for
+-- 30 minutes and five tries. The link in the same email still works too.
+create table if not exists email_codes (
+  user_id    uuid primary key references app_users(id) on delete cascade,
+  code_hash  text not null,
+  expires_at timestamptz not null,
+  attempts   int not null default 0,
+  created_at timestamptz default now()
+);

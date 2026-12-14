@@ -104,24 +104,61 @@ If it wasn't you, you can ignore this. Nobody can get into your account from tha
 })
 
 // ── confirming the address ──────────────────────────────────────────────────
+// The email carries a 6-digit code to type into the sign-up page, and the old
+// link as well. Only needed once: a confirmed account logs in with its password.
+const CODE_MINUTES = 30, CODE_TRIES = 5
+const emailCodeHash = (userId, code) => crypto.createHmac('sha256', process.env.JWT_SECRET || 'x').update(`email:${userId}:${code}`).digest('hex')
+
 async function sendVerification(user, req) {
   const token = await auth.createVerificationToken(user.id)
   const base = safeReturnTo(req.body?.redirectTo)
   const link = `${base}${base.includes('?') ? '&' : '?'}verify_token=${encodeURIComponent(token)}`
+  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
+  await db.query(
+    `insert into email_codes (user_id, code_hash, expires_at, attempts) values ($1, $2, $3, 0)
+     on conflict (user_id) do update set code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0, created_at = now()`,
+    [user.id, emailCodeHash(user.id, code), new Date(Date.now() + CODE_MINUTES * 60_000)])
   await sendEmail({
     to: user.email,
-    subject: "Confirm your Brick's & Joy account",
+    subject: `${code} is your Brick's & Joy code`,
     text: `Welcome to Brick's & Joy!
 
-Open this link to finish creating your account:
+Your code to finish creating your account: ${code}
+
+Type it into the sign-up page. It works for ${CODE_MINUTES} minutes.
+
+Or open this link instead:
 ${link}
 
-The link works for ${auth.VERIFY_TTL_HOURS} hours. If you didn't sign up, you can ignore this email — the account cannot be used until somebody opens that link.`,
+If you didn't sign up, you can ignore this email — the account cannot be used until somebody enters that code.`,
     html: `<p>Welcome to Brick's &amp; Joy!</p>
-           <p><a href="${link}">Confirm your account</a></p>
-           <p>The link works for ${auth.VERIFY_TTL_HOURS} hours. If you didn't sign up, you can ignore this email — the account cannot be used until somebody opens that link.</p>`,
+           <p>Your code to finish creating your account:</p>
+           <p style="font-size:30px;font-weight:800;letter-spacing:6px;margin:10px 0">${code}</p>
+           <p>Type it into the sign-up page. It works for ${CODE_MINUTES} minutes.</p>
+           <p style="color:#777">Or <a href="${link}">confirm your account with this link</a>.</p>
+           <p style="color:#777">If you didn't sign up, you can ignore this email — the account cannot be used until somebody enters that code.</p>`,
   }).catch(e => console.error('[auth] could not send verification:', e.message))
 }
+
+// The code from the email: right, and the account is confirmed and signed in
+router.post('/verify-code', tight, async (req, res) => {
+  const code = String(req.body?.code || '').replace(/\D/g, '')
+  const user = await auth.findUserByEmail(req.body?.email)
+  const wrong = () => no(res, 400, 'That code isn’t right — check the email, or send a new code')
+  if (!user || code.length !== 6) return wrong()
+  if (auth.isConfirmed(user)) return no(res, 400, 'This account is already confirmed — log in with your password')
+  const { rows } = await db.query(
+    `update email_codes set attempts = attempts + 1 where user_id = $1 returning code_hash, expires_at, attempts`, [user.id])
+  const c = rows[0]
+  if (!c) return wrong()
+  if (new Date(c.expires_at) < new Date() || c.attempts > CODE_TRIES) return no(res, 400, 'That code has expired — send a new one')
+  const a = Buffer.from(c.code_hash), b = Buffer.from(emailCodeHash(user.id, code))
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return wrong()
+  await db.query('delete from email_codes where user_id = $1', [user.id])
+  await db.query('update app_users set confirmed_at = coalesce(confirmed_at, now()) where id = $1', [user.id])
+  const session = await auth.createSession(await auth.findUserById(user.id), req.get('user-agent'))
+  return ok(res, { user: session.user, session })
+})
 
 router.post('/verify', tight, async (req, res) => {
   const userId = await auth.consumeVerificationToken(req.body?.token)

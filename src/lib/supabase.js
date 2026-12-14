@@ -491,6 +491,14 @@ const auth = {
     return { data: { user: data.user, session: data.session || null }, error: null }
   },
 
+  // The 6-digit code from the sign-up email: confirms the account and signs in
+  async verifyEmailCode({ email, code }) {
+    const { data, error } = await apiFetch('/auth/verify-code', { body: { email, code } })
+    if (error) return { data: { user: null, session: null }, error }
+    setSession(data.session, 'SIGNED_IN')
+    return { data: { user: data.user, session: data.session }, error: null }
+  },
+
   // Another copy of the confirmation email.
   async resendConfirmation(email) {
     const { error } = await apiFetch('/auth/resend', {

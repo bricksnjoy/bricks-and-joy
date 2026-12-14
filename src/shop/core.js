@@ -1313,6 +1313,25 @@ export function ShopStyles() {
     .acct-grid{ display:grid; grid-template-columns:1fr 1fr; gap:20px; align-items:start; }
     @media(max-width:820px){ .acct-grid{ grid-template-columns:1fr; } }
 
+    /* motion: pages and panels ease in, rows and buttons answer a press */
+    @keyframes bnjIn{ from{ opacity:0; transform:translateY(16px); } to{ opacity:1; transform:none; } }
+    @keyframes bnjFade{ from{ opacity:0; } to{ opacity:1; } }
+    .sh-pg, .pg-in{ animation:bnjIn .5s cubic-bezier(.2,.75,.25,1) both; }
+    .acctp-hero{ animation:bnjFade .6s ease both; }
+    .acctp-char svg{ animation:bnjIn .7s .15s cubic-bezier(.2,.75,.25,1) both; }
+    .acc-col > *{ animation:bnjIn .5s cubic-bezier(.2,.75,.25,1) both; }
+    .acc-col > *:nth-child(2){ animation-delay:.05s; } .acc-col > *:nth-child(3){ animation-delay:.1s; }
+    .acc-col > *:nth-child(4){ animation-delay:.15s; } .acc-col > *:nth-child(5){ animation-delay:.2s; } .acc-col > *:nth-child(6){ animation-delay:.25s; }
+    .acc-link, .acctp-row, .acctp-menu button, .acctp-mmenu button{ transition:background-color .2s, transform .15s, box-shadow .2s; }
+    .acc-link:hover, .acctp-row:hover{ box-shadow:0 6px 18px rgba(0,0,0,.06); }
+    .acc-link svg, .acctp-row svg, .acctp-mmenu svg{ transition:transform .2s; }
+    .acc-link:hover svg, .acctp-row:hover svg, .acctp-mmenu button:hover svg{ transform:translateX(4px); }
+    .acc-link:active, .acctp-row:active, .acctp-menu button:active, .acctp-mmenu button:active{ transform:scale(.985); }
+    .sq-btn, .sh-authbtn, .sh-google, .joy-btn{ transition:opacity .15s, transform .12s, background-color .2s; }
+    .sq-btn:active:not(:disabled), .sh-authbtn:active:not(:disabled), .sh-google:active, .joy-btn:active:not(:disabled){ transform:scale(.97); }
+    .addr-form, .dt-list, .addr, .rw, .ph{ animation:bnjIn .4s cubic-bezier(.2,.75,.25,1) both; }
+    @media (prefers-reduced-motion: reduce){ .sh *, .sh-pg, .pg-in{ animation:none !important; transition:none !important; } }
+
     /* auth (sign up / log in) */
     .sh-authpage{ background:#fff; }
     .sh-footer-logo{ height:32px; width:auto; display:block; margin-bottom:14px; cursor:pointer; }

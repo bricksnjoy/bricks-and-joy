@@ -6,7 +6,7 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { uploadImage } from '../lib/uploadImage'
-import { money, num, Field } from './core'
+import { money, num, Field, useShop } from './core'
 import { netOf } from '../lib/money'
 import { CheckCircle2, Copy, Check, Gift, Upload, Package, ChevronRight, ChevronLeft, Trash2, Star, MapPin, Clock, ShoppingBag, UserRound, Mail, Camera, Users } from 'lucide-react'
 import { TierBrick, TierCards, tierLook } from './tiers'
@@ -456,7 +456,9 @@ export function AddressesPanel({ page } = {}) {
   const [list, setList] = useState([])
   const [edit, setEdit] = useState(null)   // null | {} (new) | address
   const [err, setErr] = useState('')
-  const load = () => supabase.from('customer_addresses').select('*').order('is_default', { ascending: false }).order('created_at', { ascending: true })
+  // only your own, also for a staff login (staff can read every customer's)
+  const { user } = useShop()
+  const load = () => supabase.from('customer_addresses').select('*').eq('user_id', user?.id).order('is_default', { ascending: false }).order('created_at', { ascending: true })
     .then(({ data }) => setList(data || []))
   useEffect(() => { load() }, [])
   async function save() {
@@ -467,7 +469,7 @@ export function AddressesPanel({ page } = {}) {
     if (!edit.address?.trim()) { setErr('Enter the address'); return }
     if (far && (!edit.boat_name?.trim() || !edit.boat_phone?.trim() || !edit.boat_spot?.trim())) { setErr('Add the boat’s name, phone number and where it leaves from'); return }
     const row = {
-      label: edit.label?.trim() || 'Home', kind: far ? 'island' : 'male', island: far ? edit.island.trim() : edit.island || '',
+      label: (far ? edit.island.trim() : edit.island) || 'Home', kind: far ? 'island' : 'male', island: far ? edit.island.trim() : edit.island || '',
       address: edit.address.trim(), landmark: edit.landmark?.trim() || null, is_default: !!edit.is_default || !list.length,
       boat_name: far ? edit.boat_name.trim() : null, boat_phone: far ? edit.boat_phone.trim() : null, boat_spot: far ? edit.boat_spot.trim() : null,
     }
@@ -479,14 +481,14 @@ export function AddressesPanel({ page } = {}) {
     setEdit(null); load()
   }
   async function remove(a) {
-    if (!window.confirm(`Delete “${a.label}”?`)) return
+    if (!window.confirm(`Delete this address (${[a.address, a.island].filter(Boolean).join(', ')})?`)) return
     await supabase.from('customer_addresses').delete().eq('id', a.id); load()
   }
   const rows = list.map(a => (
     <div key={a.id} className="addr">
       <MapPin size={15} color="#b8740a" />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <b>{a.label}</b>{a.is_default && <span className="addr-def">Main</span>}
+        <b>{a.island || a.label}</b>{a.is_default && <span className="addr-def">Main</span>}
         <div>{[a.address, a.island].filter(Boolean).join(', ')}{a.landmark ? ` · ${a.landmark}` : ''}</div>
         {a.kind === 'island' && <div className="addr-boat">🚤 By boat: {a.boat_name} · {a.boat_phone} · leaves from {a.boat_spot}</div>}
       </div>
@@ -502,7 +504,6 @@ export function AddressesPanel({ page } = {}) {
             onClick={() => setEdit({ ...edit, kind: k, island: k === (edit.kind || 'male') ? edit.island : '' })}><b>{t}</b><small>{d}</small></button>
         ))}
       </div>
-      <Field label="Name for it"><input value={edit.label || ''} onChange={e => setEdit({ ...edit, label: e.target.value })} placeholder="Home, Office, Grandma's…" /></Field>
       {edit.kind === 'island' ? <>
         <Field label="Island you live on"><input value={edit.island || ''} onChange={e => setEdit({ ...edit, island: e.target.value })} placeholder="Atoll and island, e.g. Th. Vilufushi" /></Field>
         <Field label="Address"><input value={edit.address || ''} onChange={e => setEdit({ ...edit, address: e.target.value })} placeholder="House / street on the island" /></Field>

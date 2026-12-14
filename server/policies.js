@@ -172,11 +172,12 @@ const TABLES = {
   // Saved delivery details. Yours and only yours.
   customer_profiles: {
     select: STAFF, insert: [], update: STAFF, delete: STAFF,
-    own: { role: 'customer', column: 'id', ops: ['select', 'insert', 'update', 'delete'] },
+    // staff shop too: their own profile, like anybody's
+    own: { role: ['customer', 'staff'], column: 'id', ops: ['select', 'insert', 'update', 'delete'] },
   },
   customer_addresses: {
     select: STAFF, insert: [], update: [], delete: STAFF,
-    own: { role: 'customer', column: 'user_id', ops: ['select', 'insert', 'update', 'delete'] },
+    own: { role: ['customer', 'staff'], column: 'user_id', ops: ['select', 'insert', 'update', 'delete'] },
   },
 }
 
@@ -226,7 +227,7 @@ function authorize(table, op, role, userId) {
   if (allowed.includes(role)) return { ok: true, guard: guardFor }
 
   const own = rule.own
-  if (own && own.role === role && own.ops.includes(op)) {
+  if (own && [].concat(own.role).includes(role) && own.ops.includes(op)) {
     if (!userId) return { ok: false, reason: 'Sign in to do that' }
     return { ok: true, force: { column: own.column, value: userId }, guard: guardFor }
   }

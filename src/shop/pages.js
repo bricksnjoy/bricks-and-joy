@@ -926,7 +926,7 @@ export function CheckoutPage() {
   const [saveAddr, setSaveAddr] = useState(true)
   useEffect(() => {
     if (!user) return
-    supabase.from('customer_addresses').select('*').order('is_default', { ascending: false }).order('created_at', { ascending: true })
+    supabase.from('customer_addresses').select('*').eq('user_id', user.id).order('is_default', { ascending: false }).order('created_at', { ascending: true })
       .then(({ data }) => setAddresses(data || []))
   }, [user])
 
@@ -983,7 +983,7 @@ export function CheckoutPage() {
       if (error || !data) throw new Error(error?.message || 'Please try again')
       if (user && saveAddr && form.address.trim() && !addresses.some(a => a.address === form.address.trim() && a.island === form.island.trim())) {
         supabase.from('customer_addresses').insert({
-          label: addresses.length ? 'Address ' + (addresses.length + 1) : 'Home', island: form.island.trim(),
+          label: form.island.trim() || 'Home', island: form.island.trim(),
           address: form.address.trim(), landmark: (!boat && form.landmark.trim()) || null, is_default: !addresses.length,
           ...(boat ? { kind: 'island', boat_name: form.boatName.trim(), boat_phone: form.boatPhone.trim(), boat_spot: form.boatSpot.trim() } : { kind: 'male' }),
         }).then(() => {}, () => {})
@@ -1104,7 +1104,7 @@ export function CheckoutPage() {
                     return (
                       <button type="button" key={a.id} className={on ? 'on' : ''}
                         onClick={() => setForm(f => ({ ...f, island: ISLANDS.includes(a.island) ? a.island : f.island, address: a.address, landmark: a.landmark || '' }))}>
-                        <b>{a.label || 'Saved'}</b><span>{[a.address, a.island].filter(Boolean).join(', ')}</span>
+                        <b>{a.island || a.label || 'Saved'}</b><span>{a.address}</span>
                       </button>
                     )
                   })}
@@ -1134,7 +1134,7 @@ export function CheckoutPage() {
                     return (
                       <button type="button" key={a.id} className={on ? 'on' : ''}
                         onClick={() => setForm(f => ({ ...f, island: a.island || '', address: a.address || '', boatName: a.boat_name || '', boatPhone: a.boat_phone || '', boatSpot: a.boat_spot || '' }))}>
-                        <b>{a.label || 'Saved'}</b><span>{[a.address, a.island].filter(Boolean).join(', ')} · 🚤 {a.boat_name}</span>
+                        <b>{a.island || a.label || 'Saved'}</b><span>{a.address} · 🚤 {a.boat_name}</span>
                       </button>
                     )
                   })}
@@ -1570,6 +1570,9 @@ export function AccountPage() {
   const [err, setErr] = useState('')
   const [info, setInfo] = useState('')
   const [needsConfirm, setNeedsConfirm] = useState(false)   // signed up but never confirmed
+  // Signed up: waiting for the 6-digit code from the email (only this once)
+  const [codeFor, setCodeFor] = useState('')
+  const [code, setCode] = useState('')
   const setA = (k, v) => { setAuth(a => ({ ...a, [k]: v })); setErr(''); setInfo('') }
   // Which sign-in ways the server offers; Google and phone only show when set up
   const [providers, setProviders] = useState({ password: true, google: false, phone: false })
@@ -1653,7 +1656,7 @@ export function AccountPage() {
     })
     setBusy(false)
     if (error) { setErr(error.message); return }
-    if (!data.session) setInfo(`Almost there! We sent a confirmation link to ${auth.email}. Click it to finish creating your account.`)
+    if (!data.session) { setCode(''); setCodeFor(auth.email.trim()) }
     // if a session came back, onAuthStateChange signs them in automatically
   }
   async function doLogin() {
@@ -1672,9 +1675,16 @@ export function AccountPage() {
   async function resendConfirmation() {
     if (!auth.email) { setErr('Enter your email first'); return }
     setBusy(true); setErr('')
-    await supabase.auth.resendConfirmation(auth.email.trim())
+    await supabase.auth.resendConfirmation(codeFor || auth.email.trim())
     setBusy(false); setNeedsConfirm(false)
-    setInfo(`Sent again — check ${auth.email.trim()} for the confirmation link.`)
+    if (codeFor) { setCode(''); setInfo('A new code is on its way.') } else { setCode(''); setCodeFor(auth.email.trim()) }
+  }
+  async function checkCode() {
+    setBusy(true); setErr(''); setInfo('')
+    const { error } = await supabase.auth.verifyEmailCode({ email: codeFor, code })
+    setBusy(false)
+    if (error) setErr(error.message)
+    // signed in: the account page takes over
   }
   async function forgot() {
     if (!auth.email) { setErr('Enter your email first, then tap Forgot password'); return }
@@ -1690,6 +1700,19 @@ export function AccountPage() {
     return (
       <div className="sh-auth">
         <Logo className="sh-auth-logo" onClick={() => navigate('/')} onError={e => { e.target.style.display = 'none' }} />
+        <div key={codeFor ? 'code' : mode} className="pg-in">
+        {codeFor ? (<>
+          <h1>Check your email</h1>
+          <p className="sub">We sent a 6-digit code to <b>{codeFor}</b>. Enter it to finish creating your account — you only need to do this once.</p>
+          <Field label="6-digit code"><input value={code} onChange={e => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setErr('') }} inputMode="numeric" autoComplete="one-time-code" autoFocus placeholder="123456" /></Field>
+          {err && <p className="sh-err">{err}</p>}
+          {info && <p className="sh-info">{info}</p>}
+          <button className="sh-authbtn" disabled={busy || code.length !== 6} onClick={checkCode}>{busy ? 'Checking…' : 'Confirm'}</button>
+          <p style={{ fontSize: 13, color: '#77706a', marginTop: 16, lineHeight: 1.6 }}>
+            Can’t find it? Check your spam folder, or <button className="sh-toggle-link" disabled={busy} onClick={resendConfirmation}>send a new code</button>.
+            <br /><button className="sh-toggle-link" onClick={() => { setCodeFor(''); setErr(''); setInfo(''); setMode('login') }}>Back to login</button>
+          </p>
+        </>) : (<>
         <h1>{signup ? 'Create your account' : 'Login'}</h1>
         <p className="sub">{signup ? 'One account to check out faster, save your details and track your orders.' : 'Log in to check out faster, save your picks & track your orders.'}</p>
 
@@ -1716,7 +1739,7 @@ export function AccountPage() {
         {needsConfirm && (
           <button type="button" onClick={resendConfirmation} disabled={busy}
             style={{ background: 'none', border: 'none', padding: 0, marginTop: 6, color: '#E24B4A', fontWeight: 700, fontSize: 13, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit' }}>
-            Send the confirmation email again
+            Email me a code to finish signing up
           </button>
         )}
         {info && <p className="sh-info">{info}</p>}
@@ -1731,6 +1754,8 @@ export function AccountPage() {
           {signup ? 'Already have an account? ' : "Don't have an account? "}
           <button className="sh-toggle-link" onClick={() => { setMode(signup ? 'login' : 'signup'); setErr(''); setInfo('') }}>{signup ? 'Log in' : 'Sign up'}</button>
         </p>
+        </>)}
+        </div>
         <p style={{ marginTop: 14 }}>
           <button className="sh-toggle-link" style={{ color: '#b8740a' }} onClick={() => navigate('/products')}>Or keep shopping as a guest →</button>
         </p>
@@ -1759,11 +1784,11 @@ export function AccountPage() {
     else if (sub === 'refer') body = <ReferPage joy={joy} navigate={navigate} />
     else if (sub === 'orders') body = <SubPage title="Orders" navigate={navigate}><OrdersPanel orders={orders} joy={joy} navigate={navigate} /></SubPage>
     else body = <SubPage title="Not found" navigate={navigate}><div className="rw-empty">That page isn’t here.</div></SubPage>
-    return <div className="acctp"><style>{ACCOUNT_CSS + TIER_CSS}</style>{pvBar}{body}</div>
+    return <div className="acctp"><style>{ACCOUNT_CSS + TIER_CSS}</style>{pvBar}<div key={sub} className="pg-in">{body}</div></div>
   }
 
   return (
-    <div className="acctp">
+    <div className="acctp pg-in">
       <style>{ACCOUNT_CSS + TIER_CSS}</style>
       {pvBar}
       {/* full-width hero in the shopper's tier colour: name & menu · points and
