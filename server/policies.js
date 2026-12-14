@@ -74,6 +74,9 @@ const GUARDS = {
   customer_profiles: guard(
     ['id', 'email', 'full_name', 'phone', 'island', 'address', 'landmark', 'notes', 'updated_at'],
   ),
+
+  // A shopper's saved delivery addresses; user_id is pinned by the `own` rule
+  customer_addresses: guard(['label', 'island', 'address', 'landmark', 'is_default']),
 }
 
 const TABLES = {
@@ -170,6 +173,10 @@ const TABLES = {
   customer_profiles: {
     select: STAFF, insert: [], update: STAFF, delete: STAFF,
     own: { role: 'customer', column: 'id', ops: ['select', 'insert', 'update', 'delete'] },
+  },
+  customer_addresses: {
+    select: STAFF, insert: [], update: [], delete: STAFF,
+    own: { role: 'customer', column: 'user_id', ops: ['select', 'insert', 'update', 'delete'] },
   },
 }
 

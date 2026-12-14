@@ -49,6 +49,11 @@ export default function Shop() {
     html.style.scrollBehavior = 'auto'; void html.offsetHeight; window.scrollTo(0, 0)
     requestAnimationFrame(() => requestAnimationFrame(() => { html.style.scrollBehavior = was }))
   }, [])
+  // A friend's Joy Club invite (/?ref=CODE) is kept until this shopper joins
+  useEffect(() => {
+    const ref = new URLSearchParams(window.location.search).get('ref')
+    if (ref && /^[A-Z0-9]{5,12}$/i.test(ref)) { try { localStorage.setItem('bnj_ref', ref.toUpperCase()) } catch { /* fine */ } }
+  }, [])
   useEffect(() => {
     const on = () => setLoc(parseLoc())
     window.addEventListener('popstate', on)

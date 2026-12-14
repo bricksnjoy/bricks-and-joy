@@ -29,13 +29,14 @@ import AuditLog from './pages/AuditLog'
 import Security from './pages/Security'
 import Storefront from './pages/Storefront'
 import WebsiteTraffic from './pages/WebsiteTraffic'
+import JoyClub from './pages/JoyClub'
 import Loans from './pages/Loans'
 import Cash from './pages/Cash'
 import {
   LayoutDashboard, ShoppingCart, Package, Users,
   DollarSign, BarChart2, Truck, ChevronDown, ChevronRight,
   LogOut, Building2, FileText, Menu, CalendarDays, Tag, BookOpen,
-  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, ClipboardList, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity
+  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, ClipboardList, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift
 } from 'lucide-react'
 
 // Catalog of every page. The sidebar layout (sections + order) is built from
@@ -44,6 +45,7 @@ const ITEMS = {
   dashboard:          { label: 'Dashboard',         icon: LayoutDashboard, render: <Dashboard /> },
   website:            { label: 'Website',           icon: Globe,           render: <Storefront /> },
   traffic:            { label: 'Website Traffic',   icon: Activity,        render: <WebsiteTraffic /> },
+  'joy-club':         { label: 'Joy Club',          icon: Gift,            render: <JoyClub /> },
   orders:             { label: 'Orders',            icon: ShoppingCart,    render: <Orders /> },
   invoices:           { label: 'Invoices',          icon: FileText,        render: <Invoices /> },
   customers:          { label: 'Customers',         icon: Users,           render: <Customers /> },
@@ -71,7 +73,7 @@ const ITEMS = {
 }
 
 const DEFAULT_NAV = [
-  { id: 'main',       section: null,             items: ['dashboard', 'website', 'traffic'] },
+  { id: 'main',       section: null,             items: ['dashboard', 'website', 'traffic', 'joy-club'] },
   { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'invoices', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
   { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'categories', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'stock-report'] },
   { id: 'accounting', section: 'Accounting',     items: ['cash', 'loans', 'future-plans', 'profit-loss', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },

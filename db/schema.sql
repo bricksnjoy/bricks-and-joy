@@ -1163,3 +1163,111 @@ create index if not exists site_errors_last_idx on site_errors(last_seen desc);
 -- the Website Traffic page say who is browsing and whose cart it is.
 alter table site_events add column if not exists user_id uuid references app_users(id) on delete set null;
 create index if not exists site_events_visitor_idx on site_events(visitor, at desc);
+
+-- ============================================================================
+-- JOY CLUB — the loyalty programme
+-- ============================================================================
+-- The rules (earn rate, voucher size, tiers, bonus points) live in
+-- site_settings.data.loyalty so the back office can change them. The programme
+-- is off until that says enabled = true; staff can try it before then.
+--
+-- A member is a mobile number. Points are never stored as a running total:
+-- every movement is a row in loyalty_ledger, and a balance is the sum of its
+-- rows, so any number on screen can be traced back to what caused it.
+
+create table if not exists loyalty_members (
+  id             uuid primary key default gen_random_uuid(),
+  phone          text unique not null,            -- 7 digits, the member's id
+  user_id        uuid unique references app_users(id) on delete set null,  -- their shop login, if any
+  name           text,
+  tier           text not null default 'smile',
+  tier_since     timestamptz default now(),
+  tier_review_at timestamptz,
+  birthday_month int check (birthday_month between 1 and 12),
+  opt_in         boolean not null default false,  -- WhatsApp / email updates
+  referral_code  text unique not null,
+  referred_by    uuid references loyalty_members(id) on delete set null,
+  joined_at      timestamptz not null default now(),
+  joined_via     text default 'shop',             -- shop | staff
+  note           text,
+  closed         boolean not null default false
+);
+
+create table if not exists loyalty_ledger (
+  id          bigserial primary key,
+  member_id   uuid not null references loyalty_members(id) on delete cascade,
+  kind        text not null,       -- order | action | reversal | voucher | expiry | adjustment
+  action      text,                -- join | profile | optin | review | showcase | referral
+  base_points int not null default 0,   -- before the tier multiplier; counts toward tiers
+  points      int not null,             -- what moved on the balance
+  status      text not null default 'active',   -- pending | active | void
+  invoice     text,
+  ref         text,                -- what caused it, so nothing is credited twice
+  available_at timestamptz,        -- pending points turn active then
+  expires_at  timestamptz,
+  note        text,
+  created_by  uuid references app_users(id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+create unique index if not exists loyalty_ledger_ref_idx on loyalty_ledger(member_id, ref) where ref is not null;
+create index if not exists loyalty_ledger_member_idx on loyalty_ledger(member_id, created_at desc);
+create index if not exists loyalty_ledger_invoice_idx on loyalty_ledger(invoice) where invoice is not null;
+
+create table if not exists loyalty_vouchers (
+  id         uuid primary key default gen_random_uuid(),
+  member_id  uuid not null references loyalty_members(id) on delete cascade,
+  code       text unique not null,
+  kind       text not null default 'amount',   -- amount (MVR) | percent
+  value      numeric(10,2) not null,
+  source     text not null,                    -- points | tier | birthday | manual
+  ref        text,
+  status     text not null default 'active',   -- active | reserved | used | expired | void
+  issued_at  timestamptz not null default now(),
+  expires_at timestamptz not null,
+  invoice    text,                             -- the order it is on
+  used_at    timestamptz,
+  note       text
+);
+create unique index if not exists loyalty_vouchers_ref_idx on loyalty_vouchers(member_id, ref) where ref is not null;
+create index if not exists loyalty_vouchers_member_idx on loyalty_vouchers(member_id, status);
+
+-- Build Showcase: a photo of a finished build, approved by staff before it earns
+create table if not exists loyalty_submissions (
+  id          uuid primary key default gen_random_uuid(),
+  member_id   uuid not null references loyalty_members(id) on delete cascade,
+  kind        text not null default 'showcase',
+  photo_url   text not null,
+  caption     text,
+  may_use     boolean not null default false,  -- the member allows it in our posts and ads
+  status      text not null default 'pending', -- pending | approved | rejected
+  reviewed_by uuid references app_users(id) on delete set null,
+  reviewed_at timestamptz,
+  created_at  timestamptz not null default now()
+);
+create index if not exists loyalty_submissions_status_idx on loyalty_submissions(status, created_at);
+
+-- A shopper's saved delivery addresses, offered at checkout
+create table if not exists customer_addresses (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references app_users(id) on delete cascade,
+  label      text,                 -- Home, Office, Grandma's…
+  island     text,
+  address    text not null,
+  landmark   text,
+  is_default boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists customer_addresses_user_idx on customer_addresses(user_id);
+
+-- One-time codes for signing in with a phone number
+create table if not exists phone_codes (
+  phone      text primary key,
+  code_hash  text not null,
+  tries      int not null default 0,
+  expires_at timestamptz not null,
+  sent_at    timestamptz not null default now()
+);
+
+-- Accounts made by signing in with a phone number (an SMS code) carry it here
+alter table app_users add column if not exists phone text;
+create unique index if not exists app_users_phone_idx on app_users(phone) where phone is not null;

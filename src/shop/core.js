@@ -1236,12 +1236,12 @@ export function ShopStyles() {
     @media(max-width:880px){ .acctp-hero{ padding:44px 0; } .acctp-hero-in{ grid-template-columns:1fr; gap:26px; text-align:center; padding:0 22px; } }
     .acctp-name{ font-size:34px; font-weight:900; letter-spacing:-0.7px; text-transform:uppercase; color:#0d1b2a; line-height:1.05; }
     .acctp-menu{ margin-top:22px; display:flex; flex-direction:column; gap:3px; max-width:320px; }
-    @media(max-width:880px){ .acctp-menu{ margin-inline:auto; } }
+    @media(max-width:880px){ .acctp-menu{ margin-inline:auto; flex-direction:row; flex-wrap:wrap; justify-content:center; gap:6px; max-width:none; } .acctp-menu button{ padding:10px 14px; border-radius:99px; font-size:11px; } }
     .acctp-menu button{ text-align:left; background:#e6ddcf; border:none; padding:15px 18px; font-weight:700; font-size:12px; letter-spacing:0.8px; text-transform:uppercase; cursor:pointer; color:#4b453f; font-family:inherit; }
     .acctp-menu button:hover{ background:#ddd2bf; }
     .acctp-pts{ text-align:center; }
     .acctp-pts .n{ font-size:70px; font-weight:900; color:#0d1b2a; letter-spacing:-3px; line-height:1; }
-    .acctp-pts .n span{ font-size:18px; font-weight:800; color:#b8740a; vertical-align:super; margin-left:4px; }
+    .acctp-pts .n span{ font-size:18px; font-weight:800; color:#b8740a; vertical-align:super; margin-left:6px; letter-spacing:0.6px; }
     .acctp-bar{ height:5px; background:#fff; border-radius:99px; overflow:hidden; margin:22px 0 8px; }
     .acctp-bar span{ display:block; height:100%; background:linear-gradient(90deg,#FFA500,#ff7a00); border-radius:99px; }
     .acctp-barlbl{ display:flex; justify-content:space-between; font-size:11.5px; font-weight:700; letter-spacing:0.4px; color:#8a7a58; }
@@ -1376,6 +1376,19 @@ export function ShopStyles() {
     .co-remove{ margin-top:8px; display:inline-flex; align-items:center; gap:5px; background:none; border:none; color:#a3948a; font-size:12.5px; cursor:pointer; font-family:inherit; padding:0; }
     .co-remove:hover{ color:#E24B4A; }
     .co-coupon{ display:flex; gap:8px; margin:6px 0 18px; }
+    .co-saved{ display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+    .co-saved button{ display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; max-width:240px; border:1px solid #d9d3c8; background:#fff; border-radius:10px; padding:9px 12px; cursor:pointer; font-family:inherit; font-size:12.5px; }
+    .co-saved button b{ font-size:12px; }
+    .co-saved button span{ color:#8a8278; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+    .co-saved button.on{ border-color:#111; box-shadow:0 0 0 1px #111; }
+    .co-joy{ border:1px solid #f0d9a8; background:#fffaf0; border-radius:10px; padding:12px 14px; margin:-6px 0 18px; font-size:13px; }
+    .co-joy-h{ font-size:11.5px; font-weight:800; letter-spacing:.5px; text-transform:uppercase; color:#b8740a; margin-bottom:8px; }
+    .co-joy-v{ display:flex; align-items:center; gap:9px; padding:6px 0; cursor:pointer; }
+    .co-joy-v input{ width:16px; height:16px; accent-color:#FFA500; }
+    .co-joy-v span{ color:#8a8278; font-size:12px; margin-left:auto; }
+    .co-joy-v.off{ opacity:.5; cursor:default; }
+    .co-joy-note{ font-size:12px; color:#b8740a; margin-top:6px; }
+    .co-joy-join button{ background:none; border:none; padding:0; color:#b8740a; font-weight:700; text-decoration:underline; cursor:pointer; font-family:inherit; font-size:13px; }
     .co-coupon input{ flex:1; min-width:0; border:1px solid #cfcbc4; border-radius:8px; padding:13px 13px; font-size:13.5px; font-family:inherit; background:#fff; outline:none; }
     .co-coupon input:focus{ border-color:#111; }
     .co-coupon button{ border:1px solid #bdb8b0; background:#eceae6; color:#555; font-weight:700; font-size:12.5px; letter-spacing:0.4px; padding:0 18px; border-radius:8px; cursor:pointer; font-family:inherit; }

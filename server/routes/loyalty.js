@@ -1,0 +1,310 @@
+// /api/loyalty — the Joy Club, for shoppers and for staff.
+//
+// The programme's tables are not reachable through the general /api/db
+// endpoint at all: every read and write goes through here, so the rules in
+// server/lib/loyalty.js are the only way points or vouchers ever move.
+
+const express = require('express')
+const rateLimit = require('express-rate-limit')
+const db = require('../db')
+const L = require('../lib/loyalty')
+
+const router = express.Router()
+
+const limit = rateLimit({
+  windowMs: 10 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false,
+  message: { data: null, error: { message: 'Too many tries — please wait a few minutes' } },
+})
+
+const ok = (res, data) => res.json({ data, error: null })
+function fail(res, e, what) {
+  if (e instanceof L.Refusal) return res.status(e.status).json({ data: null, error: { message: e.message } })
+  console.error(`[loyalty] ${what} failed:`, e.message)
+  res.status(500).json({ data: null, error: { message: 'Something went wrong — please try again' } })
+}
+const signedIn = req => (req.auth.role === 'customer' || req.auth.role === 'staff') && req.auth.userId
+const staffOnly = (req, res, next) => (req.auth.role === 'staff' ? next() : res.status(403).json({ data: null, error: { message: 'Staff only' } }))
+const text = (v, max) => String(v ?? '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, max)
+const int = v => Math.trunc(Number(v) || 0)
+
+// ── shoppers ────────────────────────────────────────────────────────────────
+
+// The rules, for the page that explains the club
+router.get('/rules', async (_req, res) => {
+  try { ok(res, L.publicRules(await L.config())) } catch (e) { fail(res, e, 'rules') }
+})
+
+// The signed-in shopper's membership. Staff see it before the club opens.
+router.get('/me', async (req, res) => {
+  try {
+    const conf = await L.config()
+    const rules = L.publicRules(conf)
+    const uid = signedIn(req)
+    if (!uid || (!conf.enabled && req.auth.role !== 'staff')) return ok(res, { rules, member: null })
+    const { rows } = await db.query('select id from loyalty_members where user_id = $1', [uid])
+    ok(res, { rules, member: rows[0] ? await L.summary(rows[0].id, conf) : null, staff: req.auth.role === 'staff' })
+  } catch (e) { fail(res, e, 'me') }
+})
+
+router.post('/join', limit, async (req, res) => {
+  try {
+    const uid = signedIn(req)
+    if (!uid) throw new L.Refusal('Sign in first', 401)
+    const conf = await L.config()
+    if (!conf.enabled && req.auth.role !== 'staff') throw new L.Refusal(`The ${conf.club} is not open yet`, 403)
+    const b = req.body || {}
+    const m = await L.join({ userId: uid, phone: b.phone, name: text(b.name, 120), birthdayMonth: b.birthday_month, optIn: !!b.opt_in, referral: text(b.referral, 20) })
+    ok(res, await L.summary(m.id, conf))
+  } catch (e) { fail(res, e, 'join') }
+})
+
+// Their own details: name, the updates switch, and the birthday month — which is
+// chosen once, so it cannot be moved around the calendar for extra discounts
+router.post('/me', limit, async (req, res) => {
+  try {
+    const uid = signedIn(req)
+    if (!uid) throw new L.Refusal('Sign in first', 401)
+    const { rows } = await db.query('select * from loyalty_members where user_id = $1', [uid])
+    const m = rows[0]
+    if (!m) throw new L.Refusal('Join first', 404)
+    const b = req.body || {}
+    const month = b.birthday_month != null && b.birthday_month !== '' ? int(b.birthday_month) : null
+    if (m.birthday_month && month && month !== m.birthday_month) throw new L.Refusal('Your birthday month is already set — ask us if it needs changing')
+    if (month != null && !(month >= 1 && month <= 12)) throw new L.Refusal('Pick a birthday month')
+    await db.query(
+      `update loyalty_members set name = coalesce($2, name), opt_in = coalesce($3, opt_in), birthday_month = coalesce(birthday_month, $4) where id = $1`,
+      [m.id, b.name != null ? text(b.name, 120) || null : null, typeof b.opt_in === 'boolean' ? b.opt_in : null, month])
+    ok(res, await L.summary(m.id))
+  } catch (e) { fail(res, e, 'update') }
+})
+
+// Build Showcase: a photo of a finished build, for staff to approve
+router.post('/showcase', limit, async (req, res) => {
+  try {
+    const uid = signedIn(req)
+    if (!uid) throw new L.Refusal('Sign in first', 401)
+    const { rows } = await db.query('select id from loyalty_members where user_id = $1 and not closed', [uid])
+    if (!rows[0]) throw new L.Refusal('Join first', 404)
+    const url = text(req.body?.photo_url, 500)
+    // Only a picture this site stored, never an address somebody typed
+    if (!/\/web-[0-9a-f-]{36}\.(jpg|png|webp|heic|heif|avif|gif)$/i.test(url)) throw new L.Refusal('Upload a photo of your build')
+    const waiting = await db.query(`select count(*)::int as n from loyalty_submissions where member_id = $1 and status = 'pending'`, [rows[0].id])
+    if (waiting.rows[0].n >= 5) throw new L.Refusal('You have 5 photos waiting already — we will look at them soon')
+    await db.query(
+      `insert into loyalty_submissions (member_id, photo_url, caption, may_use) values ($1, $2, $3, $4)`,
+      [rows[0].id, url, text(req.body?.caption, 300) || null, !!req.body?.may_use])
+    ok(res, await L.summary(rows[0].id))
+  } catch (e) { fail(res, e, 'showcase') }
+})
+
+// The vouchers this shopper can put on an order now
+router.get('/vouchers', async (req, res) => {
+  try {
+    const uid = signedIn(req)
+    const conf = await L.config()
+    if (!uid || (!conf.enabled && req.auth.role !== 'staff')) return ok(res, { vouchers: [], rules: L.publicRules(conf) })
+    const { rows } = await db.query(
+      `select v.code, v.kind, v.value, v.source, v.expires_at from loyalty_vouchers v join loyalty_members m on m.id = v.member_id
+        where m.user_id = $1 and not m.closed and v.status = 'active' and v.expires_at > now() order by v.expires_at`, [uid])
+    ok(res, { vouchers: rows, rules: L.publicRules(conf) })
+  } catch (e) { fail(res, e, 'vouchers') }
+})
+
+// ── staff ───────────────────────────────────────────────────────────────────
+
+router.get('/admin/members', staffOnly, async (req, res) => {
+  try {
+    const q = text(req.query.q, 80)
+    const digits = q.replace(/\D/g, '')
+    const { rows } = await db.query(
+      `select m.id, m.phone, m.name, m.tier, m.joined_at, m.joined_via, m.closed, u.email,
+              coalesce((select sum(points) from loyalty_ledger l where l.member_id = m.id and l.status = 'active'), 0)::int as balance,
+              coalesce((select sum(points) from loyalty_ledger l where l.member_id = m.id and l.status = 'pending'), 0)::int as pending,
+              (select count(*) from loyalty_vouchers v where v.member_id = m.id and v.status = 'active')::int as vouchers
+         from loyalty_members m left join app_users u on u.id = m.user_id
+        where ($1 = '' or m.name ilike '%' || $1 || '%' or u.email ilike '%' || $1 || '%'
+               or ($2 <> '' and m.phone like '%' || $2 || '%') or m.referral_code = upper($1))
+        order by m.joined_at desc limit 200`, [q, digits])
+    ok(res, rows)
+  } catch (e) { fail(res, e, 'members') }
+})
+
+router.get('/admin/member/:id', staffOnly, async (req, res) => {
+  try {
+    const s = await L.summary(req.params.id)
+    if (!s) throw new L.Refusal('Member not found', 404)
+    ok(res, s)
+  } catch (e) { fail(res, e, 'member') }
+})
+
+// Signing up a customer in the shop or from a DM
+router.post('/admin/join', staffOnly, limit, async (req, res) => {
+  try {
+    const b = req.body || {}
+    const m = await L.join({ phone: b.phone, name: text(b.name, 120), birthdayMonth: b.birthday_month, optIn: !!b.opt_in, via: 'staff', staffId: req.auth.userId })
+    ok(res, await L.summary(m.id))
+  } catch (e) { fail(res, e, 'staff join') }
+})
+
+router.post('/admin/member/:id', staffOnly, async (req, res) => {
+  try {
+    const b = req.body || {}
+    const month = b.birthday_month === '' || b.birthday_month == null ? null : int(b.birthday_month)
+    if (month != null && !(month >= 1 && month <= 12)) throw new L.Refusal('Pick a birthday month')
+    await db.query(
+      `update loyalty_members set name = $2, birthday_month = $3, opt_in = $4, note = $5, closed = $6 where id = $1`,
+      [req.params.id, text(b.name, 120) || null, month, !!b.opt_in, text(b.note, 500) || null, !!b.closed])
+    ok(res, await L.summary(req.params.id))
+  } catch (e) { fail(res, e, 'member update') }
+})
+
+// Points in or out by hand, always with a reason
+router.post('/admin/adjust', staffOnly, async (req, res) => {
+  try {
+    const b = req.body || {}
+    const pts = int(b.points)
+    const reason = text(b.reason, 300)
+    if (!pts) throw new L.Refusal('Enter the points to add or take away')
+    if (Math.abs(pts) > 100000) throw new L.Refusal('That is a lot of points — check the number')
+    if (!reason) throw new L.Refusal('Say why — it shows in the member’s history')
+    await L.addRow(db, {
+      member_id: b.member_id, kind: 'adjustment', base_points: b.counts_for_tier ? pts : 0, points: pts, status: 'active',
+      available_at: new Date(), expires_at: pts > 0 ? new Date(Date.now() + 365 * 86_400_000) : null,
+      note: reason, created_by: req.auth.userId,
+    })
+    ok(res, await L.summary(b.member_id))
+  } catch (e) { fail(res, e, 'adjust') }
+})
+
+// A voucher by hand: a goodwill gesture, or a replacement
+router.post('/admin/voucher', staffOnly, async (req, res) => {
+  try {
+    const b = req.body || {}
+    const conf = await L.config()
+    const kind = b.kind === 'percent' ? 'percent' : 'amount'
+    const value = Number(b.value)
+    if (!(value > 0) || (kind === 'percent' && value > 100)) throw new L.Refusal('Enter the voucher value')
+    const reason = text(b.note, 300)
+    if (!reason) throw new L.Refusal('Say why — it shows on the voucher')
+    await L.issueVoucher(db, conf, b.member_id, { kind, value, source: 'manual', days: int(b.days) || conf.voucher_days, note: reason })
+    ok(res, await L.summary(b.member_id))
+  } catch (e) { fail(res, e, 'voucher') }
+})
+
+// Use a voucher on an order taken in the shop or by DM, cancel one, or give one back
+router.post('/admin/voucher/:id', staffOnly, async (req, res) => {
+  try {
+    const action = req.body?.action
+    const { rows } = await db.query('select * from loyalty_vouchers where id = $1', [req.params.id])
+    const v = rows[0]
+    if (!v) throw new L.Refusal('Voucher not found', 404)
+    if (action === 'use') {
+      const invoice = text(req.body?.invoice, 40)
+      if (!invoice) throw new L.Refusal('Which invoice is it used on?')
+      if (v.status !== 'active') throw new L.Refusal('Only an active voucher can be used')
+      await db.query(`update loyalty_vouchers set status = 'used', used_at = now(), invoice = $2 where id = $1`, [v.id, invoice])
+    } else if (action === 'void') {
+      if (v.status === 'used') throw new L.Refusal('That voucher has been used already')
+      await db.query(`update loyalty_vouchers set status = 'void', note = coalesce(note, '') || $2 where id = $1`, [v.id, ` · cancelled by staff`])
+    } else if (action === 'restore') {
+      await db.query(`update loyalty_vouchers set status = case when expires_at < now() then 'expired' else 'active' end, invoice = null, used_at = null where id = $1`, [v.id])
+    } else throw new L.Refusal('Unknown action')
+    ok(res, await L.summary(v.member_id))
+  } catch (e) { fail(res, e, 'voucher action') }
+})
+
+router.get('/admin/queue', staffOnly, async (_req, res) => {
+  try {
+    const { rows } = await db.query(
+      `select s.*, m.name, m.phone from loyalty_submissions s join loyalty_members m on m.id = s.member_id
+        where s.status = 'pending' order by s.created_at limit 100`)
+    ok(res, rows)
+  } catch (e) { fail(res, e, 'queue') }
+})
+
+router.post('/admin/submission/:id', staffOnly, async (req, res) => {
+  try {
+    const status = req.body?.status
+    if (status !== 'approved' && status !== 'rejected') throw new L.Refusal('Approve or reject')
+    await db.query(`update loyalty_submissions set status = $2, reviewed_by = $3, reviewed_at = now() where id = $1`, [req.params.id, status, req.auth.userId])
+    if (status === 'approved') await L.quick()
+    ok(res, true)
+  } catch (e) { fail(res, e, 'submission') }
+})
+
+// What the programme owes: vouchers not yet used, and points not yet turned into vouchers
+router.get('/admin/report', staffOnly, async (_req, res) => {
+  try {
+    const conf = await L.config()
+    const one = async (sql, args = []) => (await db.query(sql, args)).rows[0]
+    const v = await one(
+      `select coalesce(sum(value) filter (where kind = 'amount' and status in ('active', 'reserved')), 0)::numeric as owed,
+              count(*) filter (where status in ('active', 'reserved'))::int as open,
+              count(*) filter (where kind = 'percent' and status = 'active')::int as birthday_open,
+              coalesce(sum(value) filter (where kind = 'amount' and status = 'used' and used_at > now() - interval '30 days'), 0)::numeric as used30,
+              count(*) filter (where status = 'used' and used_at > now() - interval '30 days')::int as used30n,
+              count(*) filter (where status = 'expired' and expires_at > now() - interval '30 days')::int as expired30n
+         from loyalty_vouchers`)
+    const p = await one(
+      `select coalesce(sum(points) filter (where status = 'active'), 0)::int as active,
+              coalesce(sum(points) filter (where status = 'pending'), 0)::int as pending
+         from loyalty_ledger`)
+    const tiers = (await db.query(`select tier, count(*)::int as n from loyalty_members where not closed group by tier`)).rows
+    const m = await one(`select count(*)::int as total, count(*) filter (where joined_at > now() - interval '30 days')::int as new30 from loyalty_members where not closed`)
+    const pts = Math.max(0, p.active)
+    ok(res, {
+      vouchersOwed: Number(v.owed), vouchersOpen: v.open, birthdayOpen: v.birthday_open,
+      used30: Number(v.used30), used30n: v.used30n, expired30n: v.expired30n,
+      pointsActive: p.active, pointsPending: p.pending,
+      pointsValue: Math.round(pts / conf.voucher_points * conf.voucher_value),
+      members: m.total, new30: m.new30, tiers,
+    })
+  } catch (e) { fail(res, e, 'report') }
+})
+
+// The programme's rules. Only the `loyalty` part of the site settings is
+// written, so this cannot undo an edit made on the Website page meanwhile.
+router.get('/admin/settings', staffOnly, async (_req, res) => {
+  try { ok(res, await L.config()) } catch (e) { fail(res, e, 'settings') }
+})
+router.post('/admin/settings', staffOnly, async (req, res) => {
+  try {
+    // Anything left out keeps its current value
+    const cur = await L.config(), body = req.body && typeof req.body === 'object' ? req.body : {}
+    const b = { ...cur, ...body, actions: { ...cur.actions, ...(body.actions || {}) } }
+    const n = (v, lo, hi) => { const x = Number(v); if (!Number.isFinite(x) || x < lo || x > hi) throw new L.Refusal('One of the numbers is out of range'); return x }
+    const tiers = (Array.isArray(b.tiers) ? b.tiers : []).map(t => ({
+      key: text(t.key, 30).toLowerCase().replace(/[^a-z0-9-]/g, '') || 'tier', name: text(t.name, 40) || 'Tier',
+      min: n(t.min, 0, 1e7), multiplier: n(t.multiplier, 1, 5), unlock: n(t.unlock, 0, 1e5), birthday: n(t.birthday, 0, 100),
+      perks: (Array.isArray(t.perks) ? t.perks : []).map(p => text(p, 120)).filter(Boolean).slice(0, 8),
+    }))
+    if (!tiers.length || tiers[0].min !== 0) throw new L.Refusal('The first tier must start at 0 points')
+    if (new Set(tiers.map(t => t.key)).size !== tiers.length) throw new L.Refusal('Two tiers have the same name')
+    const a = b.actions || {}
+    const next = {
+      enabled: !!b.enabled, club: text(b.club, 40) || 'Joy Club', points_name: text(b.points_name, 40) || 'Joy Points',
+      earn_per_mvr: n(b.earn_per_mvr, 1, 1000), voucher_points: n(b.voucher_points, 1, 1e5), voucher_value: n(b.voucher_value, 1, 1e5),
+      voucher_days: n(b.voucher_days, 1, 3650), pending_days: n(b.pending_days, 0, 90), expiry_months: n(b.expiry_months, 1, 120),
+      min_order: n(b.min_order, 0, 1e6), max_vouchers: n(b.max_vouchers, 1, 10), engagement_cap: n(b.engagement_cap, 0, 1e5),
+      actions: {
+        join: n(a.join, 0, 1e4), profile: n(a.profile, 0, 1e4), optin: n(a.optin, 0, 1e4),
+        review: n(a.review, 0, 1e4), review_per_year: n(a.review_per_year, 0, 365),
+        showcase: n(a.showcase, 0, 1e4), showcase_per_month: n(a.showcase_per_month, 0, 31),
+        referral: n(a.referral, 0, 1e5), referral_per_year: n(a.referral_per_year, 0, 365),
+      },
+      tiers,
+    }
+    await db.query(
+      `insert into site_settings (id, data) values (1, jsonb_build_object('loyalty', $1::jsonb))
+       on conflict (id) do update set data = site_settings.data || jsonb_build_object('loyalty', $1::jsonb)`,
+      [JSON.stringify(next)])
+    ok(res, await L.config())
+  } catch (e) { fail(res, e, 'save settings') }
+})
+
+// Run the nightly job now (it is safe to run any number of times)
+router.post('/admin/run', staffOnly, async (_req, res) => {
+  try { ok(res, await L.nightly()) } catch (e) { fail(res, e, 'run') }
+})
+
+module.exports = router

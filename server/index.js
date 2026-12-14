@@ -102,6 +102,7 @@ app.use('/api/storage',   require('./routes/storage'))
 app.use('/api/functions', require('./routes/functions'))
 app.use('/api/shop',      require('./routes/shop'))
 app.use('/api/visits',    require('./routes/visits'))
+app.use('/api/loyalty', require('./routes/loyalty'))
 
 app.get('/api/health', async (_req, res) => {
   try {

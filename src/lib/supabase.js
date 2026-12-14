@@ -459,6 +459,18 @@ hydrateUser()
 // .auth
 // ─────────────────────────────────────────────────────────────────────────────
 const auth = {
+  // Which ways to sign in the server can offer ({ password, google, phone })
+  providers: () => apiFetch('/auth/providers', { method: 'GET' }),
+
+  // Phone: a code by SMS, then the code signs you in (an account is made the first time)
+  sendPhoneCode: phone => apiFetch('/auth/phone/send', { body: { phone } }),
+  async signInWithPhone({ phone, code, name }) {
+    const { data, error } = await apiFetch('/auth/phone/verify', { body: { phone, code, name } })
+    if (error) return { data: { user: null, session: null }, error }
+    setSession(data.session, 'SIGNED_IN')
+    return { data: { user: data.user, session: data.session }, error: null }
+  },
+
   async signInWithPassword({ email, password }) {
     const { data, error } = await apiFetch('/auth/signin', { body: { email, password } })
     if (error) return { data: { user: null, session: null }, error }
@@ -583,6 +595,12 @@ export const supabase = {
     send: body => apiFetch('/visits', { body }),
     error: body => apiFetch('/visits/error', { body }),
     summary: days => apiFetch(`/visits/summary?days=${encodeURIComponent(days)}`, { method: 'GET' }),
+  },
+
+  // The Joy Club (server/routes/loyalty.js): get(path) reads, post(path, body) writes
+  loyalty: {
+    get: path => apiFetch(`/loyalty/${path}`, { method: 'GET' }),
+    post: (path, body = {}) => apiFetch(`/loyalty/${path}`, { body }),
   },
 
   auth,

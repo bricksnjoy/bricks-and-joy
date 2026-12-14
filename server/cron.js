@@ -8,6 +8,7 @@ const cron = require('node-cron')
 const { runCampaignReminders } = require('./jobs/campaignReminders')
 const { runMonthlyReport } = require('./jobs/monthlyReport')
 const db = require('./db')
+const loyalty = require('./lib/loyalty')
 
 const TZ = process.env.TZ || 'Indian/Maldives'
 
@@ -47,6 +48,12 @@ function start() {
     const c = await db.query("delete from site_carts where updated_at < now() - interval '90 days'")
     return { sessions: s.rowCount, resets: r.rowCount, events: v.rowCount, carts: c.rowCount }
   }), { timezone: TZ })
+
+  // Joy Club: points for newly delivered orders and approved bonuses every 15
+  // minutes; the full run (points turning active, expiry, vouchers, tiers,
+  // birthdays, emails) at 2am. Both are safe to run any number of times.
+  cron.schedule('*/15 * * * *', () => safely('loyalty-quick', loyalty.quick), { timezone: TZ })
+  cron.schedule('0 2 * * *', () => safely('loyalty-nightly', loyalty.nightly), { timezone: TZ })
 
   console.log(`[cron] scheduled (timezone ${TZ})`)
 }

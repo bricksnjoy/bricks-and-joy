@@ -27,6 +27,7 @@ const rateLimit = require('express-rate-limit')
 const db = require('../db')
 const r2 = require('../lib/r2')
 const { notifyShopper, SITE } = require('../lib/orderMail')
+const loyalty = require('../lib/loyalty')
 
 const router = express.Router()
 
@@ -169,6 +170,8 @@ function readOrder(body) {
     giftWrap: b.giftWrap === true,
     giftNote: text(b.giftNote, 500),
     coupon: text(b.coupon, 60),
+    // Joy Club voucher codes the shopper ticked
+    vouchers: (Array.isArray(b.vouchers) ? b.vouchers : []).slice(0, 5).map(v => text(v, 20)).filter(Boolean),
     payMethod: b.payMethod === 'cash' ? 'cash' : b.payMethod === 'bank' ? 'bank' : '',
     slipUrl: typeof b.slipUrl === 'string' ? b.slipUrl.slice(0, 600) : '',
     slipAmount: b.slipAmount == null || b.slipAmount === '' ? null : num(b.slipAmount),
@@ -261,7 +264,11 @@ router.post('/checkout', placeLimit, async (req, res) => {
 
     const out = await db.withTransaction(async client => {
       const { lines, subtotal } = await priceCart(client, o.items, true)
-      const { discount, applied } = await couponDiscount(client, o.coupon, subtotal)
+      const { discount: couponOff, applied } = await couponDiscount(client, o.coupon, subtotal)
+      // Joy Club vouchers come off the toys, like a coupon, and are held by the
+      // order until it is delivered (or given back if it is cancelled)
+      const joy = await loyalty.voucherDiscount(client, { userId: user, role, codes: o.vouchers, subtotal, couponApplied: !!applied })
+      const discount = round2(Math.min(subtotal, couponOff + joy.discount))
       const total = round2(Math.max(0, subtotal + wrapFee - discount))
       const invoice = await newInvoice(client)
       const orderDate = maldivesToday()
@@ -288,7 +295,8 @@ router.post('/checkout', placeLimit, async (req, res) => {
         o.giftWrap ? (wrapFee > 0 ? `Gift wrap +${money(wrapFee)}` : 'Gift wrap (free)') : '',
         o.giftWrap && o.giftNote ? `Wrapping: ${o.giftNote}` : '',
         `Delivery: ${boat ? 'Boat' : 'Within Malé area'} — free`,
-        applied ? `Coupon ${applied} −${money(discount)}` : '',
+        applied ? `Coupon ${applied} −${money(couponOff)}` : '',
+        joy.vouchers.length ? `Joy Club voucher${joy.vouchers.length > 1 ? 's' : ''} ${joy.vouchers.map(v => v.code).join(', ')} −${money(joy.discount)}` : '',
         `Amount to pay ${money(total)}`,
         slipHint,
       ].filter(Boolean).join(' · ')
@@ -361,6 +369,8 @@ router.post('/checkout', placeLimit, async (req, res) => {
         )
       }
 
+      await loyalty.reserveVouchers(client, joy.vouchers, invoice)
+
       const shown = lines.map(l => ({ name: l.name, qty: l.qty, price: l.price, line: l.line }))
       if (wrapFee > 0) shown.push({ name: 'Gift wrapping', qty: 1, price: wrapFee, line: wrapFee })
       return {
@@ -376,7 +386,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
     res.json({ data: out, error: null })
     notifyShopper(cash ? 'placed_cash' : 'placed_bank', out, conf.business || {}).catch(() => {})
   } catch (e) {
-    if (e instanceof Refusal) return res.status(e.status).json({ data: null, error: { message: e.message } })
+    if (e instanceof Refusal || e instanceof loyalty.Refusal) return res.status(e.status).json({ data: null, error: { message: e.message } })
     console.error('[shop] checkout failed:', e.message)
     res.status(500).json({ data: null, error: { message: 'We could not place your order — please try again' } })
   }

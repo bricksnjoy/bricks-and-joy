@@ -365,9 +365,69 @@ router.get('/google/callback', async (req, res) => {
   }
 })
 
-// Tells the shop whether to show the Google button at all.
+// ── phone sign-in (an SMS code) ─────────────────────────────────────────────
+// A shopper types their mobile number, gets a six-digit code by SMS and is
+// signed in — a new account is made the first time. Needs the SMS gateway
+// (MESSAGEOWL_* in server/.env); without it the shop does not offer this.
+const { sendSms } = require('../lib/sms')
+const smsConfigured = () => Boolean(process.env.MESSAGEOWL_URL && process.env.MESSAGEOWL_API_KEY)
+const phone7 = raw => {
+  let d = String(raw || '').replace(/\D/g, '')
+  if (d.length === 10 && d.startsWith('960')) d = d.slice(3)
+  return /^[379]\d{6}$/.test(d) ? d : null      // Maldivian mobiles start 7, 9 or 3
+}
+const codeHash = (p, c) => crypto.createHmac('sha256', process.env.JWT_SECRET || 'x').update(`${p}:${c}`).digest('hex')
+const smsLimit = rateLimit({
+  windowMs: 60 * 60 * 1000, max: 8, standardHeaders: true, legacyHeaders: false,
+  message: { data: null, error: { message: 'Too many codes asked for — try again in an hour' } },
+})
+
+router.post('/phone/send', smsLimit, async (req, res) => {
+  if (!smsConfigured()) return no(res, 503, 'Signing in by phone is not available yet')
+  const p = phone7(req.body?.phone)
+  if (!p) return no(res, 400, 'Enter a 7-digit Maldivian mobile number')
+  const staff = await db.query(`select 1 from app_users where phone = $1 and role = 'staff'`, [p])
+  if (staff.rows.length) return no(res, 403, 'Staff sign in to the back office with their email')
+  const { rows } = await db.query('select sent_at from phone_codes where phone = $1', [p])
+  if (rows[0] && Date.now() - new Date(rows[0].sent_at).getTime() < 60_000) return no(res, 429, 'A code was just sent — wait a minute before asking again')
+  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
+  await db.query(
+    `insert into phone_codes (phone, code_hash, tries, expires_at, sent_at) values ($1, $2, 0, now() + interval '10 minutes', now())
+     on conflict (phone) do update set code_hash = excluded.code_hash, tries = 0, expires_at = excluded.expires_at, sent_at = now()`,
+    [p, codeHash(p, code)])
+  const r = await sendSms({ to: p, message: `Bricks & Joy: your sign-in code is ${code}. It works for 10 minutes. Never share it.` })
+  if (r.error) { console.error('[auth] sms code failed:', r.error, r.detail); return no(res, 502, 'We could not send the code — please try again') }
+  return ok(res, { sent: true })
+})
+
+router.post('/phone/verify', tight, async (req, res) => {
+  const p = phone7(req.body?.phone)
+  const code = String(req.body?.code || '').replace(/\D/g, '')
+  if (!p || code.length !== 6) return no(res, 400, 'Enter the 6-digit code')
+  const { rows } = await db.query('select * from phone_codes where phone = $1', [p])
+  const row = rows[0]
+  if (!row || new Date(row.expires_at) < new Date() || row.tries >= 5) return no(res, 400, 'That code has expired — ask for a new one')
+  if (!crypto.timingSafeEqual(Buffer.from(row.code_hash), Buffer.from(codeHash(p, code)))) {
+    await db.query('update phone_codes set tries = tries + 1 where phone = $1', [p])
+    return no(res, 400, 'That code is not right')
+  }
+  await db.query('delete from phone_codes where phone = $1', [p])
+  let user = (await db.query('select * from app_users where phone = $1', [p])).rows[0]
+  if (user && user.role === 'staff') return no(res, 403, 'Staff sign in to the back office with their email')
+  if (!user) {
+    const name = String(req.body?.name || '').trim().slice(0, 120) || null
+    user = (await db.query(
+      `insert into app_users (email, role, full_name, provider, metadata, confirmed_at, phone)
+       values ($1, 'customer', $2, 'phone', $3, now(), $4) returning *`,
+      [`${p}@phone.bricksandjoy.com`, name, JSON.stringify({ full_name: name, phone: p }), p])).rows[0]
+  }
+  const session = await auth.createSession(user, req.get('user-agent'))
+  return ok(res, { user: session.user, session })
+})
+
+// Tells the shop which ways to sign in it may offer.
 router.get('/providers', (_req, res) => {
-  res.json({ data: { password: true, google: googleConfigured() }, error: null })
+  res.json({ data: { password: true, google: googleConfigured(), phone: smsConfigured() }, error: null })
 })
 
 module.exports = router

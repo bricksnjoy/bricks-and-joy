@@ -9,7 +9,7 @@ import { printHtml } from '../lib/printWindow'
 import { escapeHtml } from '../lib/escapeHtml'
 import {
   ArrowLeft, CheckCircle2, Clock, Download, Mail, MessageSquare, Upload, Gift, Truck, ShieldCheck, BatteryCharging, Boxes,
-  Sparkles, ShoppingCart, Trash2, LogOut, Star, Package, ChevronRight, Eye, EyeOff, Heart, Plus, SlidersHorizontal, X, Minus
+  Sparkles, ShoppingCart, Trash2, LogOut, Star, Package, ChevronRight, Eye, EyeOff, Heart, Plus, SlidersHorizontal, X, Minus, Phone
 } from 'lucide-react'
 import { netOf, sumNet } from '../lib/money'
 import { uploadImage, SLIP } from '../lib/uploadImage'
@@ -20,6 +20,7 @@ import { orderCategories } from '../lib/shopCategories'
 import { makeMatcher } from '../lib/shopSearch'
 import { track, trackCheckout, trackPurchase, reportError } from '../lib/visits'
 import { POLICY_PAGES, policyText, PolicyBody, DEFAULT_BUSINESS } from './policies'
+import { JoinCard, JoyPoints, JoyTier, JoyPanel, OrdersPanel, AddressesPanel, ACCOUNT_CSS } from './account'
 
 // Google "G" mark (inline so it works under the strict CSP)
 function GoogleG() {
@@ -50,12 +51,6 @@ const TILE_COLORS = ['#FFE7C2', '#D9F2E4', '#DCE9FF', '#F3E2FF', '#FFE0E0', '#E9
 function Loading() { return <div className="sh-wrap"><div className="sh-spin" /></div> }
 
 // Customer loyalty tiers (points = MVR spent). Perks are cosmetic/marketing.
-const TIERS = [
-  { name: 'Sprout', min: 0, emoji: '🌱', perks: ['Member prices', 'Order tracking'] },
-  { name: 'Star', min: 1000, emoji: '⭐', perks: ['Birthday treat', 'Early sale access'] },
-  { name: 'Super', min: 5000, emoji: '🚀', perks: ['Free gift wrapping', 'Priority delivery'] },
-  { name: 'Legend', min: 15000, emoji: '👑', perks: ['VIP support', 'Exclusive drops'] },
-]
 const ORDER_STATUS = {
   review: ['Under review', '#b8740a'], created: ['Order confirmed', '#6a1b9a'], pending: ['Pending', '#b8740a'],
   transit: ['On the way', '#1565c0'], delivered: ['Delivered', '#1D9E75'], cancelled: ['Cancelled', '#c62828'],
@@ -854,7 +849,23 @@ export function CheckoutPage() {
   const [checking, setChecking] = useState(false)
   const [placing, setPlacing] = useState(false)
 
-  const discount = applied ? num(applied.discount) : 0   // worked out by the server
+  // Joy Club vouchers the shopper can use, and the ones they ticked. The server
+  // checks them again when the order is placed; this is only the preview.
+  const [joy, setJoy] = useState({ vouchers: [], rules: null })
+  const [picked, setPicked] = useState([])
+  useEffect(() => {
+    supabase.loyalty.get('vouchers').then(({ data }) => { if (data) setJoy(data) })
+  }, [user])
+  const joyRules = joy.rules
+  const joyBlock = !joyRules ? '' : applied ? 'Vouchers can’t be used with a promo code'
+    : cartSubtotal < num(joyRules.min_order) ? `Vouchers need an order of at least ${money(joyRules.min_order)}` : ''
+  const joyOff = joyBlock ? 0 : Math.min(cartSubtotal, joy.vouchers.filter(v => picked.includes(v.code))
+    .reduce((s, v) => s + (v.kind === 'percent' ? cartSubtotal * num(v.value) / 100 : num(v.value)), 0))
+  const togglePick = v => setPicked(list => list.includes(v.code) ? list.filter(c => c !== v.code)
+    : (v.kind === 'percent' ? list.filter(c => joy.vouchers.find(x => x.code === c)?.kind !== 'percent') : list)
+      .concat(v.code).slice(-num(joyRules?.max_vouchers || 2)))
+
+  const discount = (applied ? num(applied.discount) : 0) + joyOff   // the coupon's worked out by the server
   const wrapFee = giftWrap ? GIFT_WRAP_FEE : 0
   const total = Math.max(0, cartSubtotal + wrapFee + shipFee - discount)
 
@@ -904,6 +915,15 @@ export function CheckoutPage() {
 
   const cartItems = () => cart.map(it => ({ id: it.id, qty: it.qty }))
 
+  // Saved addresses (Account → Addresses), and whether to keep this one
+  const [addresses, setAddresses] = useState([])
+  const [saveAddr, setSaveAddr] = useState(true)
+  useEffect(() => {
+    if (!user) return
+    supabase.from('customer_addresses').select('*').order('is_default', { ascending: false }).order('created_at', { ascending: true })
+      .then(({ data }) => setAddresses(data || []))
+  }, [user])
+
   // The server works the discount out from the cart itself — the browser's own
   // subtotal is never asked for.
   async function applyCoupon(code = coupon, quiet = false) {
@@ -951,9 +971,16 @@ export function CheckoutPage() {
         boatTime: form.boatTime ? new Date(form.boatTime).toISOString() : '', boatSpot: form.boatSpot,
         giftWrap: !!giftWrap, giftNote: giftNote || '',
         coupon: applied?.code || '',
+        vouchers: joyOff > 0 ? picked : [],
         payMethod, slipUrl: cash ? '' : slip?.url, slipAmount: cash ? null : slip?.amount ?? null,
       })
       if (error || !data) throw new Error(error?.message || 'Please try again')
+      if (user && saveAddr && via === 'male' && form.address.trim() && !addresses.some(a => a.address === form.address.trim() && a.island === form.island)) {
+        supabase.from('customer_addresses').insert({
+          label: addresses.length ? 'Address ' + (addresses.length + 1) : 'Home', island: form.island,
+          address: form.address.trim(), landmark: form.landmark.trim() || null, is_default: !addresses.length,
+        }).then(() => {}, () => {})
+      }
       setLastOrder({ ...data, cash })
       trackPurchase(data.invoice, data.total)
       clearCart()
@@ -1055,6 +1082,20 @@ export function CheckoutPage() {
             </div>
 
             {via === 'male' && <>
+              {/* A signed-in shopper's saved addresses: one tap fills the form */}
+              {addresses.length > 0 && (
+                <div className="co-saved">
+                  {addresses.map(a => {
+                    const on = form.address === a.address && form.island === a.island
+                    return (
+                      <button type="button" key={a.id} className={on ? 'on' : ''}
+                        onClick={() => setForm(f => ({ ...f, island: ISLANDS.includes(a.island) ? a.island : f.island, address: a.address, landmark: a.landmark || '' }))}>
+                        <b>{a.label || 'Saved'}</b><span>{[a.address, a.island].filter(Boolean).join(', ')}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
               <div className="co-field">
                 <select className={req('island')} value={form.island} onChange={set('island')} aria-label="Island">
                   <option value="">Island *</option>
@@ -1063,6 +1104,11 @@ export function CheckoutPage() {
               </div>
               <div className="co-field"><input className={req('address')} value={form.address} onChange={set('address')} autoComplete="street-address" placeholder="Address (house / street) *" /></div>
               <div className="co-field"><input value={form.landmark} onChange={set('landmark')} placeholder="Landmark (e.g. near Sifco)" /></div>
+              {user && form.address.trim() && !addresses.some(a => a.address === form.address.trim() && a.island === form.island) && (
+                <label className="co-check" style={{ margin: '-4px 0 12px' }}>
+                  <input type="checkbox" checked={saveAddr} onChange={e => setSaveAddr(e.target.checked)} /> Save this address for next time
+                </label>
+              )}
             </>}
 
             {boat && <>
@@ -1232,6 +1278,27 @@ export function CheckoutPage() {
           </div>
           {couponMsg && <div style={{ fontSize: 12, margin: '-10px 0 14px', color: applied ? '#1D9E75' : '#E24B4A', fontWeight: 600 }}>{applied ? `✓ ${applied.code} applied` : couponMsg}</div>}
 
+          {/* Joy Club vouchers — tick to use, or an invitation to join */}
+          {joyRules?.enabled && joy.vouchers.length > 0 && (
+            <div className="co-joy">
+              <div className="co-joy-h">{joyRules.club} vouchers</div>
+              {joy.vouchers.map(v => (
+                <label key={v.code} className={'co-joy-v' + (joyBlock ? ' off' : '')}>
+                  <input type="checkbox" disabled={!!joyBlock} checked={!joyBlock && picked.includes(v.code)} onChange={() => togglePick(v)} />
+                  <b>{v.kind === 'percent' ? `${num(v.value)}% off` : money(v.value)}</b>
+                  <span>{v.source === 'birthday' ? 'Birthday' : v.source === 'tier' ? 'Tier reward' : 'Voucher'} · until {new Date(v.expires_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
+                </label>
+              ))}
+              {joyBlock && <div className="co-joy-note">{joyBlock}</div>}
+            </div>
+          )}
+          {joyRules?.enabled && !user && cartSubtotal >= num(joyRules.earn_per_mvr) && (
+            <div className="co-joy co-joy-join">
+              Join the <b>{joyRules.club}</b> and earn <b>{Math.floor(cartSubtotal / num(joyRules.earn_per_mvr))} {joyRules.points_name}</b> on this order.{' '}
+              <button type="button" onClick={() => navigate('/account?next=checkout')}>Sign in or join</button>
+            </div>
+          )}
+
           <div className="co-row"><span>Subtotal</span><span>{money(cartSubtotal)}</span></div>
           {giftWrap && <div className="co-row"><span>Gift wrapping</span><span>{feeOrFree(GIFT_WRAP_FEE)}</span></div>}
           {/* Read back, so nobody pays for wrapping without seeing what they
@@ -1243,7 +1310,8 @@ export function CheckoutPage() {
             </div>
           )}
           <div className="co-row"><span>Delivery{via ? ` · ${zoneLabel}` : ''}</span><span style={{ color: '#1D9E75', fontWeight: 700 }}>FREE</span></div>
-          {discount > 0 && <div className="co-row" style={{ color: '#1D9E75' }}><span>Discount</span><span>−{money(discount)}</span></div>}
+          {discount - joyOff > 0 && <div className="co-row" style={{ color: '#1D9E75' }}><span>Discount</span><span>−{money(discount - joyOff)}</span></div>}
+          {joyOff > 0 && <div className="co-row" style={{ color: '#1D9E75' }}><span>{joyRules.club} voucher{picked.length > 1 ? 's' : ''}</span><span>−{money(joyOff)}</span></div>}
           <div className="co-tot"><span>Total</span><span><span className="usd">MVR</span>{money(total).replace('MVR ', '')}</span></div>
 
           {/* Where it is going, as it will be saved against the customer — so a
@@ -1468,6 +1536,37 @@ export function AccountPage() {
   const [info, setInfo] = useState('')
   const [needsConfirm, setNeedsConfirm] = useState(false)   // signed up but never confirmed
   const setA = (k, v) => { setAuth(a => ({ ...a, [k]: v })); setErr(''); setInfo('') }
+  // Which sign-in ways the server offers; Google and phone only show when set up
+  const [providers, setProviders] = useState({ password: true, google: false, phone: false })
+  const [ph, setPh] = useState({ open: false, phone: '', code: '', sent: false })
+  useEffect(() => {
+    if (user) return
+    supabase.auth.providers().then(({ data }) => { if (data) setProviders(p => ({ ...p, ...data })) })
+  }, [user])
+  const sendCode = async () => {
+    setErr(''); setInfo(''); setBusy(true)
+    const { error } = await supabase.auth.sendPhoneCode(ph.phone)
+    setBusy(false)
+    if (error) return setErr(error.message || 'Could not send the code.')
+    setPh(x => ({ ...x, sent: true, code: '' }))
+    setInfo('We sent a 6-digit code by SMS. It works for 10 minutes.')
+  }
+  const verifyCode = async () => {
+    setErr(''); setBusy(true)
+    const { error } = await supabase.auth.signInWithPhone({ phone: ph.phone, code: ph.code })
+    setBusy(false)
+    if (error) return setErr(error.message || 'That code did not work.')
+    setInfo('')
+  }
+
+  // The Joy Club: rules, and this shopper's membership (null until they join)
+  const [joy, setJoy] = useState(null)
+  useEffect(() => {
+    if (!user) { setJoy(null); return }
+    supabase.loyalty.get('me').then(({ data }) => setJoy(data || null))
+    // Came here from checkout to sign in: go straight back
+    if (new URLSearchParams(window.location.search).get('next') === 'checkout') navigate('/checkout')
+  }, [user]) // eslint-disable-line
 
   useEffect(() => {
     if (!user) { setLoaded(true); return }
@@ -1549,9 +1648,28 @@ export function AccountPage() {
         <h1>{signup ? 'Create your account' : 'Welcome back'}</h1>
         <p className="sub">{signup ? 'One account to check out faster, save your details and track your orders.' : 'Log in to check out faster, save your picks & track your orders.'}</p>
 
-        <button className="sh-google" onClick={signIn}><GoogleG /> Continue with Google</button>
-        <div className="sh-or">or</div>
+        {providers.google && <button className="sh-google" onClick={signIn}><GoogleG /> Continue with Google</button>}
+        {providers.phone && !ph.open && (
+          <button className="sh-google" onClick={() => { setPh(x => ({ ...x, open: true })); setErr(''); setInfo('') }}><Phone size={17} /> Continue with your phone number</button>
+        )}
+        {providers.phone && ph.open && (
+          <div className="sh-phone-login" style={{ textAlign: 'left', marginBottom: 6 }}>
+            <Field label="Mobile number"><input value={ph.phone} onChange={e => setPh(x => ({ ...x, phone: e.target.value, sent: false }))} inputMode="tel" placeholder="7xxxxxx" autoComplete="tel" /></Field>
+            {ph.sent && <Field label="6-digit code"><input value={ph.code} onChange={e => setPh(x => ({ ...x, code: e.target.value.replace(/\D/g, '').slice(0, 6) }))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" /></Field>}
+            {err && <p className="sh-err">{err}</p>}
+            {info && <p className="sh-info">{info}</p>}
+            {!ph.sent
+              ? <button className="sh-authbtn" disabled={busy || ph.phone.replace(/\D/g, '').length < 7} onClick={sendCode}>{busy ? 'Sending…' : 'Send me a code'}</button>
+              : <button className="sh-authbtn" disabled={busy || ph.code.length !== 6} onClick={verifyCode}>{busy ? 'Checking…' : 'Sign in'}</button>}
+            <p style={{ textAlign: 'center', marginTop: 10 }}>
+              {ph.sent && <button className="sh-toggle-link" disabled={busy} onClick={sendCode} style={{ marginRight: 14 }}>Send a new code</button>}
+              <button className="sh-toggle-link" onClick={() => { setPh({ open: false, phone: '', code: '', sent: false }); setErr(''); setInfo('') }}>Use email instead</button>
+            </p>
+          </div>
+        )}
+        {(providers.google || providers.phone) && !ph.open && <div className="sh-or">or</div>}
 
+        {!ph.open && (<>
         {signup && (
           <>
             <Field label="First name"><input value={auth.first} onChange={e => setA('first', e.target.value)} placeholder="First name" /></Field>
@@ -1594,6 +1712,7 @@ export function AccountPage() {
           {signup ? 'Already have an account? ' : "Don't have an account? "}
           <button className="sh-toggle-link" onClick={() => { setMode(signup ? 'login' : 'signup'); setErr(''); setInfo('') }}>{signup ? 'Log in' : 'Sign up'}</button>
         </p>
+        </>)}
         <p style={{ marginTop: 14 }}>
           <button className="sh-toggle-link" style={{ color: '#b8740a' }} onClick={() => navigate('/products')}>Or keep shopping as a guest →</button>
         </p>
@@ -1602,78 +1721,51 @@ export function AccountPage() {
   }
 
   // ── signed in: dashboard ──
-  const displayName = profile.full_name || user.user_metadata?.full_name || (user.email || '').split('@')[0]
-  const invoices = groupInvoices(orders)
-  const totalSpent = sumNet(orders.filter(o => o.status !== 'cancelled'))
-  const points = Math.round(totalSpent)
-  const tierIdx = TIERS.reduce((idx, t, i) => points >= t.min ? i : idx, 0)
-  const tier = TIERS[tierIdx]
-  const next = TIERS[tierIdx + 1]
-  const progress = next ? Math.min(100, ((points - tier.min) / (next.min - tier.min)) * 100) : 100
-  const perks = TIERS.slice(0, tierIdx + 1).flatMap(t => t.perks)
+  const displayName = profile.full_name || user.user_metadata?.full_name || (user.email || '').replace(/@phone\..*$/, '').split('@')[0]
+  const club = joy?.rules && (joy.rules.enabled || joy.staff) ? joy.rules : null
+  const go = id => () => { if (id === 'acctp-details') setShowDetails(true); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }
 
   return (
     <div className="acctp">
-      {/* full-width hero: name/menu · points · benefits */}
+      <style>{ACCOUNT_CSS}</style>
+      {/* full-width hero: name/menu · Joy Club points · tier */}
       <div className="acctp-hero">
-        <div className="acctp-hero-in">
+        <div className="acctp-hero-in" style={club ? null : { gridTemplateColumns: '1fr' }}>
           <div>
             <div className="acctp-name">{displayName}</div>
+            {club && !joy.rules.enabled && <div className="joy-fine">Staff preview — the {club.club} is not open to customers yet.</div>}
             <div className="acctp-menu">
-              <button onClick={() => { setShowDetails(true); document.getElementById('acctp-details')?.scrollIntoView({ behavior: 'smooth' }) }}>My details</button>
-              <button onClick={() => document.getElementById('acctp-orders')?.scrollIntoView({ behavior: 'smooth' })}>Orders</button>
+              <button onClick={go('acctp-orders')}>Orders</button>
+              {club && joy.member && <button onClick={go('acctp-joy')}>{club.club}</button>}
+              <button onClick={go('acctp-addr')}>Addresses</button>
+              <button onClick={go('acctp-details')}>My details</button>
               <button onClick={signOut}>Sign out</button>
             </div>
           </div>
-          <div className="acctp-pts">
-            <div className="n">{points.toLocaleString()}<span>PTS</span></div>
-            <div className="acctp-bar"><span style={{ width: `${progress}%` }} /></div>
-            <div className="acctp-barlbl">
-              <span>{points.toLocaleString()} / {next ? next.min.toLocaleString() : points.toLocaleString()} pts</span>
-              <span>{next ? `${(next.min - points).toLocaleString()} PTS TO GO` : 'TOP TIER 🎉'}</span>
+          {club && (joy.member ? (<>
+            <JoyPoints joy={joy} />
+            <JoyTier joy={joy} />
+          </>) : (
+            <div style={{ gridColumn: 'span 2' }}>
+              <JoinCard rules={club} profile={profile} onJoined={m => setJoy(j => ({ ...j, member: m }))} />
             </div>
-          </div>
-          <div className="acctp-benefits">
-            <div className="bh">{tier.emoji} {tier.name.toUpperCase()} BENEFITS</div>
-            {perks.map((p, i) => <div key={i} className="acctp-benefit"><CheckCircle2 size={14} color="#1D9E75" /> {p}</div>)}
-          </div>
+          ))}
         </div>
       </div>
 
-      {/* lower: orders + action rows */}
+      {/* lower: orders + Joy Club · addresses, details */}
       <div className="acctp-lower">
-        <div id="acctp-orders" className="acctp-panel">
-          <div className="acctp-panel-h">ORDERS</div>
-          {invoices.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '40px 10px', color: '#9a9186' }}>
-              <Package size={34} color="#e5dcc9" />
-              <div style={{ marginTop: 10, fontWeight: 600, color: '#77706a' }}>You haven't made any orders yet.</div>
-              <div style={{ fontSize: 13, color: '#a79a80', marginTop: 2 }}>When you order, it'll show up here.</div>
-              <button className="sh-btn sh-btn-o" style={{ marginTop: 16 }} onClick={() => navigate('/products')}>Start shopping</button>
-            </div>
-          ) : invoices.map(inv => {
-            const [label, color] = ORDER_STATUS[inv.status] || [inv.status, '#888']
-            return (
-              <div key={inv.invoice} style={{ padding: '14px 0', borderBottom: '1px solid #f2ede4' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <b style={{ fontSize: 14 }}>{inv.invoice || 'Order'}</b>
-                  <span style={{ fontSize: 11, fontWeight: 700, color, background: color + '18', padding: '3px 9px', borderRadius: 99 }}>{label}</span>
-                </div>
-                <div style={{ fontSize: 13, color: '#77706a', marginBottom: 4 }}>{inv.items.join(', ')}</div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                  <span style={{ color: '#a79a80' }}>{inv.date}{inv.payment === 'unpaid' ? ' · unpaid' : ''}</span>
-                  <b>{money(inv.total)}</b>
-                </div>
-              </div>
-            )
-          })}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <OrdersPanel orders={orders} joy={joy} navigate={navigate} />
+          {club && joy.member && <JoyPanel joy={joy} setMember={m => setJoy(j => ({ ...j, member: m }))} />}
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {/* details & address (expandable) */}
+          <AddressesPanel />
+          {/* details (expandable) */}
           <div id="acctp-details" className="acctp-panel" style={{ padding: 0, overflow: 'hidden' }}>
             <button className="acctp-row" onClick={() => setShowDetails(s => !s)}>
-              <div><div className="t">MY DETAILS & ADDRESS</div><div className="s">Name, phone & delivery info</div></div>
+              <div><div className="t">MY DETAILS</div><div className="s">Name, phone & delivery notes</div></div>
               <ChevronRight size={18} color="#bbb" style={{ transform: showDetails ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }} />
             </button>
             {showDetails && (
@@ -1693,26 +1785,13 @@ export function AccountPage() {
           </div>
 
           <button className="acctp-panel acctp-row" onClick={signOut}>
-            <div><div className="t" style={{ color: '#E24B4A' }}>SIGN OUT</div><div className="s">{user.email}</div></div>
+            <div><div className="t" style={{ color: '#E24B4A' }}>SIGN OUT</div><div className="s">{/@phone\./.test(user.email || '') ? user.user_metadata?.phone || '' : user.email}</div></div>
             <LogOut size={17} color="#E24B4A" />
           </button>
         </div>
       </div>
     </div>
   )
-}
-
-// Group order rows into invoices for the account page
-function groupInvoices(orders) {
-  const map = new Map()
-  orders.forEach(o => {
-    const k = o.invoice_number || o.id
-    if (!map.has(k)) map.set(k, { invoice: o.invoice_number, date: o.order_date, status: o.status, payment: o.payment_status, items: [], total: 0 })
-    const g = map.get(k)
-    g.items.push(`${o.product_name} ×${o.qty}`)
-    g.total += netOf(o)
-  })
-  return [...map.values()]
 }
 
 // ── Policy pages ────────────────────────────────────────────────────────────────
