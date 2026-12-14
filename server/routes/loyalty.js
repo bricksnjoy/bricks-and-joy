@@ -105,7 +105,8 @@ router.post('/showcase', limit, async (req, res) => {
 
 // Review & photo: one for each toy a shopper bought, once that order is paid
 // and delivered. It waits for staff (Back office → Website → Reviews); points
-// come once it is published.
+// come once it is published. Every published review, photo and all, may be
+// shown on the shop's page: that is what a review is for.
 const PHOTO_RE = /\/web-[0-9a-f-]{36}\.(jpg|png|webp|heic|heif|avif|gif)$/i
 router.get('/reviews', async (req, res) => {
   try {
@@ -127,7 +128,7 @@ router.post('/review', limit, async (req, res) => {
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new L.Refusal('Pick 1 to 5 stars')
     const photo = text(b.photo_url, 500)
     // Only a picture this site stored, never an address somebody typed
-    if (!PHOTO_RE.test(photo)) throw new L.Refusal('Add a photo of your build')
+    if (!PHOTO_RE.test(photo)) throw new L.Refusal('Take a picture of the final product')
     const { rows: [o] } = await db.query(
       `select o.id, o.product_id, o.status, o.payment_status, c.name
          from orders o left join customers c on c.id = o.customer_id
@@ -139,7 +140,7 @@ router.post('/review', limit, async (req, res) => {
     await db.query(
       `insert into product_reviews (product_id, author_id, author_name, rating, comment, photo_url, may_use, order_id, approved)
        values ($1, $2, $3, $4, $5, $6, $7, $8, false)`,
-      [o.product_id, uid, text(o.name, 120) || 'Customer', rating, text(b.comment, 1000) || null, photo, !!b.may_use, o.id])
+      [o.product_id, uid, text(o.name, 120) || 'Customer', rating, text(b.comment, 1000) || null, photo, true, o.id])
     ok(res, true)
   } catch (e) {
     if (e.code === '23505') return fail(res, new L.Refusal('You’ve already reviewed this toy — thank you!'), 'review')

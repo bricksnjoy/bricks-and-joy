@@ -257,7 +257,7 @@ function Photos({ toast, onCount }) {
   if (!list) return <Spinner />
   return (
     <Card>
-      <div style={{ fontSize: 12.5, color: '#888', marginBottom: 12 }}>Reviews with a photo of the finished build, sent from paid and delivered orders. Approve ones that show a real build and no faces: the review goes on the toy’s page and the member gets their points straight away. “Don’t use” removes it so they can send another. “May use” means they allow it in your posts and ads.</div>
+      <div style={{ fontSize: 12.5, color: '#888', marginBottom: 12 }}>Reviews with a photo of the finished build, sent from paid and delivered orders. Approve ones that show a real build and no faces: the review goes on the toy’s page and the member gets their points straight away. “Don’t use” removes it so they can send another.</div>
       {list.length === 0 ? <div style={{ textAlign: 'center', color: '#999', padding: 30 }}>Nothing waiting.</div> : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12 }}>
           {list.map(x => (
@@ -272,7 +272,7 @@ function Photos({ toast, onCount }) {
                   </div>
                 )}
                 {x.caption && <div style={{ color: '#666', marginTop: 4 }}>“{x.caption}”</div>}
-                <div style={{ color: x.may_use ? '#1D9E75' : '#999', marginTop: 4 }}>{x.may_use ? 'May use in posts' : 'Not for posts'}</div>
+                {x.kind !== 'review' && <div style={{ color: x.may_use ? '#1D9E75' : '#999', marginTop: 4 }}>{x.may_use ? 'May use in posts' : 'Not for posts'}</div>}
                 <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                   <Button size="sm" onClick={() => decide(x, 'approved')}><Check size={13} /> Approve</Button>
                   <Button size="sm" variant="secondary" onClick={() => decide(x, 'rejected')}><X size={13} /> Don’t use</Button>

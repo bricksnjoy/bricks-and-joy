@@ -268,7 +268,6 @@ const stepOf = st => ({ review: 0, pending: 1, created: 1, transit: 2, delivered
 function ReviewForm({ row, pts, onDone, onCancel }) {
   const [rating, setRating] = useState(0)
   const [comment, setComment] = useState('')
-  const [mayUse, setMayUse] = useState(true)
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState('')
   const [busy, setBusy] = useState(false)
@@ -277,12 +276,12 @@ function ReviewForm({ row, pts, onDone, onCancel }) {
   const pick = f => { if (!f) return; setFile(f); setPreview(URL.createObjectURL(f)); setErr('') }
   async function send() {
     if (!rating) { setErr('Tap the stars to rate it'); return }
-    if (!file) { setErr('Add a photo of it built'); return }
+    if (!file) { setErr('Take a picture of the final product'); return }
     setBusy(true); setErr('')
     try {
       const { url } = await uploadImage(file, { prefix: 'web' })
       if (!url) throw new Error('Could not read that picture')
-      const { error } = await supabase.loyalty.post('review', { order_id: row.id, rating, comment, photo_url: url, may_use: mayUse })
+      const { error } = await supabase.loyalty.post('review', { order_id: row.id, rating, comment, photo_url: url })
       if (error) throw new Error(error.message)
       onDone()
     } catch (e) { setErr(e.message) } finally { setBusy(false) }
@@ -298,10 +297,9 @@ function ReviewForm({ row, pts, onDone, onCancel }) {
       </div>
       <textarea value={comment} onChange={e => setComment(e.target.value)} maxLength={1000} rows={3} placeholder="How was building it? (optional)" />
       <label className={'rv-photo' + (preview ? ' has' : '')}>
-        {preview ? <img src={preview} alt="" /> : <><Camera size={18} /> Add a photo of it built — no faces, please</>}
+        {preview ? <img src={preview} alt="" /> : <><Camera size={18} /> Take a picture of the final product</>}
         <input type="file" accept="image/*" hidden disabled={busy} onChange={e => pick(e.target.files?.[0])} />
       </label>
-      <label className="joy-check"><input type="checkbox" checked={mayUse} onChange={e => setMayUse(e.target.checked)} /> You may share the photo on Bricks & Joy’s page</label>
       {err && <div className="rv-err">{err}</div>}
       <div className="rv-btns">
         <button className="sq-btn" disabled={busy} onClick={send}>{busy ? 'Sending…' : `Send review${pts ? ` · +${pts}` : ''}`}</button>
