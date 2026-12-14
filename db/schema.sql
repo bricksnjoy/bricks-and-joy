@@ -900,16 +900,75 @@ alter table security_reports add column if not exists sample text;
 alter table security_reports add column if not exists source_file text;
 alter table security_reports add column if not exists line_number integer;
 
-create or replace function adjust_stock(p_product_id uuid, p_delta integer)
+-- "Kept at" (products.locations: [{place, qty}]) follows the stock. Stock
+-- going out comes off the named shelf first when there is one; and however it
+-- went out, the shelves never claim more than the stock holds — the excess
+-- comes off the last-listed places first. Stock coming back goes onto the named
+-- shelf (when one is named), so an undone giveaway returns to where it was.
+create or replace function trim_locations(p_locs jsonb, p_stock integer)
+returns jsonb language plpgsql immutable as $$
+declare
+  v_out jsonb := '[]'::jsonb; r jsonb; v_q integer; v_take integer; v_need integer;
+begin
+  if p_locs is null or jsonb_typeof(p_locs) <> 'array' then return coalesce(p_locs, '[]'::jsonb); end if;
+  select coalesce(sum(coalesce(nullif(regexp_replace(e->>'qty', '\D', '', 'g'), '')::int, 0)), 0) - greatest(coalesce(p_stock, 0), 0)
+    into v_need from jsonb_array_elements(p_locs) e;
+  if v_need <= 0 then return p_locs; end if;
+  for r in select e from jsonb_array_elements(p_locs) with ordinality as t(e, n) order by n desc loop
+    v_q := coalesce(nullif(regexp_replace(r->>'qty', '\D', '', 'g'), '')::int, 0);
+    v_take := least(v_q, v_need); v_need := v_need - v_take;
+    v_out := jsonb_build_array(jsonb_set(r, '{qty}', to_jsonb(v_q - v_take))) || v_out;
+  end loop;
+  return v_out;
+end $$;
+
+-- The old two-argument version goes, or a call with two arguments could mean either
+drop function if exists adjust_stock(uuid, integer);
+create or replace function adjust_stock(p_product_id uuid, p_delta integer, p_place text default null)
 returns table(stock_qty integer, name text, low_stock_threshold integer)
 language plpgsql as $$
+declare
+  v_stock integer; v_locs jsonb; v_out jsonb := '[]'::jsonb; r jsonb; v_q integer; v_left integer; v_hit boolean := false;
 begin
-  return query
-    update products
-       set stock_qty = coalesce(products.stock_qty, 0) + p_delta
-     where id = p_product_id
-     returning products.stock_qty, products.name, products.low_stock_threshold;
+  update products set stock_qty = coalesce(products.stock_qty, 0) + p_delta
+   where id = p_product_id
+   returning products.stock_qty, coalesce(products.locations, '[]'::jsonb) into v_stock, v_locs;
+  if not found then return; end if;
+
+  if jsonb_typeof(v_locs) = 'array' and nullif(btrim(p_place), '') is not null and p_delta <> 0 then
+    v_left := abs(p_delta);
+    for r in select e from jsonb_array_elements(v_locs) e loop
+      v_q := coalesce(nullif(regexp_replace(r->>'qty', '\D', '', 'g'), '')::int, 0);
+      if not v_hit and lower(btrim(r->>'place')) = lower(btrim(p_place)) then
+        v_hit := true;
+        if p_delta < 0 then v_q := v_q - least(v_q, v_left); else v_q := v_q + v_left; end if;
+        r := jsonb_set(r, '{qty}', to_jsonb(v_q));
+      end if;
+      v_out := v_out || jsonb_build_array(r);
+    end loop;
+    if not v_hit and p_delta > 0 then
+      v_out := v_out || jsonb_build_array(jsonb_build_object('place', btrim(p_place), 'qty', p_delta));
+    end if;
+    v_locs := v_out;
+  end if;
+  if p_delta < 0 then v_locs := trim_locations(v_locs, v_stock); end if;
+  if v_locs is distinct from (select coalesce(p.locations, '[]'::jsonb) from products p where p.id = p_product_id) then
+    update products set locations = v_locs where id = p_product_id;
+  end if;
+
+  return query select p.stock_qty, p.name, p.low_stock_threshold from products p where p.id = p_product_id;
 end $$;
+
+-- Once, and harmless to repeat: shelves that list more than the stock holds
+-- (stock that left before the shelves followed it) are brought down to it.
+update products set locations = trim_locations(locations, stock_qty)
+ where jsonb_typeof(locations) = 'array' and jsonb_array_length(locations) > 0
+   and locations is distinct from trim_locations(locations, stock_qty);
+
+-- A giveaway or sample remembers what left the shelf, so deleting it can put it back
+alter table expenses add column if not exists product_id uuid;
+alter table expenses add column if not exists qty integer;
+alter table expenses add column if not exists stock_place text;
 
 -- Product names, tidied once: four misspellings that reached the labels, and
 -- names saved with a stray space or line break at either end (or a line break

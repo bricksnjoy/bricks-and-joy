@@ -8,6 +8,7 @@ import { blockedByLock } from '../lib/periodLock'
 import { PageHeader, Card, Button, Input, Select, Table, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
 import { Plus, Trash2, Edit2, Gift, FlaskConical, Megaphone, Instagram, Users, Package, Truck, User, Store, Lightbulb, Undo2, FileText, ArrowLeftRight, Tag, PieChart, Filter, Paperclip, X, Laptop, ScrollText } from 'lucide-react'
 import { adjustStock, announceStock } from '../lib/stock'
+import { cleanSplit } from '../lib/stockLocations'
 
 const MVR_RATE = 15.42
 
@@ -50,7 +51,7 @@ const EMPTY = { description: '', category: 'Meta Ads', amount: '', currency: 'MV
 
 // Categories that make sense for handing out physical products
 const GIVEAWAY_CATEGORIES = ['Giveaway', 'Sample Testing', 'Sponsorship', 'Promotions']
-const EMPTY_GA_ROW = { product_id: '', qty: 1, unit_cost: '' }
+const EMPTY_GA_ROW = { product_id: '', qty: 1, unit_cost: '', place: '' }
 
 export default function CostManagement() {
   const [costs, setCosts] = useState([])
@@ -82,7 +83,7 @@ export default function CostManagement() {
   }
 
   async function loadProducts() {
-    const { data } = await supabase.from('products').select('id, name, stock_qty, cost_price, low_stock_threshold').order('name')
+    const { data } = await supabase.from('products').select('id, name, stock_qty, cost_price, low_stock_threshold, locations').order('name')
     setProducts(data || [])
   }
 
@@ -155,9 +156,41 @@ export default function CostManagement() {
     setModal(false); load()
   }
 
+  // Deleting a giveaway or sample: ask whether its toys go back on the shelf
+  const [delAsk, setDelAsk] = useState(null)
+  async function finishDelete(put) {
+    const { id, row, back } = delAsk
+    setDelAsk(null)
+    const { error } = await supabase.from('expenses').delete().eq('id', id)
+    if (error) { toast.error('Could not delete: ' + error.message); return }
+    logAudit('delete', 'expense', `${row?.category || 'Cost'} · ${row?.description || id}`, { amount: Number(row?.amount || 0), expense_date: row?.expense_date })
+    if (put) {
+      const moved = await adjustStock(back.id, back.qty, back.place)
+      if (moved) {
+        logAudit('stock', 'product', `${back.name} +${back.qty} back in stock (${row.category} entry deleted)`, { qty: back.qty, place: back.place || null })
+        toast.success(`Deleted — ${back.qty} × ${back.name} back in stock`)
+      }
+    } else toast.success('Deleted — stock left as it is')
+    load(); loadProducts()
+  }
+
   async function del(id) {
     const row = costs.find(c => c.id === id)
     if (await blockedByLock(row?.expense_date, { action: 'delete this cost' })) return
+    // A giveaway or sample took toys off the shelf: deleting it puts them back.
+    // Entries from before this was remembered are matched by their wording
+    // ("Giveaway: <product> ×2") and only when one product has exactly that name.
+    let back = null
+    if (GIVEAWAY_CATEGORIES.includes(row?.category)) {
+      if (row.product_id && row.qty > 0) {
+        back = { id: row.product_id, qty: row.qty, place: row.stock_place, name: products.find(p => p.id === row.product_id)?.name || 'the product' }
+      } else {
+        const m = String(row.description || '').match(/^[^:]+:\s*(.+?)\s*×(\d+)/)
+        const hits = m ? products.filter(p => p.name.trim().toLowerCase() === m[1].trim().toLowerCase()) : []
+        if (hits.length === 1) back = { id: hits[0].id, qty: parseInt(m[2]), place: null, name: hits[0].name }
+      }
+    }
+    if (back) { setDelAsk({ id, row, back }); return }
     if (!window.confirm('Delete this cost?')) return
     await supabase.from('expenses').delete().eq('id', id)
     logAudit('delete', 'expense', `${row?.category || 'Cost'} · ${row?.description || id}`, { amount: Number(row?.amount || 0), expense_date: row?.expense_date })
@@ -180,7 +213,9 @@ export default function CostManagement() {
   function pickGaProduct(idx, productId) {
     const prod = products.find(p => p.id === productId)
     // default the unit cost to the product's cost price, still editable
-    setGaRow(idx, { product_id: productId, unit_cost: prod ? Number(prod.cost_price || 0) : '' })
+    // and the shelf it comes off: the only one, or the one holding most
+    const where = cleanSplit(prod?.locations).sort((a, b) => b.qty - a.qty)
+    setGaRow(idx, { product_id: productId, unit_cost: prod ? Number(prod.cost_price || 0) : '', place: where[0]?.place || '' })
   }
 
   const gaValidRows = gaRows.filter(r => r.product_id && parseInt(r.qty) > 0)
@@ -189,23 +224,34 @@ export default function CostManagement() {
   async function saveGiveaway() {
     if (!gaValidRows.length) { toast.error('Pick at least one product'); return }
     setSaving(true)
+    const missed = []
     for (const r of gaValidRows) {
       const prod = products.find(p => p.id === r.product_id)
       const qty = parseInt(r.qty)
       const unitCost = parseFloat(r.unit_cost) || 0
       const desc = `${gaForm.category}: ${prod?.name || 'Product'} ×${qty}${gaForm.description ? ` — ${gaForm.description}` : ''}`
-      const { error } = await supabase.from('expenses').insert({
+      // What left, and from which shelf, so deleting this entry can put it back
+      const { data: saved, error } = await supabase.from('expenses').insert({
         description: desc, category: gaForm.category,
         amount: +(qty * unitCost).toFixed(2), expense_date: gaForm.expense_date,
-      })
+        product_id: r.product_id, qty, stock_place: r.place || null,
+      }).select().single()
       if (error) { setSaving(false); toast.error('Failed to save: ' + error.message); return }
       // In one statement, so a giveaway and a dispatch at the same moment cannot
       // erase one another.
-      announceStock(await adjustStock(r.product_id, -qty), -1, toast)
-      logAudit('stock', 'product', `${prod?.name || r.product_id} −${qty} given away (${gaForm.category})`, { qty, unit_cost: unitCost, reason: gaForm.description || null })
+      const moved = await adjustStock(r.product_id, -qty, r.place)
+      if (!moved) {
+        missed.push(prod?.name || 'a product')
+        // Nothing left the stock, so there is nothing for a delete to put back
+        if (saved?.id) await supabase.from('expenses').update({ product_id: null, qty: null, stock_place: null }).eq('id', saved.id)
+        continue
+      }
+      announceStock(moved, -1, toast)
+      logAudit('stock', 'product', `${prod?.name || r.product_id} −${qty} given away (${gaForm.category})${r.place ? ` from ${r.place}` : ''}`, { qty, unit_cost: unitCost, place: r.place || null, reason: gaForm.description || null })
     }
     setSaving(false)
-    toast.success('Giveaway logged — cost added & inventory updated!')
+    if (missed.length) toast.error(`Cost logged, but the stock did NOT change for ${missed.join(', ')} — correct it in Inventory`)
+    else toast.success('Giveaway logged — cost added & inventory updated!')
     setGaModal(false)
     load(); loadProducts()
   }
@@ -527,6 +573,16 @@ export default function CostManagement() {
                     </Button>
                   )}
                 </div>
+                {prod && cleanSplit(prod.locations).length > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, fontSize: 12, color: '#666' }}>
+                    Taken from
+                    <select value={r.place} onChange={e => setGaRow(idx, { place: e.target.value })}
+                      style={{ border: '1px solid #e0e0e0', borderRadius: 8, padding: '5px 8px', fontSize: 12, fontFamily: 'inherit' }}>
+                      {cleanSplit(prod.locations).map(w => <option key={w.place} value={w.place}>{w.place} ({w.qty} there)</option>)}
+                      <option value="">Not sure</option>
+                    </select>
+                  </div>
+                )}
                 {short && (
                   <div style={{ fontSize: 11, color: '#E24B4A', marginTop: 4 }}>
                     ⚠️ Only {prod.stock_qty ?? 0} in stock — this will take the stock below zero
@@ -553,6 +609,20 @@ export default function CostManagement() {
             <Button onClick={saveGiveaway} disabled={saving || !gaValidRows.length}>
               {saving ? 'Saving…' : <><Gift size={14} /> Give away & log cost</>}
             </Button>
+          </div>
+        </Modal>
+      )}
+      {delAsk && (
+        <Modal title="Delete this entry?" onClose={() => setDelAsk(null)}>
+          <p style={{ fontSize: 14, color: '#333', margin: '0 0 6px' }}>{delAsk.row.description}</p>
+          <p style={{ fontSize: 13, color: '#666', margin: '0 0 18px' }}>
+            This took <b>{delAsk.back.qty} × {delAsk.back.name}</b> out of stock{delAsk.back.place ? <> (from <b>{delAsk.back.place}</b>)</> : ''}.
+            If it was logged by mistake, put it back. If the toy really did leave, keep the stock as it is.
+          </p>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+            <Button variant="ghost" onClick={() => setDelAsk(null)}>Cancel</Button>
+            <Button variant="ghost" onClick={() => finishDelete(false)} style={{ border: '1px solid #e0e0e0' }}>Delete, keep stock as is</Button>
+            <Button onClick={() => finishDelete(true)}>Delete & put {delAsk.back.qty} back in stock</Button>
           </div>
         </Modal>
       )}

@@ -189,7 +189,7 @@ const FUNCTIONS = {
   // Moving stock in one statement, so two people dispatching at once cannot
   // erase each other's deduction. Staff only — nobody browsing the shop has any
   // business changing what is on the shelf.
-  adjust_stock: { roles: STAFF, args: ['p_product_id', 'p_delta'] },
+  adjust_stock: { roles: STAFF, args: ['p_product_id', 'p_delta', 'p_place'] },
 }
 
 // Server-side functions (what used to be Edge Functions), and who may invoke

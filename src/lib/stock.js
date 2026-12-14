@@ -20,23 +20,31 @@
 import { supabase } from './supabase'
 
 /**
- * Add `delta` to a product's stock. Negative takes stock out.
+ * Add `delta` to a product's stock. Negative takes stock out. `place` names the
+ * shelf it leaves from (or goes back to); "Kept at" follows the stock either way.
+ *
+ * A move that fails is never silent: every open back-office page shows a red
+ * banner naming the product, because a stock count that quietly stayed put is
+ * how toys go missing on paper.
  *
  * @returns {Promise<{stock_qty:number, name:string, low_stock_threshold:number}|null>}
  *   the product as it stands *after* the move, or null if it could not be made.
  */
-export async function adjustStock(productId, delta) {
+export async function adjustStock(productId, delta, place) {
   if (!productId || !delta) return null
-  const { data, error } = await supabase.rpc('adjust_stock', {
-    p_product_id: productId,
-    p_delta: Math.round(Number(delta) || 0),
-  })
-  if (error) {
-    console.error('[stock] could not adjust:', error.message)
+  const n = Math.round(Number(delta) || 0)
+  const fail = message => {
+    console.error('[stock] could not adjust:', message)
+    try { window.dispatchEvent(new CustomEvent('stock-failed', { detail: { productId, delta: n, message } })) } catch { /* not in a browser */ }
     return null
   }
-  const row = Array.isArray(data) ? data[0] : data
-  if (!row) return null
+  let res
+  try {
+    res = await supabase.rpc('adjust_stock', { p_product_id: productId, p_delta: n, p_place: place || null })
+  } catch (e) { return fail(e.message || 'no connection') }
+  if (res.error) return fail(res.error.message)
+  const row = Array.isArray(res.data) ? res.data[0] : res.data
+  if (!row) return fail('that product was not found')
   return {
     ...row,
     stock_qty: Number(row.stock_qty) || 0,

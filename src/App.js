@@ -3,6 +3,7 @@ import { supabase } from './lib/supabase'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import ErrorBoundary from './components/ErrorBoundary'
+import StockAlerts from './components/StockAlerts'
 import Orders from './pages/Orders'
 import Inventory from './pages/Inventory'
 import Customers from './pages/Customers'
@@ -569,6 +570,7 @@ export default function App() {
           {/* On a narrow screen the count alone is enough — the icon carries the meaning. */}
           <style>{`@media (max-width: 560px) { .alert-text { display: none; } }`}</style>
         </div>
+        <StockAlerts />
 
         <div key={page} className="page-content" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: '22px 26px' }}>
           {/* One page throwing must not take the back office with it.
