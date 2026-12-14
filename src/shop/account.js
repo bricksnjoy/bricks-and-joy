@@ -8,7 +8,8 @@ import { supabase } from '../lib/supabase'
 import { uploadImage } from '../lib/uploadImage'
 import { money, num, Field } from './core'
 import { netOf } from '../lib/money'
-import { CheckCircle2, Copy, Check, Gift, Upload, Package, ChevronRight, Trash2, Star, MapPin, Clock } from 'lucide-react'
+import { CheckCircle2, Copy, Check, Gift, Upload, Package, ChevronRight, ChevronLeft, Trash2, Star, MapPin, Clock, ShoppingBag, UserRound, Mail, Camera, Users } from 'lucide-react'
+import { TierBrick, TierCards, tierLook } from './tiers'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const ISLANDS = ['Malé', 'Hulhumalé', 'Villimalé']
@@ -69,8 +70,8 @@ export function JoyPoints({ joy }) {
       <div className="n">{s.balance.toLocaleString()}<span>{rules.points_name.toUpperCase()}</span></div>
       <div className="acctp-bar"><span style={{ width: `${toVoucher}%` }} /></div>
       <div className="acctp-barlbl">
-        <span>{Math.max(0, s.balance)} / {rules.voucher_points}</span>
-        <span>{s.toNextVoucher} TO YOUR NEXT {money(rules.voucher_value).toUpperCase()} VOUCHER</span>
+        <span>{Math.max(0, s.balance)}/{rules.voucher_points}</span>
+        <span>{s.toNextVoucher} TO A {money(rules.voucher_value).toUpperCase()} VOUCHER</span>
       </div>
       {s.pending > 0 && <div className="joy-pending"><Clock size={13} /> {s.pending} more on the way — they arrive {rules.pending_days} days after delivery</div>}
     </div>
@@ -83,8 +84,8 @@ export function JoyTier({ joy }) {
   const pct = next ? Math.min(100, ((s.qualifying - num(t.min)) / (num(next.min) - num(t.min))) * 100) : 100
   return (
     <div className="acctp-benefits">
-      <div className="bh">{t.name.toUpperCase()} MEMBER{num(t.multiplier) > 1 ? ` · ${t.multiplier}× POINTS` : ''}</div>
-      {(t.perks || []).map((p, i) => <div key={i} className="acctp-benefit"><CheckCircle2 size={14} color="#1D9E75" /> {p}</div>)}
+      <div className="bh">{t.name.toUpperCase()} benefits{num(t.multiplier) > 1 ? ` · ${t.multiplier}× points` : ''}</div>
+      {(t.perks || []).map((p, i) => <div key={i} className="acctp-benefit"><Check size={14} /> {p}</div>)}
       {next && (
         <div className="joy-next">
           <div className="joy-next-bar"><span style={{ width: `${pct}%` }} /></div>
@@ -95,89 +96,139 @@ export function JoyTier({ joy }) {
   )
 }
 
-// ── The Joy Club panel: vouchers, ways to earn, referral, photos, history ───
+// ── Account sub-pages: Rewards, Points history, overview, refer, addresses ──
 
-export function JoyPanel({ joy, setMember }) {
+// "‹ Back to account" and a title, over the page's content
+export function SubPage({ title, navigate, children, wide }) {
+  return (
+    <div className={'subp' + (wide ? ' wide' : '')}>
+      <button className="subp-back" onClick={() => navigate('/account')}><ChevronLeft size={15} /> <span>Back to account</span></button>
+      <h1 className="subp-h">{title}</h1>
+      {children}
+    </div>
+  )
+}
+
+const vSource = v => (v.source === 'birthday' ? 'Birthday' : v.source === 'tier' ? 'Tier reward' : v.source === 'manual' ? 'A gift from us' : 'From your points')
+
+export function RewardsPage({ joy, name, navigate }) {
   const { rules, member: s } = joy
   const [copied, setCopied] = useState('')
-  const [tab, setTab] = useState('vouchers')
   const copy = (t, k) => { try { navigator.clipboard?.writeText(t) } catch { /* fine */ } setCopied(k); setTimeout(() => setCopied(''), 1500) }
-  const link = `${window.location.origin}/?ref=${s.member.referral_code}`
   const active = s.vouchers.filter(v => v.status === 'active' || v.status === 'reserved')
-  const done = a => s.history.some(h => h.kind === 'action' && h.action === a)
-  const A = rules.actions
-  const earn = [
-    [`Join the ${rules.club}`, A.join, done('join')],
-    ['Complete your profile — name, island and birthday month', A.profile, done('profile')],
-    ['Say yes to offers by WhatsApp or email', A.optin, done('optin')],
-    [`Review a toy you bought (up to ${A.review_per_year} a year)`, A.review],
-    [`Share a photo of your finished build (up to ${A.showcase_per_month} a month)`, A.showcase],
-    [`Refer a friend — when their first order is delivered (up to ${A.referral_per_year} a year)`, A.referral],
-  ]
-  return (
-    <div id="acctp-joy" className="acctp-panel">
-      <div className="acctp-panel-h">{rules.club.toUpperCase()}</div>
-      <div className="joy-tabs">
-        {[['vouchers', `Vouchers${active.length ? ` (${active.length})` : ''}`], ['earn', 'Earn more'], ['history', 'History']].map(([k, l]) => (
-          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
-        ))}
+  const past = s.vouchers.filter(v => !(v.status === 'active' || v.status === 'reserved')).slice(0, 10)
+  const first = (name || '').split(' ')[0].toUpperCase()
+  const card = v => {
+    const live = v.status === 'active' || v.status === 'reserved'
+    const title = v.source === 'birthday' ? `HAPPY BIRTHDAY${first ? ` ${first}` : ''} 🎂🎁` : v.source === 'tier' ? `${vLabel(v).toUpperCase()} TIER REWARD 🎉` : `${vLabel(v).toUpperCase()} VOUCHER`
+    return (
+      <div key={v.id} className={'rw' + (live ? '' : ' past')}>
+        <div className="rw-pic" style={{ background: tierLook(s.tierIndex).bg }}><TierBrick level={s.tierIndex} size={54} /></div>
+        <div className="rw-txt">
+          <div className="rw-t">{title}</div>
+          <div className="rw-s">
+            {v.source === 'birthday' ? `Celebrate with ${vLabel(v)}: ` : `${vSource(v)} — `}
+            <span className="rw-code" onClick={() => copy(v.code, v.id)}>{v.code} {copied === v.id ? <Check size={11} /> : <Copy size={11} />}</span>
+          </div>
+          <div className="rw-d">
+            {v.status === 'reserved' ? `Held for order ${v.invoice}` : v.status === 'used' ? `Used${v.invoice ? ` on ${v.invoice}` : ''}` : v.status === 'active' ? `Use by ${day(v.expires_at)}` : v.status === 'expired' ? `Ran out ${day(v.expires_at)}` : 'Cancelled'}
+          </div>
+        </div>
       </div>
+    )
+  }
+  return (
+    <SubPage title="Rewards" navigate={navigate}>
+      {active.length === 0
+        ? <div className="rw-empty">No rewards yet — {s.toNextVoucher} more {rules.points_name} and your first {money(rules.voucher_value)} voucher appears here.</div>
+        : active.map(card)}
+      <div className="subp-note">Tick a reward at checkout (orders from {money(rules.min_order)}, up to {rules.max_vouchers} per order), or give the code when you order by DM. Rewards can’t be used with promo codes and have no cash value.</div>
+      {past.length > 0 && <><div className="subp-h2">Used & expired</div>{past.map(card)}</>}
+    </SubPage>
+  )
+}
 
-      {tab === 'vouchers' && (active.length === 0 ? (
-        <div className="joy-empty"><Gift size={30} color="#e5dcc9" /><div>No vouchers yet — {s.toNextVoucher} more points and your first {money(rules.voucher_value)} voucher appears here.</div></div>
-      ) : (
-        <div className="joy-vouchers">
-          {active.map(v => (
-            <div key={v.id} className={'joy-v' + (v.status === 'reserved' ? ' held' : '')}>
-              <div className="amt">{vLabel(v)}</div>
-              <div className="meta">
-                <div>{v.source === 'birthday' ? 'Birthday month' : v.source === 'tier' ? 'Tier reward' : v.source === 'manual' ? 'A gift from us' : 'From your points'}</div>
-                <div className="code" onClick={() => copy(v.code, v.id)}>{v.code} {copied === v.id ? <Check size={12} /> : <Copy size={12} />}</div>
-                <div className="exp">{v.status === 'reserved' ? `On order ${v.invoice}` : `Use by ${day(v.expires_at)}`}</div>
-              </div>
-            </div>
-          ))}
-          <div className="joy-fine">Tick a voucher at checkout (orders from {money(rules.min_order)}, up to {rules.max_vouchers} per order), or give the code when you order by DM.</div>
+export function PointsPage({ joy, navigate }) {
+  const { rules, member: s } = joy
+  const unit = rules.points_name.toUpperCase()
+  return (
+    <SubPage title="Points history" navigate={navigate}>
+      {s.history.length === 0 && <div className="rw-empty">Nothing yet.</div>}
+      {s.history.map(h => (
+        <div key={h.id} className={'ph' + (h.status === 'void' ? ' void' : '')}>
+          <div>
+            <div className="ph-t">{(h.note || h.kind).toUpperCase()}</div>
+            <div className="ph-d">{new Date(h.created_at).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}{h.status === 'pending' ? ` · arrives ${day(h.available_at)}` : h.status === 'void' ? ' · cancelled' : ''}</div>
+          </div>
+          <b className={h.points < 0 ? 'neg' : h.status === 'pending' ? 'pend' : ''}>{h.points > 0 ? '+' : ''}{h.points} {unit}</b>
         </div>
       ))}
+      <div className="subp-note">Points last {rules.expiry_months} months from when you earn them; every {rules.voucher_points} turn into a {money(rules.voucher_value)} reward overnight.</div>
+    </SubPage>
+  )
+}
 
-      {tab === 'earn' && (<>
-        <div className="joy-earn">
-          <div className="row"><span>Every MVR {rules.earn_per_mvr} you spend on toys</span><b>1{num(s.tier.multiplier) > 1 ? ` × ${s.tier.multiplier}` : ''}</b></div>
-          {earn.map(([label, pts, isDone]) => (
-            <div key={label} className={'row' + (isDone ? ' done' : '')}><span>{isDone && <CheckCircle2 size={13} color="#1D9E75" />} {label}</span><b>+{pts}</b></div>
-          ))}
-          <div className="joy-fine">Bonus points (everything but orders and referrals) add up to {rules.engagement_cap} a year — {s.engagementLeft} left.</div>
-        </div>
-        <div className="joy-ref">
-          <div className="joy-sub">Your referral code</div>
-          <div className="joy-refcode" onClick={() => copy(s.member.referral_code, 'code')}>{s.member.referral_code} {copied === 'code' ? <Check size={14} /> : <Copy size={14} />}</div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-            <button className="joy-btn ghost" onClick={() => copy(link, 'link')}>{copied === 'link' ? 'Link copied' : 'Copy invite link'}</button>
-            <a className="joy-btn ghost" href={`https://wa.me/?text=${encodeURIComponent(`Join the Bricks & Joy ${rules.club} with my code ${s.member.referral_code}: ${link}`)}`} target="_blank" rel="noreferrer">Share on WhatsApp</a>
-          </div>
-          {s.referred > 0 && <div className="joy-fine">{s.referred} friend{s.referred === 1 ? '' : 's'} joined with your code.</div>}
-        </div>
+export function OverviewPage({ joy, navigate, setMember }) {
+  const { rules, member: s } = joy
+  const A = rules.actions
+  const done = a => s.history.some(h => h.kind === 'action' && h.action === a)
+  const earn = [
+    [ShoppingBag, `Earn 1 point for every MVR ${rules.earn_per_mvr} you spend on toys${num(s.tier.multiplier) > 1 ? ` — ${s.tier.multiplier}× as a ${s.tier.name} member` : ''}`],
+    [Gift, `Join the ${rules.club}: +${A.join}`, done('join')],
+    [UserRound, `Complete your profile — name, island and birthday month: +${A.profile}`, done('profile')],
+    [Mail, `Say yes to offers by WhatsApp or email: +${A.optin}`, done('optin')],
+    [Star, `Review a toy you bought: +${A.review} (up to ${A.review_per_year} a year)`],
+    [Camera, `Share a photo of your finished build: +${A.showcase} (up to ${A.showcase_per_month} a month)`],
+    [Users, `Refer a friend: +${A.referral} when their first order is delivered`],
+  ]
+  return (
+    <SubPage title={`${rules.club} overview`} navigate={navigate} wide>
+      <div className="ov-banner">
+        <div className="ov-word">{rules.club.toUpperCase()}</div>
+        <TierBrick level={s.tierIndex} size={240} />
+      </div>
+      <p className="ov-lead">Get rewards and treats by earning {rules.points_name} for the toys you buy, the builds you share and the friends you bring.</p>
+      <div className="subp-h2">How do I earn?</div>
+      <div className="ov-earn">
+        {earn.map(([Icon, t, isDone]) => (
+          <div key={t} className={'ov-e' + (isDone ? ' done' : '')}><span className="ov-i"><Icon size={16} /></span>{t}{isDone && <CheckCircle2 size={14} color="#1D9E75" />}</div>
+        ))}
+      </div>
+      <div className="ov-two">
         <Showcase s={s} rules={rules} setMember={setMember} />
         <Birthday s={s} setMember={setMember} />
-      </>)}
+      </div>
+      <TierCards rules={rules} current={s.tierIndex} />
+      <div className="subp-note" style={{ marginTop: 22 }}>
+        Bonus points (everything but orders and referrals) add up to {rules.engagement_cap} a year — {s.engagementLeft} left this year. Points arrive {rules.pending_days} days after delivery and last {rules.expiry_months} months. Your tier is set by the points you earn in 12 months.
+      </div>
+    </SubPage>
+  )
+}
 
-      {tab === 'history' && (
-        <div className="joy-hist">
-          {s.history.length === 0 && <div className="joy-empty">Nothing yet.</div>}
-          {s.history.map(h => (
-            <div key={h.id} className={'row' + (h.status === 'void' ? ' void' : '')}>
-              <div>
-                <div className="what">{h.note || h.kind}</div>
-                <div className="when">{day(h.created_at)}{h.status === 'pending' ? ` · arrives ${day(h.available_at)}` : h.status === 'void' ? ' · cancelled' : ''}</div>
-              </div>
-              <b className={h.points < 0 ? 'neg' : h.status === 'pending' ? 'pend' : ''}>{h.points > 0 ? '+' : ''}{h.points}</b>
-            </div>
-          ))}
-          <div className="joy-fine">Points last {rules.expiry_months} months; vouchers {rules.voucher_days} days.</div>
+export function ReferPage({ joy, navigate }) {
+  const { rules, member: s } = joy
+  const [copied, setCopied] = useState('')
+  const copy = (t, k) => { try { navigator.clipboard?.writeText(t) } catch { /* fine */ } setCopied(k); setTimeout(() => setCopied(''), 1500) }
+  const link = `${window.location.origin}/?ref=${s.member.referral_code}`
+  const look = tierLook(2)
+  return (
+    <SubPage title="Refer a friend" navigate={navigate} wide>
+      <div className="rf" style={{ background: look.bg }}>
+        <div className="rf-txt">
+          <h2>BRING A FRIEND, GET {rules.actions.referral} {rules.points_name.toUpperCase()}.</h2>
+          <p>Share your code. When your friend joins the {rules.club} and their first order is delivered, you get {rules.actions.referral} {rules.points_name} — and they start with {rules.actions.join} of their own.</p>
+          <div className="rf-code" onClick={() => copy(s.member.referral_code, 'code')}>{s.member.referral_code} {copied === 'code' ? <Check size={16} /> : <Copy size={16} />}</div>
+          <button className="rf-btn" onClick={() => copy(link, 'link')}>{copied === 'link' ? 'LINK COPIED' : 'COPY MY INVITE LINK'}</button>
+          <a className="rf-btn ghost" href={`https://wa.me/?text=${encodeURIComponent(`Join the Bricks & Joy ${rules.club} with my code ${s.member.referral_code}: ${link}`)}`} target="_blank" rel="noreferrer">SHARE ON WHATSAPP</a>
+          <div className="rf-fine">Up to {rules.actions.referral_per_year} friends a year. Your friend needs a new phone number and a different delivery address.{s.referred > 0 ? ` ${s.referred} friend${s.referred === 1 ? ' has' : 's have'} joined with your code so far.` : ''}</div>
         </div>
-      )}
-    </div>
+        <div className="rf-art">
+          <TierBrick level={1} size={150} style={{ transform: 'rotate(-10deg)' }} />
+          <TierBrick level={2} size={190} style={{ marginLeft: -30, transform: 'rotate(8deg)' }} />
+        </div>
+      </div>
+    </SubPage>
   )
 }
 
@@ -262,11 +313,17 @@ export function OrdersPanel({ orders, joy, navigate }) {
     <div id="acctp-orders" className="acctp-panel">
       <div className="acctp-panel-h">ORDERS</div>
       {invoices.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '40px 10px', color: '#9a9186' }}>
-          <Package size={34} color="#e5dcc9" />
-          <div style={{ marginTop: 10, fontWeight: 600, color: '#77706a' }}>You haven't made any orders yet.</div>
-          <div style={{ fontSize: 13, color: '#a79a80', marginTop: 2 }}>When you order, it'll show up here.</div>
-          <button className="sh-btn sh-btn-o" style={{ marginTop: 16 }} onClick={() => navigate('/products')}>Start shopping</button>
+        <div className="ord-empty">
+          <div className="art">
+            <TierBrick level={0} size={64} style={{ transform: 'rotate(-8deg)' }} />
+            <TierBrick level={1} size={82} />
+            <TierBrick level={2} size={64} style={{ transform: 'rotate(8deg)' }} />
+          </div>
+          <p>You haven’t made any orders yet. When you make an order it’ll show up here.</p>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button className="sq-btn" onClick={() => navigate('/products')}>Shop all toys</button>
+            <button className="sq-btn" onClick={() => navigate('/new-arrivals')}>New arrivals</button>
+          </div>
         </div>
       ) : invoices.map(inv => {
         const live = inv.rows.filter(r => r.status !== 'cancelled')
@@ -324,7 +381,7 @@ export function OrdersPanel({ orders, joy, navigate }) {
 
 // ── Saved addresses ─────────────────────────────────────────────────────────
 
-export function AddressesPanel() {
+export function AddressesPanel({ page } = {}) {
   const [list, setList] = useState([])
   const [edit, setEdit] = useState(null)   // null | {} (new) | address
   const [err, setErr] = useState('')
@@ -346,46 +403,122 @@ export function AddressesPanel() {
     if (!window.confirm(`Delete “${a.label}”?`)) return
     await supabase.from('customer_addresses').delete().eq('id', a.id); load()
   }
+  const rows = list.map(a => (
+    <div key={a.id} className="addr">
+      <MapPin size={15} color="#b8740a" />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <b>{a.label}</b>{a.is_default && <span className="addr-def">Main</span>}
+        <div>{[a.address, a.island].filter(Boolean).join(', ')}{a.landmark ? ` · ${a.landmark}` : ''}</div>
+      </div>
+      <button onClick={() => setEdit(a)}>Edit</button>
+      <button onClick={() => remove(a)} aria-label="Delete"><Trash2 size={14} /></button>
+    </div>
+  ))
+  const form = edit && (
+    <div className="addr-form">
+      <Field label="Name for it"><input value={edit.label || ''} onChange={e => setEdit({ ...edit, label: e.target.value })} placeholder="Home, Office, Grandma's…" /></Field>
+      <Field label="Island">
+        <select value={edit.island || ''} onChange={e => setEdit({ ...edit, island: e.target.value })}>
+          <option value="">Please choose</option>{ISLANDS.map(i => <option key={i}>{i}</option>)}
+        </select>
+      </Field>
+      <Field label="Address"><input value={edit.address || ''} onChange={e => setEdit({ ...edit, address: e.target.value })} placeholder="House / street" /></Field>
+      <Field label="Landmark (optional)"><input value={edit.landmark || ''} onChange={e => setEdit({ ...edit, landmark: e.target.value })} placeholder="e.g. near Sifco" /></Field>
+      <label className="joy-check"><input type="checkbox" checked={!!edit.is_default} onChange={e => setEdit({ ...edit, is_default: e.target.checked })} /> Make this my main address</label>
+      {err && <div className="joy-err">{err}</div>}
+      <div className="addr-btns">
+        <button className="sq-btn" onClick={save}>Save</button>
+        <button className="sq-btn ghost" onClick={() => { setEdit(null); setErr('') }}>Cancel</button>
+      </div>
+    </div>
+  )
+  if (page) return (
+    <div className="ab">
+      <div><button className="sq-btn wide" onClick={() => setEdit({})}>+ Add an address</button></div>
+      <div>
+        <div className="subp-h2" style={{ marginTop: 0 }}>Your addresses</div>
+        <div className="ab-box">
+          {form || (list.length ? rows : <div className="rw-empty" style={{ border: 'none', padding: 0 }}>No saved addresses yet. Save one and pick it at checkout with a single tap.</div>)}
+        </div>
+      </div>
+    </div>
+  )
   return (
     <div id="acctp-addr" className="acctp-panel">
       <div className="acctp-panel-h">ADDRESSES</div>
-      <div style={{ fontSize: 12.5, color: '#8a8278', marginBottom: 10 }}>Pick one at checkout with a single tap.</div>
-      {list.map(a => (
-        <div key={a.id} className="addr">
-          <MapPin size={15} color="#b8740a" />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <b>{a.label}</b>{a.is_default && <span className="addr-def">Default</span>}
-            <div>{[a.address, a.island].filter(Boolean).join(', ')}{a.landmark ? ` · ${a.landmark}` : ''}</div>
-          </div>
-          <button onClick={() => setEdit(a)}>Edit</button>
-          <button onClick={() => remove(a)} aria-label="Delete"><Trash2 size={14} /></button>
-        </div>
-      ))}
-      {edit ? (
-        <div style={{ marginTop: 10 }}>
-          <Field label="Name for it"><input value={edit.label || ''} onChange={e => setEdit({ ...edit, label: e.target.value })} placeholder="Home, Office, Grandma's…" /></Field>
-          <Field label="Island">
-            <select value={edit.island || ''} onChange={e => setEdit({ ...edit, island: e.target.value })}>
-              <option value="">Pick one</option>{ISLANDS.map(i => <option key={i}>{i}</option>)}
-            </select>
-          </Field>
-          <Field label="Address"><input value={edit.address || ''} onChange={e => setEdit({ ...edit, address: e.target.value })} placeholder="House / street" /></Field>
-          <Field label="Landmark (optional)"><input value={edit.landmark || ''} onChange={e => setEdit({ ...edit, landmark: e.target.value })} placeholder="e.g. near Sifco" /></Field>
-          <label className="joy-check"><input type="checkbox" checked={!!edit.is_default} onChange={e => setEdit({ ...edit, is_default: e.target.checked })} /> Use this one first</label>
-          {err && <div className="joy-err">{err}</div>}
-          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-            <button className="sh-btn sh-btn-o" onClick={save}>Save address</button>
-            <button className="sh-btn" style={{ background: 'none', color: '#888' }} onClick={() => setEdit(null)}>Cancel</button>
-          </div>
-        </div>
-      ) : (
-        <button className="joy-btn ghost" style={{ marginTop: 10 }} onClick={() => setEdit({})}>+ Add an address</button>
-      )}
+      {rows}{form || <button className="joy-btn ghost" style={{ marginTop: 10 }} onClick={() => setEdit({})}>+ Add an address</button>}
     </div>
   )
 }
 
 export const ACCOUNT_CSS = `
+  /* sub-pages */
+  .subp{ max-width:1240px; margin:0 auto; padding:34px 40px 80px; }
+  @media(max-width:880px){ .subp{ padding:24px 20px 60px; } }
+  .subp-back{ display:inline-flex; align-items:center; gap:6px; background:none; border:none; padding:0; cursor:pointer; font-family:inherit; font-size:13px; color:#111; }
+  .subp-back span{ text-decoration:underline; font-weight:600; }
+  .subp-h{ font-size:20px; font-weight:900; text-transform:uppercase; letter-spacing:-.2px; margin:40px 0 24px; transform:scaleY(1.12); transform-origin:left; color:#0d1b2a; }
+  .subp-h2{ font-size:15px; font-weight:900; text-transform:uppercase; margin:30px 0 14px; color:#0d1b2a; }
+  .subp-note{ font-size:12px; color:#8a8278; line-height:1.6; margin:12px 0 0; max-width:760px; }
+  .rw, .ph{ display:flex; align-items:center; gap:16px; border:1px solid #dedad3; padding:16px 18px; margin-bottom:12px; background:#fff; }
+  .rw.past{ opacity:.5; }
+  .rw-pic{ width:76px; height:94px; display:flex; align-items:center; justify-content:center; flex:none; }
+  .rw-t{ font-size:14px; font-weight:800; color:#0d1b2a; }
+  .rw-s{ font-size:12.5px; color:#555; margin-top:4px; }
+  .rw-code{ font-weight:800; letter-spacing:.8px; color:#0d1b2a; cursor:pointer; display:inline-flex; gap:4px; align-items:center; }
+  .rw-d{ font-size:11.5px; color:#9a9186; margin-top:3px; }
+  .rw-empty{ border:1px solid #dedad3; padding:26px 20px; font-size:13.5px; color:#77706a; background:#fff; }
+  .ph{ justify-content:space-between; padding:22px 20px; }
+  .ph-t{ font-size:14px; font-weight:900; color:#0d1b2a; transform:scaleY(1.08); }
+  .ph-d{ font-size:11.5px; color:#8a8278; margin-top:4px; }
+  .ph b{ font-size:14px; font-weight:900; color:#0d1b2a; white-space:nowrap; }
+  .ph b.neg{ color:#c62828; } .ph b.pend{ color:#b8740a; }
+  .ph.void{ opacity:.45; }
+  .ov-banner{ position:relative; background:#ecebe8; height:330px; display:flex; align-items:flex-end; justify-content:center; overflow:hidden; container-type:inline-size; }
+  .ov-banner svg{ position:relative; margin-bottom:24px; filter:drop-shadow(0 14px 24px rgba(0,0,0,.18)); }
+  .ov-word{ position:absolute; top:26px; left:0; right:0; text-align:center; font-size:min(11cqw, 120px); font-weight:900; letter-spacing:-.04em; color:#2b2b2b; transform:scaleY(1.3); transform-origin:top; white-space:nowrap; line-height:.9; }
+  .ov-lead{ font-size:13.5px; color:#4b453f; margin:14px 0 0; }
+  .ov-earn{ display:flex; flex-direction:column; gap:10px; }
+  .ov-e{ display:flex; align-items:center; gap:12px; font-size:13px; font-weight:600; color:#222; }
+  .ov-e.done{ color:#8a8278; }
+  .ov-i{ width:38px; height:38px; background:#f1efeb; display:flex; align-items:center; justify-content:center; flex:none; }
+  .ov-two{ display:grid; grid-template-columns:1fr 1fr; gap:24px; margin:10px 0 10px; }
+  @media(max-width:880px){ .ov-two{ grid-template-columns:1fr; gap:0; } }
+  .subp .tierc-wrap{ padding:30px 0 0; max-width:none; }
+  .rf{ display:grid; grid-template-columns:1.1fr 1fr; align-items:center; min-height:460px; overflow:hidden; color:#fff; }
+  @media(max-width:880px){ .rf{ grid-template-columns:1fr; } .rf-art{ order:-1; padding-top:30px; } }
+  .rf-txt{ padding:40px; text-align:center; }
+  .rf-txt h2{ font-size:28px; font-weight:900; line-height:1.15; margin:0 0 14px; letter-spacing:-.3px; }
+  .rf-txt p{ font-size:14.5px; line-height:1.55; margin:0 0 20px; opacity:.92; }
+  .rf-code{ font-size:30px; font-weight:900; letter-spacing:4px; cursor:pointer; display:inline-flex; gap:10px; align-items:center; margin-bottom:16px; }
+  .rf-btn{ display:block; width:100%; max-width:380px; margin:0 auto 10px; background:#fff; color:#111; border:none; border-radius:99px; padding:15px; font-weight:800; font-size:13.5px; cursor:pointer; font-family:inherit; text-decoration:none; }
+  .rf-btn.ghost{ background:transparent; color:#fff; border:1.5px solid rgba(255,255,255,.7); }
+  .rf-fine{ font-size:11px; opacity:.7; margin-top:12px; line-height:1.5; }
+  .rf-art{ display:flex; justify-content:center; align-items:flex-end; }
+  .ab{ display:grid; grid-template-columns:230px 1fr; gap:32px; align-items:start; }
+  @media(max-width:880px){ .ab{ grid-template-columns:1fr; gap:20px; } }
+  .ab-box{ border:1px solid #dedad3; padding:24px 26px; background:#fff; }
+  .addr-form{ max-width:320px; }
+  .addr-form .sh-field input, .addr-form .sh-field select{ border-radius:2px; }
+  .addr-btns{ display:flex; gap:10px; margin-top:14px; }
+  .sq-btn{ background:#111; color:#fff; border:1px solid #111; padding:12px 34px; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; }
+  .sq-btn.ghost{ background:#fff; color:#111; border-color:#ccc; }
+  .sq-btn.wide{ width:100%; padding:14px; }
+  /* main account page: lower cards */
+  .acctp-lower .acctp-panel, .acctp-lower .acctp-row{ background:#f4f4f2; border:none; border-radius:0; }
+  .acctp-lower .acctp-panel{ padding:30px 32px; }
+  .acctp-lower .acctp-row{ padding:30px 32px; }
+  .acctp-lower .acctp-row:hover{ background:#eeeeeb; }
+  .acctp-lower .acctp-panel-h, .acctp-lower .acctp-row .t{ font-size:16px; font-weight:900; text-transform:uppercase; letter-spacing:0; color:#0d1b2a; transform:scaleY(1.12); transform-origin:left; }
+  .acctp-lower .ord{ border-bottom-color:#e4e1db; }
+  .ord-empty{ text-align:center; padding:30px 10px 10px; }
+  .ord-empty .art{ display:flex; justify-content:center; align-items:flex-end; gap:0; margin-bottom:18px; }
+  .ord-empty p{ font-size:13px; color:#555; max-width:260px; margin:0 auto 18px; line-height:1.5; }
+  .acc-card{ background:#f4f4f2; padding:30px 32px; }
+  .acc-card-h{ font-size:16px; font-weight:900; text-transform:uppercase; color:#0d1b2a; transform:scaleY(1.12); transform-origin:left; }
+  .acc-link{ width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px; background:#f4f4f2; border:none; padding:30px 32px; cursor:pointer; text-align:left; font-family:inherit; }
+  .acc-link:hover{ background:#eeeeeb; }
+  .acc-link .s{ font-size:12.5px; color:#555; margin-top:8px; }
   .joy-join{ text-align:left; max-width:440px; margin:0 auto; }
   .joy-kicker{ font-size:11px; font-weight:800; letter-spacing:1.4px; text-transform:uppercase; color:#b8740a; }
   .joy-big{ font-size:24px; font-weight:800; color:#0d1b2a; margin:6px 0 6px; line-height:1.2; }

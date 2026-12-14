@@ -204,7 +204,7 @@ export default function Shop() {
   else if (loc.path === '/order-confirmed') Page = OrderConfirmed
   else if (loc.path === '/upload-slip') Page = UploadSlipPage
   else if (loc.path === '/wishlist') Page = Wishlist
-  else if (loc.path === '/account') Page = AccountPage
+  else if (loc.path === '/account' || loc.path.startsWith('/account/')) Page = AccountPage
   else if (POLICY_PAGES.some(pg => pg.path === loc.path)) Page = PolicyPage
 
   const ctx = {
@@ -217,7 +217,7 @@ export default function Shop() {
 
   // The account sign-up / log-in screen is a full-page takeover (no shop header
   // or footer) — like a dedicated auth page.
-  if (loc.path === '/account' && !user) {
+  if ((loc.path === '/account' || loc.path.startsWith('/account/')) && !user) {
     return (
       <ShopContext.Provider value={ctx}>
         <div className="sh sh-authpage">

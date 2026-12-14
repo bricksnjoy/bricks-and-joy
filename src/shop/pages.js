@@ -20,7 +20,8 @@ import { orderCategories } from '../lib/shopCategories'
 import { makeMatcher } from '../lib/shopSearch'
 import { track, trackCheckout, trackPurchase, reportError } from '../lib/visits'
 import { POLICY_PAGES, policyText, PolicyBody, DEFAULT_BUSINESS } from './policies'
-import { JoinCard, JoyPoints, JoyTier, JoyPanel, OrdersPanel, AddressesPanel, ACCOUNT_CSS } from './account'
+import { JoinCard, JoyPoints, JoyTier, OrdersPanel, AddressesPanel, SubPage, RewardsPage, PointsPage, OverviewPage, ReferPage, ACCOUNT_CSS } from './account'
+import { TierBrick, TIER_CSS, tierLook } from './tiers'
 
 // Google "G" mark (inline so it works under the strict CSP)
 function GoogleG() {
@@ -1520,7 +1521,8 @@ export function Wishlist() {
 
 // ── Account ─────────────────────────────────────────────────────────────────────
 export function AccountPage() {
-  const { user, signIn, signOut, navigate, settings } = useShop()
+  const { user, signIn, signOut, navigate, settings, loc } = useShop()
+  const sub = (loc?.path || '').split('/')[2] || ''
   const [profile, setProfile] = useState({ full_name: '', phone: '', island: '', address: '', notes: '' })
   const [orders, setOrders] = useState([])
   const [loaded, setLoaded] = useState(false)
@@ -1645,13 +1647,9 @@ export function AccountPage() {
     return (
       <div className="sh-auth">
         <Logo className="sh-auth-logo" onClick={() => navigate('/')} onError={e => { e.target.style.display = 'none' }} />
-        <h1>{signup ? 'Create your account' : 'Welcome back'}</h1>
+        <h1>{signup ? 'Create your account' : 'Bricks & Joy login'}</h1>
         <p className="sub">{signup ? 'One account to check out faster, save your details and track your orders.' : 'Log in to check out faster, save your picks & track your orders.'}</p>
 
-        {providers.google && <button className="sh-google" onClick={signIn}><GoogleG /> Continue with Google</button>}
-        {providers.phone && !ph.open && (
-          <button className="sh-google" onClick={() => { setPh(x => ({ ...x, open: true })); setErr(''); setInfo('') }}><Phone size={17} /> Continue with your phone number</button>
-        )}
         {providers.phone && ph.open && (
           <div className="sh-phone-login" style={{ textAlign: 'left', marginBottom: 6 }}>
             <Field label="Mobile number"><input value={ph.phone} onChange={e => setPh(x => ({ ...x, phone: e.target.value, sent: false }))} inputMode="tel" placeholder="7xxxxxx" autoComplete="tel" /></Field>
@@ -1667,7 +1665,6 @@ export function AccountPage() {
             </p>
           </div>
         )}
-        {(providers.google || providers.phone) && !ph.open && <div className="sh-or">or</div>}
 
         {!ph.open && (<>
         {signup && (
@@ -1678,15 +1675,15 @@ export function AccountPage() {
             <Field label="Date of birth (optional)"><input type="date" value={auth.dob} onChange={e => setA('dob', e.target.value)} /></Field>
           </>
         )}
-        <Field label="Email address"><input type="email" value={auth.email} onChange={e => setA('email', e.target.value)} placeholder="you@example.com" autoComplete="email" /></Field>
+        <Field label="Email address"><input type="email" value={auth.email} onChange={e => setA('email', e.target.value)} autoComplete="email" /></Field>
         <div className="sh-field" style={{ textAlign: 'left' }}>
           <label>Password</label>
           <div style={{ position: 'relative' }}>
-            <input type={showPw ? 'text' : 'password'} value={auth.password} onChange={e => setA('password', e.target.value)} placeholder="Password" autoComplete={signup ? 'new-password' : 'current-password'} style={{ width: '100%', paddingRight: 42 }} />
+            <input type={showPw ? 'text' : 'password'} value={auth.password} onChange={e => setA('password', e.target.value)} autoComplete={signup ? 'new-password' : 'current-password'} style={{ width: '100%', paddingRight: 42 }} />
             <button type="button" onClick={() => setShowPw(s => !s)} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#999', display: 'flex' }}>{showPw ? <EyeOff size={17} /> : <Eye size={17} />}</button>
           </div>
         </div>
-        {!signup && <button className="sh-toggle-link" style={{ display: 'block', margin: '2px 0 14px' }} onClick={forgot}>Forgot password?</button>}
+        {!signup && <button className="sh-toggle-link sh-forgot" onClick={forgot}>Forgot password?</button>}
         {signup && (
           <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start', textAlign: 'left', fontSize: 12.5, color: '#77706a', margin: '4px 0 16px', cursor: 'pointer' }}>
             <input type="checkbox" checked={auth.marketing} onChange={e => setA('marketing', e.target.checked)} style={{ marginTop: 2, accentColor: '#111' }} />
@@ -1708,6 +1705,13 @@ export function AccountPage() {
 
         <button className="sh-authbtn" disabled={busy} onClick={signup ? doSignup : doLogin}>{busy ? 'Please wait…' : signup ? 'Create account' : 'Log in'}</button>
 
+        <div className="sh-or">or</div>
+        {/* Google needs its keys on the server; until then it says so instead of failing */}
+        <button className="sh-google" onClick={() => providers.google ? signIn() : (setInfo(''), setErr('Signing in with Google is coming soon — please use your email or phone for now.'))}><GoogleG /> {signup ? 'Sign up' : 'Log in'} with Google</button>
+        {providers.phone && (
+          <button className="sh-google" style={{ marginTop: 8 }} onClick={() => { setPh(x => ({ ...x, open: true })); setErr(''); setInfo('') }}><Phone size={17} /> {signup ? 'Sign up' : 'Log in'} with your phone number</button>
+        )}
+
         <p style={{ fontSize: 13.5, color: '#77706a', marginTop: 18 }}>
           {signup ? 'Already have an account? ' : "Don't have an account? "}
           <button className="sh-toggle-link" onClick={() => { setMode(signup ? 'login' : 'signup'); setErr(''); setInfo('') }}>{signup ? 'Log in' : 'Sign up'}</button>
@@ -1725,43 +1729,80 @@ export function AccountPage() {
   const club = joy?.rules && (joy.rules.enabled || joy.staff) ? joy.rules : null
   const go = id => () => { if (id === 'acctp-details') setShowDetails(true); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }
 
+  // ── sub-pages: /account/rewards, /points, /overview, /refer, /addresses ──
+  if (sub) {
+    const member = club && joy?.member
+    const setMember = m => setJoy(j => ({ ...j, member: m }))
+    let body
+    if (sub === 'addresses') body = <SubPage title="Address book" navigate={navigate}><AddressesPanel page /></SubPage>
+    else if (!joy) body = <div className="sh-spin" />
+    else if (!member) body = <SubPage title="Joy Club" navigate={navigate}><div className="rw-empty">Join the club from your account page first.</div></SubPage>
+    else if (sub === 'rewards') body = <RewardsPage joy={joy} name={displayName} navigate={navigate} />
+    else if (sub === 'points') body = <PointsPage joy={joy} navigate={navigate} />
+    else if (sub === 'overview') body = <OverviewPage joy={joy} navigate={navigate} setMember={setMember} />
+    else if (sub === 'refer') body = <ReferPage joy={joy} navigate={navigate} />
+    else body = <SubPage title="Not found" navigate={navigate}><div className="rw-empty">That page isn’t here.</div></SubPage>
+    return <div className="acctp"><style>{ACCOUNT_CSS + TIER_CSS}</style>{body}</div>
+  }
+
   return (
     <div className="acctp">
-      <style>{ACCOUNT_CSS}</style>
-      {/* full-width hero: name/menu · Joy Club points · tier */}
-      <div className="acctp-hero">
-        <div className="acctp-hero-in" style={club ? null : { gridTemplateColumns: '1fr' }}>
-          <div>
-            <div className="acctp-name">{displayName}</div>
-            {club && !joy.rules.enabled && <div className="joy-fine">Staff preview — the {club.club} is not open to customers yet.</div>}
-            <div className="acctp-menu">
-              <button onClick={go('acctp-orders')}>Orders</button>
-              {club && joy.member && <button onClick={go('acctp-joy')}>{club.club}</button>}
-              <button onClick={go('acctp-addr')}>Addresses</button>
-              <button onClick={go('acctp-details')}>My details</button>
-              <button onClick={signOut}>Sign out</button>
+      <style>{ACCOUNT_CSS + TIER_CSS}</style>
+      {/* full-width hero in the shopper's tier colour: name & menu · points and
+          their tier character · tier benefits */}
+      {(() => {
+        const lvl = club && joy.member ? Math.max(0, joy.member.tierIndex || 0) : 0
+        const look = tierLook(lvl)
+        const dark = lvl > 0
+        return (
+          <div className={'acctp-hero' + (dark ? ' dark' : '')} style={{ background: club && joy.member ? look.bg : '#ecebe8' }}>
+            <div className="acctp-hero-in" style={club ? null : { gridTemplateColumns: '1fr' }}>
+              <div className="acctp-left">
+                <div className="acctp-name">{displayName}</div>
+                {club && !joy.rules.enabled && <div className="joy-fine">Staff preview — the {club.club} is not open to customers yet.</div>}
+                <div className="acctp-menu">
+                  {club && joy.member ? <>
+                    <button onClick={() => navigate('/account/rewards')}>Rewards</button>
+                    <button onClick={() => navigate('/account/points')}>Points history</button>
+                    <button onClick={() => navigate('/account/overview')}>{club.club} overview</button>
+                  </> : <>
+                    <button onClick={go('acctp-orders')}>Orders</button>
+                    <button onClick={() => navigate('/account/addresses')}>Address book</button>
+                    <button onClick={go('acctp-details')}>My details</button>
+                  </>}
+                </div>
+              </div>
+              {club && (joy.member ? (<>
+                <div className="acctp-mid">
+                  <JoyPoints joy={joy} />
+                  <div className="acctp-char"><TierBrick level={lvl} size={380} /></div>
+                </div>
+                <JoyTier joy={joy} />
+              </>) : (
+                <div style={{ gridColumn: 'span 2' }}>
+                  <JoinCard rules={club} profile={profile} onJoined={m => setJoy(j => ({ ...j, member: m }))} />
+                </div>
+              ))}
             </div>
           </div>
-          {club && (joy.member ? (<>
-            <JoyPoints joy={joy} />
-            <JoyTier joy={joy} />
-          </>) : (
-            <div style={{ gridColumn: 'span 2' }}>
-              <JoinCard rules={club} profile={profile} onJoined={m => setJoy(j => ({ ...j, member: m }))} />
-            </div>
-          ))}
-        </div>
-      </div>
+        )
+      })()}
 
-      {/* lower: orders + Joy Club · addresses, details */}
+      {/* lower: orders · address book, refer a friend, details, sign out */}
       <div className="acctp-lower">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <OrdersPanel orders={orders} joy={joy} navigate={navigate} />
-          {club && joy.member && <JoyPanel joy={joy} setMember={m => setJoy(j => ({ ...j, member: m }))} />}
-        </div>
+        <OrdersPanel orders={orders} joy={joy} navigate={navigate} />
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <AddressesPanel />
+          <button className="acc-link" onClick={() => navigate('/account/addresses')}>
+            <div><div className="acc-card-h">Address book</div><div className="s">Save addresses and pick one at checkout with a single tap.</div></div>
+            <ChevronRight size={18} />
+          </button>
+          {club && joy.member && (
+            <button className="acc-link" onClick={() => navigate('/account/refer')}>
+              <div><div className="acc-card-h">Refer a friend</div><div className="s">Bring a friend to the {club.club} and get {club.actions.referral} {club.points_name} when their first order is delivered.</div></div>
+              <ChevronRight size={18} />
+            </button>
+          )}
           {/* details (expandable) */}
           <div id="acctp-details" className="acctp-panel" style={{ padding: 0, overflow: 'hidden' }}>
             <button className="acctp-row" onClick={() => setShowDetails(s => !s)}>
