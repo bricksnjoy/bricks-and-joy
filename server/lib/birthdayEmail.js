@@ -49,7 +49,7 @@ function birthdayEmail({ name, voucher: v, club = 'Joy Club', region = 'Maldives
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
       ${step(1, 'Sign in', `Sign in at <a href="${site}/account" style="color:#fff">bricksandjoy.com</a> with the account this email came to.`)}
       ${step(2, 'Fill your bag', 'Add the toys you’ve been wishing for.')}
-      ${step(3, 'Tick your birthday voucher', `At checkout, tick <b style="color:#fff">Birthday · ${esc(off)}</b> under your ${esc(club)} vouchers. That’s it!`)}
+      ${step(3, 'Tick your birthday voucher', `At checkout, tick <b style="color:#fff">Birthday · ${esc(off)}</b> under your ${esc(club)} vouchers — or type the code in the discount box. That’s it!`)}
     </table>
     <div style="font-family:${F};font-size:14px;color:#b5b5b5;line-height:1.6">Good for one order on ${esc(when)}.</div>
   </td></tr>
@@ -73,7 +73,7 @@ function birthdayEmail({ name, voucher: v, club = 'Joy Club', region = 'Maldives
     'How to redeem:',
     `1. Sign in at ${site}/account with the account this email came to.`,
     '2. Add the toys you want to your bag.',
-    `3. At checkout, tick "Birthday · ${off}" under your ${club} vouchers.`, '',
+    `3. At checkout, tick "Birthday · ${off}" under your ${club} vouchers (or type the code in the discount box).`, '',
     ...(treats.length ? ['Treat yourself:', ...treats.map(t => `• ${t.name} — ${t.price}: ${t.href}`), ''] : []),
     `Shop now: ${site}/products`, '',
     biz.name || 'Bricks & Joy',

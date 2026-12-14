@@ -946,6 +946,19 @@ export function CheckoutPage() {
   async function applyCoupon(code = coupon, quiet = false) {
     const c = String(code || '').trim()
     if (!c) return false
+    // A Joy Club voucher code (from a birthday or reward email) isn't a promo
+    // code: it's used by ticking the voucher, so tick it for them
+    if (!quiet && /^JOY-/i.test(c)) {
+      const v = joy.vouchers.find(x => x.code.toUpperCase() === c.toUpperCase())
+      if (v && joyRules?.enabled) {
+        setApplied(null); setCoupon('')
+        if (!picked.includes(v.code)) togglePick(v)
+        setCouponMsg(`✓ Your ${v.source === 'birthday' ? 'birthday ' : ''}voucher (${v.kind === 'percent' ? `${num(v.value)}% off` : money(v.value)}) is ticked below`)
+      } else if (v) setCouponMsg(`${joyRules?.club || 'Joy Club'} vouchers can be used once the ${joyRules?.club || 'Joy Club'} opens`)
+      else if (!user) setCouponMsg(`That’s a ${joyRules?.club || 'Joy Club'} voucher — sign in with the account it was sent to, and it will be here to tick`)
+      else setCouponMsg(`That ${joyRules?.club || 'Joy Club'} voucher isn’t on this account, or it has been used or run out`)
+      return false
+    }
     if (!quiet) { setChecking(true); setCouponMsg('') }
     const { data, error } = await supabase.shop('coupon', { code: c, items: cartItems() })
     if (!quiet) setChecking(false)
@@ -1336,7 +1349,7 @@ export function CheckoutPage() {
             <input value={coupon} onChange={e => setCoupon(e.target.value)} placeholder="Gift card or discount code" />
             <button disabled={checking || !coupon.trim()} onClick={() => applyCoupon()}>{checking ? '…' : 'APPLY'}</button>
           </div>
-          {couponMsg && <div style={{ fontSize: 12, margin: '-10px 0 14px', color: applied ? '#1D9E75' : '#E24B4A', fontWeight: 600 }}>{applied ? `✓ ${applied.code} applied` : couponMsg}</div>}
+          {couponMsg && <div style={{ fontSize: 12, margin: '-10px 0 14px', color: applied || couponMsg.startsWith('✓') ? '#1D9E75' : '#E24B4A', fontWeight: 600 }}>{applied ? `✓ ${applied.code} applied` : couponMsg}</div>}
 
           {/* Joy Club vouchers — tick to use, or an invitation to join */}
           {joyRules?.enabled && joy.vouchers.length > 0 && (
