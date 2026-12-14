@@ -27,6 +27,16 @@
 #
 # A glob matching nothing is not an error, so this is safe to deploy before
 # /etc/caddy/sites exists or while it is empty.
+
+# HTTP/1.1 and HTTP/2 only, no HTTP/3 — a UDP connection can die silently and
+# leave Chrome waiting on it. The reasoning is written out in
+# deploy/docker/proxy/Caddyfile. Global options have to be the first block.
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
 import sites/*.caddy
 
 bricksandjoy.com, www.bricksandjoy.com {

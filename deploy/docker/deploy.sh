@@ -118,14 +118,43 @@ step "Web server config"
 # every site on this box off the internet, and validating costs nothing.
 if [ -d "$PROXY_DIR" ] && docker ps --format '{{.Names}}' | grep -qx edge-caddy; then
 	cd "$PROXY_DIR"
-	if ! docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1; then
-		echo "  the Caddyfile is NOT valid — not reloading:"
-		docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile 2>&1 | sed 's/^/    /' || true
-		echo "  the shop is live on the new build; the proxy is still on its previous config"
-		exit 1
+
+	# The main Caddyfile is mounted into the proxy as a single file, and git
+	# reset does not rewrite a changed file — it puts a new one in its place.
+	# A single-file mount keeps showing the container the old one, so a reload
+	# quietly re-reads the previous config and still says "reloaded". (sites/ is
+	# a folder mount and sees changes, which is why this only bit on 14 Dec 2026,
+	# the first change to the main file.) So compare what the proxy sees with
+	# the checkout, and if they differ, recreate the container so it mounts the
+	# new file — after checking that file in a throwaway proxy, because a bad
+	# config here takes every site on the box off the internet.
+	if docker compose exec -T caddy cat /etc/caddy/Caddyfile 2>/dev/null | cmp -s - Caddyfile; then
+		if ! docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1; then
+			echo "  the Caddyfile is NOT valid — not reloading:"
+			docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile 2>&1 | sed 's/^/    /' || true
+			echo "  the shop is live on the new build; the proxy is still on its previous config"
+			exit 1
+		fi
+		docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+		echo "  reloaded"
+	else
+		echo "  the main Caddyfile changed — the proxy has to be recreated to see it"
+		caddy_image="$(docker inspect -f '{{.Config.Image}}' edge-caddy)"
+		check_log="$(mktemp)"
+		if ! docker run --rm \
+			-v "$PROXY_DIR/Caddyfile:/etc/caddy/Caddyfile:ro" \
+			-v "$PROXY_DIR/sites:/etc/caddy/sites:ro" \
+			"$caddy_image" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >"$check_log" 2>&1; then
+			echo "  the new Caddyfile is NOT valid — the proxy keeps its previous config:"
+			sed 's/^/    /' "$check_log"
+			rm -f "$check_log"
+			echo "  the shop is live on the new build; the proxy is still on its previous config"
+			exit 1
+		fi
+		rm -f "$check_log"
+		docker compose up -d --force-recreate caddy
+		echo "  recreated with the new Caddyfile"
 	fi
-	docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
-	echo "  reloaded"
 else
 	echo "  the proxy is not running here — skipping"
 fi
