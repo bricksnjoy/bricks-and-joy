@@ -28,6 +28,17 @@ export default function Customers() {
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(null)
   const [viewModal, setViewModal] = useState(null)
+  // A shop account's own saved addresses (Malé area, or an island and its
+  // boat) and where they live, for the customer being looked at
+  const [viewExtra, setViewExtra] = useState(null)
+  useEffect(() => {
+    setViewExtra(null)
+    if (!viewModal?.id) return
+    Promise.all([
+      supabase.from('customer_addresses').select('*').eq('user_id', viewModal.id).order('is_default', { ascending: false }),
+      supabase.from('customer_profiles').select('region').eq('id', viewModal.id).maybeSingle(),
+    ]).then(([a, p]) => setViewExtra({ addresses: a.data || [], region: p.data?.region || null }))
+  }, [viewModal?.id])
   const [slipView, setSlipView] = useState(null)
   const [form, setForm] = useState(EMPTY)
   const [saving, setSaving] = useState(false)
@@ -297,7 +308,7 @@ export default function Customers() {
             <div style={{ fontWeight: 600, color: '#0d1b2a', display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
               {r.name}
               {p.atRisk && <span style={{ fontSize: 10, fontWeight: 700, color: '#E24B4A', background: '#FDECEA', padding: '1px 7px', borderRadius: 99 }}>⚠️ At risk</span>}
-              {r.news_opt_in && <span title="Ticked “Email me with news and offers” at checkout" style={{ fontSize: 10, fontWeight: 700, color: '#1D7A4F', background: '#E8F6EE', padding: '1px 7px', borderRadius: 99 }}>📧 News & offers</span>}
+              {r.news_opt_in && <span title="Said yes to news and offers (checkout, My details or the Joy Club)" style={{ fontSize: 10, fontWeight: 700, color: '#1D7A4F', background: '#E8F6EE', padding: '1px 7px', borderRadius: 99 }}>📧 News & offers</span>}
             </div>
             <div style={{ fontSize: 11, color: '#aaa' }}>{[r.phone, r.email].filter(Boolean).join(' · ') || '—'}</div>
           </div>
@@ -413,7 +424,24 @@ export default function Customers() {
             {viewModal.phone && <div style={{ fontSize: 13 }}>📞 {viewModal.phone}</div>}
             {viewModal.dob && <div style={{ fontSize: 13 }}>🎂 {new Date(String(viewModal.dob).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</div>}
             {viewModal.address && <div style={{ fontSize: 13 }}>📍 {viewModal.address}{viewModal.landmark ? ` · ${viewModal.landmark}` : ''}</div>}
+            {viewExtra?.region && viewExtra.region !== 'Maldives' && <div style={{ fontSize: 13 }}>🌍 Lives in {viewExtra.region}</div>}
           </div>
+
+          {viewExtra?.addresses?.length > 0 && (
+            <div style={{ marginBottom: 20 }}>
+              <h3 style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a', marginBottom: 8 }}>Saved addresses</h3>
+              <div style={{ display: 'grid', gap: 6 }}>
+                {viewExtra.addresses.map(a => (
+                  <div key={a.id} style={{ border: '1px solid #eee9e2', borderRadius: 8, padding: '9px 12px', fontSize: 13 }}>
+                    <b>{a.island || a.label}</b>{a.is_default && <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 700, color: '#b8740a', background: '#fff4e0', padding: '1px 7px', borderRadius: 99 }}>Main</span>}
+                    {a.kind === 'island' && <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 700, color: '#2337a8', background: '#eaefff', padding: '1px 7px', borderRadius: 99 }}>By boat</span>}
+                    <div style={{ color: '#555' }}>{a.address}{a.landmark ? ` · ${a.landmark}` : ''}</div>
+                    {a.kind === 'island' && <div style={{ color: '#777', fontSize: 12 }}>🚤 {a.boat_name} · {a.boat_phone} · leaves from {a.boat_spot}</div>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {viewModal.notes && <div style={{ background: '#f8f7f4', borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: 13, color: '#555' }}>{viewModal.notes}</div>}
 

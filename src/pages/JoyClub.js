@@ -11,6 +11,7 @@ import { Search, Plus, RefreshCw, Gift, Check, X, Users, Image, BarChart2, Setti
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const mvr = n => `MVR ${(Number(n) || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+const bday = m => (m.birthday_month ? `${m.birthday_day ? m.birthday_day + ' ' : ''}${MONTHS[m.birthday_month - 1].slice(0, 3)}` : '')
 const day = d => (d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const vLabel = v => (v.kind === 'percent' ? `${Number(v.value)}% off` : mvr(v.value))
 const TONE = { active: 'green', reserved: 'amber', used: 'blue', expired: 'gray', void: 'red' }
@@ -119,7 +120,7 @@ function Members({ rules, toast }) {
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead><tr style={{ textAlign: 'left', color: '#999', fontSize: 11, textTransform: 'uppercase' }}>
-              {['Member', 'Phone', 'Tier', 'Points', 'Coming', 'Vouchers', 'Joined'].map(h => <th key={h} style={{ padding: '8px 10px', fontWeight: 600 }}>{h}</th>)}
+              {['Member', 'Phone', 'Tier', 'Points', 'Coming', 'Vouchers', 'Birthday', 'Joined'].map(h => <th key={h} style={{ padding: '8px 10px', fontWeight: 600 }}>{h}</th>)}
             </tr></thead>
             <tbody>
               {list.map(m => (
@@ -130,6 +131,7 @@ function Members({ rules, toast }) {
                   <td style={{ padding: '10px', fontWeight: 700 }}>{m.balance}</td>
                   <td style={{ padding: '10px', color: '#b8740a' }}>{m.pending || ''}</td>
                   <td style={{ padding: '10px' }}>{m.vouchers || ''}</td>
+                  <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>{bday(m) ? <>🎂 {bday(m)}{m.region && m.region !== 'Maldives' ? <span style={{ color: '#999', fontSize: 11.5 }}> · {m.region}</span> : ''}</> : <span style={{ color: '#ccc' }}>—</span>}</td>
                   <td style={{ padding: '10px', color: '#999' }}>{day(m.joined_at)}</td>
                 </tr>
               ))}
@@ -144,7 +146,7 @@ function Members({ rules, toast }) {
 }
 
 function AddMember({ toast, onClose, onAdded }) {
-  const [f, setF] = useState({ phone: '', name: '', birthday_month: '', opt_in: false })
+  const [f, setF] = useState({ phone: '', name: '', birthday: '', region: 'Maldives', opt_in: false })
   const [busy, setBusy] = useState(false)
   async function save() {
     setBusy(true)
@@ -159,9 +161,10 @@ function AddMember({ toast, onClose, onAdded }) {
       <div style={{ display: 'grid', gap: 12 }}>
         <Input label="Mobile number" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} placeholder="7xxxxxx" inputMode="tel" />
         <Input label="Name" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} />
-        <Select label="Birthday month (optional)" value={f.birthday_month} onChange={e => setF({ ...f, birthday_month: e.target.value })}
-          options={[{ value: '', label: '—' }, ...MONTHS.map((m, i) => ({ value: String(i + 1), label: m }))]} />
-        <label style={{ fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={f.opt_in} onChange={e => setF({ ...f, opt_in: e.target.checked })} /> They said yes to offers by WhatsApp</label>
+        <Input label="Date of birth (optional — theirs or their child's)" type="date" value={f.birthday} max={new Date().toISOString().slice(0, 10)} onChange={e => setF({ ...f, birthday: e.target.value })} />
+        <Select label="Lives in (their birthday runs 00:00–23:59 there)" value={f.region} onChange={e => setF({ ...f, region: e.target.value })}
+          options={REGION_NAMES.map(r => ({ value: r, label: r }))} />
+        <label style={{ fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={f.opt_in} onChange={e => setF({ ...f, opt_in: e.target.checked })} /> They said yes to news and offers</label>
         <Button onClick={save} disabled={busy || f.phone.replace(/\D/g, '').length < 7}>{busy ? 'Saving…' : 'Sign up'}</Button>
         <div style={{ fontSize: 12, color: '#999' }}>Their orders count from today: any order with this phone number on the customer earns points once delivered.</div>
       </div>
@@ -184,7 +187,7 @@ function Member({ id, rules, toast, onClose }) {
   if (!s) return <Modal title="Member" onClose={onClose}><Spinner /></Modal>
   const m = s.member
   return (
-    <Modal title={m.name || m.phone} subtitle={`${m.phone} · ${s.tier.name} · joined ${day(m.joined_at)} · code ${m.referral_code}`} onClose={onClose} width={760}>
+    <Modal title={m.name || m.phone} subtitle={`${m.phone} · ${s.tier.name} · joined ${day(m.joined_at)} · code ${m.referral_code}${bday(m) ? ` · 🎂 ${bday(m)} (${m.region || 'Maldives'} time)` : ''}${m.opt_in ? ' · wants news & offers' : ''}`} onClose={onClose} width={760}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
         {[['Points', s.balance], ['On the way', s.pending], [`Toward tier (12 mo)`, s.qualifying], ['Friends referred', s.referred]].map(([l, v]) => (
           <div key={l} style={{ background: '#faf8f4', borderRadius: 10, padding: 12 }}><div style={{ fontSize: 11, color: '#999', textTransform: 'uppercase' }}>{l}</div><div style={{ fontSize: 22, fontWeight: 800 }}>{v}</div></div>
@@ -248,7 +251,7 @@ function Member({ id, rules, toast, onClose }) {
             <Input label="Staff note" value={edit.note || ''} onChange={e => setEdit({ ...edit, note: e.target.value })} style={{ gridColumn: 'span 2' }} />
           </div>
           <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginTop: 8, fontSize: 13, flexWrap: 'wrap' }}>
-            <label><input type="checkbox" checked={!!edit.opt_in} onChange={e => setEdit({ ...edit, opt_in: e.target.checked })} /> Wants offers</label>
+            <label><input type="checkbox" checked={!!edit.opt_in} onChange={e => setEdit({ ...edit, opt_in: e.target.checked })} /> Wants news & offers</label>
             <label style={{ color: '#c62828' }}><input type="checkbox" checked={!!edit.closed} onChange={e => setEdit({ ...edit, closed: e.target.checked })} /> Account closed (earns nothing)</label>
             <Button size="sm" style={{ marginLeft: 'auto' }} onClick={() => post(`admin/member/${id}`, edit, 'Details saved')}>Save details</Button>
           </div>
@@ -406,7 +409,7 @@ function Rules({ rules, onSaved, toast }) {
             {numIn('From points (12 mo)', t.min, v => setT(i, 'min', v), 150)}
             {numIn('Points ×', t.multiplier, v => setT(i, 'multiplier', v), 100)}
             {numIn('Unlock voucher (MVR)', t.unlock, v => setT(i, 'unlock', v), 160)}
-            {numIn('Birthday %', t.birthday, v => setT(i, 'birthday', v), 110)}
+            {numIn('Birthday % (on the day)', t.birthday, v => setT(i, 'birthday', v), 150)}
           </div>
           <label style={{ fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Perks shown to members (one per line)</label>
           <textarea rows={3} value={(t.perks || []).join('\n')} onChange={e => setT(i, 'perks', e.target.value.split('\n'))}

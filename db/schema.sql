@@ -1370,3 +1370,50 @@ create table if not exists email_codes (
   attempts   int not null default 0,
   created_at timestamptz default now()
 );
+
+-- One customer, one set of details. A shopper's own My details
+-- (customer_profiles), their back-office Customers record and their Joy Club
+-- membership are kept in step, whichever side changes:
+--   • a staff edit in Customers reaches the shopper's My details and the club's
+--     offers switch;
+--   • the club's offers switch (shop or Joy Club page) reaches both.
+-- Each only writes what actually differs, so one change never bounces back.
+create or replace function sync_customer_to_profile() returns trigger language plpgsql as $$
+begin
+  update customer_profiles set
+      full_name   = new.name,
+      phone       = new.phone,
+      email       = coalesce(new.email, email),
+      dob         = new.dob,
+      news_opt_in = new.news_opt_in,
+      updated_at  = now()
+    where id = new.id
+      and (full_name, phone, email, dob, news_opt_in) is distinct from (new.name, new.phone, coalesce(new.email, email), new.dob, new.news_opt_in);
+  -- a date of birth fills an empty club birthday; one already set stays (it is
+  -- set once, so it cannot be moved for another discount)
+  if new.dob is not null and new.dob is distinct from old.dob then
+    update loyalty_members set birthday_month = extract(month from new.dob)::int, birthday_day = extract(day from new.dob)::int
+      where user_id = new.id and birthday_day is null
+        and (birthday_month is null or birthday_month = extract(month from new.dob)::int);
+  end if;
+  if new.news_opt_in is distinct from old.news_opt_in then
+    update loyalty_members set opt_in = coalesce(new.news_opt_in, false)
+      where user_id = new.id and opt_in is distinct from coalesce(new.news_opt_in, false);
+  end if;
+  return new;
+end $$;
+drop trigger if exists customers_sync_profile on customers;
+create trigger customers_sync_profile after update on customers
+  for each row execute function sync_customer_to_profile();
+
+create or replace function sync_member_opt_in() returns trigger language plpgsql as $$
+begin
+  if new.user_id is not null and new.opt_in is distinct from old.opt_in then
+    update customers set news_opt_in = new.opt_in where id = new.user_id and news_opt_in is distinct from new.opt_in;
+    update customer_profiles set news_opt_in = new.opt_in where id = new.user_id and news_opt_in is distinct from new.opt_in;
+  end if;
+  return new;
+end $$;
+drop trigger if exists loyalty_members_sync_opt_in on loyalty_members;
+create trigger loyalty_members_sync_opt_in after update of opt_in on loyalty_members
+  for each row execute function sync_member_opt_in();

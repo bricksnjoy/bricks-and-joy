@@ -123,7 +123,7 @@ router.get('/admin/members', staffOnly, async (req, res) => {
     const q = text(req.query.q, 80)
     const digits = q.replace(/\D/g, '')
     const { rows } = await db.query(
-      `select m.id, m.phone, m.name, m.tier, m.joined_at, m.joined_via, m.closed, u.email,
+      `select m.id, m.phone, m.name, m.tier, m.joined_at, m.joined_via, m.closed, m.birthday_month, m.birthday_day, m.region, m.opt_in, u.email,
               coalesce((select sum(points) from loyalty_ledger l where l.member_id = m.id and l.status = 'active'), 0)::int as balance,
               coalesce((select sum(points) from loyalty_ledger l where l.member_id = m.id and l.status = 'pending'), 0)::int as pending,
               (select count(*) from loyalty_vouchers v where v.member_id = m.id and v.status = 'active')::int as vouchers
@@ -147,7 +147,7 @@ router.get('/admin/member/:id', staffOnly, async (req, res) => {
 router.post('/admin/join', staffOnly, limit, async (req, res) => {
   try {
     const b = req.body || {}
-    const m = await L.join({ phone: b.phone, name: text(b.name, 120), birthdayMonth: b.birthday_month, optIn: !!b.opt_in, via: 'staff', staffId: req.auth.userId })
+    const m = await L.join({ phone: b.phone, name: text(b.name, 120), birthdayMonth: b.birthday_month, birthday: b.birthday || null, region: b.region, optIn: !!b.opt_in, via: 'staff', staffId: req.auth.userId })
     ok(res, await L.summary(m.id))
   } catch (e) { fail(res, e, 'staff join') }
 })
