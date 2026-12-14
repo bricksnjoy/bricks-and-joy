@@ -597,7 +597,7 @@ export function AddressesPanel({ page } = {}) {
 }
 
 export const ACCOUNT_CSS = `
-  .pvbar{ position:sticky; top:0; z-index:30; display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; justify-content:space-between; background:#0d1b2a; color:#fff; padding:10px 22px; font-size:13px; }
+  .pvbar{ position:relative; z-index:2; display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; justify-content:space-between; background:#0d1b2a; color:#fff; padding:10px 22px; font-size:13px; }
   .pvbar-btns{ display:flex; gap:6px; flex-wrap:wrap; }
   .pvbar button{ background:rgba(255,255,255,.12); color:#fff; border:none; border-radius:99px; padding:6px 12px; font-size:12px; font-weight:700; cursor:pointer; font-family:inherit; }
   .pvbar button.on{ background:#FFA500; color:#111; }
