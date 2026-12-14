@@ -103,6 +103,50 @@ router.post('/showcase', limit, async (req, res) => {
   } catch (e) { fail(res, e, 'showcase') }
 })
 
+// Review & photo: one for each toy a shopper bought, once that order is paid
+// and delivered. It waits for staff (Back office → Website → Reviews); points
+// come once it is published.
+const PHOTO_RE = /\/web-[0-9a-f-]{36}\.(jpg|png|webp|heic|heif|avif|gif)$/i
+router.get('/reviews', async (req, res) => {
+  try {
+    const uid = signedIn(req)
+    if (!uid) return ok(res, [])
+    const { rows } = await db.query(
+      `select id, product_id, order_id, rating, comment, photo_url, approved, created_at
+         from product_reviews where author_id = $1 order by created_at desc`, [uid])
+    ok(res, rows)
+  } catch (e) { fail(res, e, 'reviews') }
+})
+
+router.post('/review', limit, async (req, res) => {
+  try {
+    const uid = signedIn(req)
+    if (!uid) throw new L.Refusal('Sign in first', 401)
+    const b = req.body || {}
+    const rating = Number(b.rating)
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new L.Refusal('Pick 1 to 5 stars')
+    const photo = text(b.photo_url, 500)
+    // Only a picture this site stored, never an address somebody typed
+    if (!PHOTO_RE.test(photo)) throw new L.Refusal('Add a photo of your build')
+    const { rows: [o] } = await db.query(
+      `select o.id, o.product_id, o.status, o.payment_status, c.name
+         from orders o left join customers c on c.id = o.customer_id
+        where o.id = $1 and o.customer_id = $2`, [b.order_id, uid])
+    if (!o || !o.product_id) throw new L.Refusal('That order isn’t one of yours', 404)
+    if (o.status !== 'delivered' || o.payment_status !== 'paid') throw new L.Refusal('You can review a toy once its order is paid and delivered')
+    const had = await db.query('select 1 from product_reviews where author_id = $1 and product_id = $2', [uid, o.product_id])
+    if (had.rows[0]) throw new L.Refusal('You’ve already reviewed this toy — thank you!')
+    await db.query(
+      `insert into product_reviews (product_id, author_id, author_name, rating, comment, photo_url, may_use, order_id, approved)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, false)`,
+      [o.product_id, uid, text(o.name, 120) || 'Customer', rating, text(b.comment, 1000) || null, photo, !!b.may_use, o.id])
+    ok(res, true)
+  } catch (e) {
+    if (e.code === '23505') return fail(res, new L.Refusal('You’ve already reviewed this toy — thank you!'), 'review')
+    fail(res, e, 'review')
+  }
+})
+
 // The vouchers this shopper can put on an order now
 router.get('/vouchers', async (req, res) => {
   try {
@@ -224,10 +268,20 @@ router.post('/admin/voucher/:id', staffOnly, async (req, res) => {
 
 router.get('/admin/queue', staffOnly, async (_req, res) => {
   try {
+    // Reviews with a photo, from paid & delivered orders, and any older Build
+    // Showcase photos still waiting
+    const { rows: reviews } = await db.query(
+      `select r.id, 'review' as kind, r.photo_url, r.comment as caption, r.rating, r.may_use, r.created_at,
+              coalesce(c.name, r.author_name) as name, c.phone, p.name as product
+         from product_reviews r
+         left join customers c on c.id = r.author_id
+         left join products p on p.id = r.product_id
+        where not r.approved and r.photo_url is not null and r.order_id is not null
+        order by r.created_at limit 100`)
     const { rows } = await db.query(
-      `select s.*, m.name, m.phone from loyalty_submissions s join loyalty_members m on m.id = s.member_id
+      `select s.*, 'showcase' as kind, m.name, m.phone from loyalty_submissions s join loyalty_members m on m.id = s.member_id
         where s.status = 'pending' order by s.created_at limit 100`)
-    ok(res, rows)
+    ok(res, [...reviews, ...rows])
   } catch (e) { fail(res, e, 'queue') }
 })
 
@@ -235,7 +289,14 @@ router.post('/admin/submission/:id', staffOnly, async (req, res) => {
   try {
     const status = req.body?.status
     if (status !== 'approved' && status !== 'rejected') throw new L.Refusal('Approve or reject')
-    await db.query(`update loyalty_submissions set status = $2, reviewed_by = $3, reviewed_at = now() where id = $1`, [req.params.id, status, req.auth.userId])
+    if (req.body?.kind === 'review') {
+      // Approved: published on the toy's page, and the points follow. Not used:
+      // removed, so the shopper can send a better one.
+      if (status === 'approved') await db.query('update product_reviews set approved = true where id = $1', [req.params.id])
+      else await db.query('delete from product_reviews where id = $1 and not approved', [req.params.id])
+    } else {
+      await db.query(`update loyalty_submissions set status = $2, reviewed_by = $3, reviewed_at = now() where id = $1`, [req.params.id, status, req.auth.userId])
+    }
     if (status === 'approved') await L.quick()
     ok(res, true)
   } catch (e) { fail(res, e, 'submission') }

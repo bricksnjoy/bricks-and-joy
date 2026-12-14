@@ -1417,3 +1417,34 @@ end $$;
 drop trigger if exists loyalty_members_sync_opt_in on loyalty_members;
 create trigger loyalty_members_sync_opt_in after update of opt_in on loyalty_members
   for each row execute function sync_member_opt_in();
+
+-- Review & photo: written from a paid, delivered order, one per toy per shopper,
+-- with a photo of the build. Worth 25 points once published; the separate
+-- Build Showcase photo is folded into it.
+alter table product_reviews add column if not exists photo_url text;
+alter table product_reviews add column if not exists may_use boolean not null default false;
+alter table product_reviews add column if not exists order_id uuid references orders(id) on delete set null;
+create unique index if not exists product_reviews_one_per_toy on product_reviews(author_id, product_id) where order_id is not null;
+update site_settings
+   set data = jsonb_set(case when data->'loyalty' ? 'actions'
+                             then jsonb_set(jsonb_set(data, '{loyalty,actions,review}', '25'), '{loyalty,actions,showcase}', '0')
+                             else data end,
+                        '{review_photo_2026_12}', 'true')
+ where id = 1 and not (data ? 'review_photo_2026_12');
+
+-- Thank-you emails, once an order is paid and delivered (server/jobs/thankYou.js).
+-- Orders already finished when this arrived are marked thanked, so nobody gets
+-- an email about something delivered months ago.
+create table if not exists order_thanks (
+  invoice_number text primary key,
+  sent_at        timestamptz not null default now()
+);
+insert into order_thanks (invoice_number)
+select invoice_number from orders
+ where invoice_number is not null
+   and not exists (select 1 from site_settings where id = 1 and data ? 'thanks_seeded_2026_12')
+ group by invoice_number
+having bool_and(status in ('delivered', 'cancelled')) and bool_or(status = 'delivered')
+on conflict do nothing;
+update site_settings set data = data || '{"thanks_seeded_2026_12": true}'::jsonb
+ where id = 1 and not (data ? 'thanks_seeded_2026_12');

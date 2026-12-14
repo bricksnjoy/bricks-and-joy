@@ -38,8 +38,9 @@ const DEFAULTS = {
   engagement_cap: 400,     // bonus points a year, referrals not counted
   actions: {
     join: 50, profile: 25, optin: 25,
-    review: 20, review_per_year: 6,
-    showcase: 20, showcase_per_month: 2,
+    // a review of a toy they bought, with a photo of it built
+    review: 25, review_per_year: 6,
+    showcase: 0, showcase_per_month: 2,
     referral: 50, referral_per_year: 10,
   },
   tiers: [
@@ -397,7 +398,7 @@ async function syncActions(L) {
           const { rows: [c] } = await client.query(
             `select count(*)::int as n from loyalty_ledger where member_id = $1 and action = 'review' and created_at > now() - interval '12 months'`, [m.id])
           if (c.n >= int(L.actions.review_per_year)) break
-          if (await award(client, L, m, 'review', `review:${r.id}`, 'Reviewed a toy')) awarded++
+          if (await award(client, L, m, 'review', `review:${r.id}`, 'Reviewed a toy with a photo')) awarded++
         }
       }
 

@@ -41,7 +41,7 @@ export default function JoyClub() {
 
   if (!rules) return <Spinner />
   const tabs = [
-    ['members', 'Members', Users], ['photos', `Photos to approve${queueCount ? ` (${queueCount})` : ''}`, Image],
+    ['members', 'Members', Users], ['photos', `Reviews to approve${queueCount ? ` (${queueCount})` : ''}`, Image],
     ['report', 'What we owe', BarChart2], ['settings', 'Rules', Settings2],
   ]
   return (
@@ -249,15 +249,15 @@ function Photos({ toast, onCount }) {
   const load = () => supabase.loyalty.get('admin/queue').then(({ data }) => { setList(data || []); onCount((data || []).length) })
   useEffect(() => { load() }, []) // eslint-disable-line
   async function decide(x, status) {
-    const { error } = await supabase.loyalty.post(`admin/submission/${x.id}`, { status })
+    const { error } = await supabase.loyalty.post(`admin/submission/${x.id}`, { status, kind: x.kind })
     if (error) return toast.error(error.message)
-    toast.success(status === 'approved' ? 'Approved — points added' : 'Not used')
+    toast.success(status === 'approved' ? (x.kind === 'review' ? 'Published — points added' : 'Approved — points added') : 'Not used')
     load()
   }
   if (!list) return <Spinner />
   return (
     <Card>
-      <div style={{ fontSize: 12.5, color: '#888', marginBottom: 12 }}>Photos of finished builds. Approve ones that show a real build and no faces; the member gets their points straight away. “May use” means they allow it in your posts and ads.</div>
+      <div style={{ fontSize: 12.5, color: '#888', marginBottom: 12 }}>Reviews with a photo of the finished build, sent from paid and delivered orders. Approve ones that show a real build and no faces: the review goes on the toy’s page and the member gets their points straight away. “Don’t use” removes it so they can send another. “May use” means they allow it in your posts and ads.</div>
       {list.length === 0 ? <div style={{ textAlign: 'center', color: '#999', padding: 30 }}>Nothing waiting.</div> : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12 }}>
           {list.map(x => (
@@ -265,6 +265,12 @@ function Photos({ toast, onCount }) {
               <a href={x.photo_url} target="_blank" rel="noreferrer"><img src={x.photo_url} alt="" style={{ width: '100%', height: 200, objectFit: 'cover', display: 'block', background: '#f4f1ec' }} /></a>
               <div style={{ padding: 10, fontSize: 12.5 }}>
                 <b>{x.name || x.phone}</b> · {day(x.created_at)}
+                {x.kind === 'review' && (
+                  <div style={{ marginTop: 4 }}>
+                    <span style={{ color: '#FFA500', letterSpacing: 1 }}>{'★'.repeat(x.rating)}<span style={{ color: '#e0ddd7' }}>{'★'.repeat(5 - x.rating)}</span></span>
+                    {x.product && <span style={{ color: '#999' }}> · {x.product}</span>}
+                  </div>
+                )}
                 {x.caption && <div style={{ color: '#666', marginTop: 4 }}>“{x.caption}”</div>}
                 <div style={{ color: x.may_use ? '#1D9E75' : '#999', marginTop: 4 }}>{x.may_use ? 'May use in posts' : 'Not for posts'}</div>
                 <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
@@ -363,10 +369,8 @@ function Rules({ rules, onSaved, toast }) {
         {numIn('Joining', f.actions.join, v => setA('join', v), 110)}
         {numIn('Full profile', f.actions.profile, v => setA('profile', v), 110)}
         {numIn('Opt in', f.actions.optin, v => setA('optin', v), 110)}
-        {numIn('Review', f.actions.review, v => setA('review', v), 110)}
+        {numIn('Review + photo', f.actions.review, v => setA('review', v), 120)}
         {numIn('Reviews a year', f.actions.review_per_year, v => setA('review_per_year', v), 120)}
-        {numIn('Build photo', f.actions.showcase, v => setA('showcase', v), 110)}
-        {numIn('Photos a month', f.actions.showcase_per_month, v => setA('showcase_per_month', v), 120)}
         {numIn('Referral', f.actions.referral, v => setA('referral', v), 110)}
         {numIn('Referrals a year', f.actions.referral_per_year, v => setA('referral_per_year', v), 120)}
         {numIn('Bonus cap a year', f.engagement_cap, v => set('engagement_cap', v), 130)}

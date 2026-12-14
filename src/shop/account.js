@@ -8,7 +8,7 @@ import { supabase } from '../lib/supabase'
 import { uploadImage } from '../lib/uploadImage'
 import { money, num, Field, useShop } from './core'
 import { netOf } from '../lib/money'
-import { CheckCircle2, Copy, Check, Gift, Upload, Package, ChevronRight, ChevronLeft, Trash2, Star, MapPin, Clock, ShoppingBag, UserRound, Mail, Camera, Users } from 'lucide-react'
+import { CheckCircle2, Copy, Check, Gift, Package, ChevronRight, ChevronLeft, Trash2, Star, MapPin, Clock, ShoppingBag, UserRound, Mail, Camera, Users } from 'lucide-react'
 import { TierBrick, TierCards, tierLook } from './tiers'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -180,8 +180,7 @@ export function OverviewPage({ joy, navigate, setMember }) {
     [Gift, `Join the ${rules.club}: +${A.join}`, done('join')],
     [UserRound, `Complete your profile — name, island and birthday: +${A.profile}`, done('profile')],
     [Mail, `Say yes to offers by WhatsApp or email: +${A.optin}`, done('optin')],
-    [Star, `Review a toy you bought: +${A.review} (up to ${A.review_per_year} a year)`],
-    [Camera, `Share a photo of your finished build: +${A.showcase} (up to ${A.showcase_per_month} a month)`],
+    [Camera, `Review a toy you bought, with a photo once you’ve built it: +${A.review} (up to ${A.review_per_year} a year — find it under each delivered order)`],
     [Users, `Refer a friend: +${A.referral} when their first order is delivered`],
   ]
   return (
@@ -198,8 +197,7 @@ export function OverviewPage({ joy, navigate, setMember }) {
         ))}
       </div>
       {joy.preview == null && (
-        <div className="ov-two">
-          <Showcase s={s} rules={rules} setMember={setMember} />
+        <div className="ov-two one">
           <Birthday s={s} setMember={setMember} />
         </div>
       )}
@@ -237,44 +235,6 @@ export function ReferPage({ joy, navigate }) {
   )
 }
 
-function Showcase({ s, rules, setMember }) {
-  const [busy, setBusy] = useState(false)
-  const [caption, setCaption] = useState('')
-  const [mayUse, setMayUse] = useState(true)
-  const [msg, setMsg] = useState('')
-  async function send(file) {
-    if (!file) return
-    setBusy(true); setMsg('')
-    try {
-      const { url } = await uploadImage(file, { prefix: 'web' })
-      if (!url) throw new Error('Could not read that picture')
-      const { data, error } = await supabase.loyalty.post('showcase', { photo_url: url, caption, may_use: mayUse })
-      if (error) throw new Error(error.message)
-      setMember(data); setCaption(''); setMsg(`Thanks! We’ll add ${rules.actions.showcase} points once we’ve had a look.`)
-    } catch (e) { setMsg(e.message) } finally { setBusy(false) }
-  }
-  return (
-    <div className="joy-show">
-      <div className="joy-sub">Build Showcase</div>
-      <div className="joy-fine" style={{ marginTop: 0 }}>Show us a set you finished — no faces, please — and get +{rules.actions.showcase} points.</div>
-      <input className="joy-cap" value={caption} onChange={e => setCaption(e.target.value)} placeholder="What did you build? (optional)" />
-      <label className="joy-check"><input type="checkbox" checked={mayUse} onChange={e => setMayUse(e.target.checked)} /> You may share it on Bricks & Joy’s page</label>
-      <label className="joy-btn ghost" style={{ cursor: busy ? 'default' : 'pointer' }}>
-        <Upload size={14} /> {busy ? 'Uploading…' : 'Upload a photo'}
-        <input type="file" accept="image/*" hidden disabled={busy} onChange={e => send(e.target.files?.[0])} />
-      </label>
-      {msg && <div className="joy-fine">{msg}</div>}
-      {s.showcase.length > 0 && (
-        <div className="joy-shots">
-          {s.showcase.map(x => (
-            <div key={x.id} className="shot"><img src={x.photo_url} alt="" /><span className={x.status}>{x.status === 'pending' ? 'Waiting' : x.status === 'approved' ? 'Approved' : 'Not used'}</span></div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
 function Birthday({ s, setMember }) {
   const [dob, setDob] = useState('')
   const m = s.member
@@ -302,8 +262,78 @@ function Birthday({ s, setMember }) {
 const STEPS = ['Placed', 'Confirmed', 'On the way', 'Delivered']
 const stepOf = st => ({ review: 0, pending: 1, created: 1, transit: 2, delivered: 3 }[st] ?? 0)
 
+// Review & photo: one for each toy bought, once its order is paid and
+// delivered. A star rating, a few words if they like, and a photo of the set
+// built. Staff look at it first; points arrive when it is published.
+function ReviewForm({ row, pts, onDone, onCancel }) {
+  const [rating, setRating] = useState(0)
+  const [comment, setComment] = useState('')
+  const [mayUse, setMayUse] = useState(true)
+  const [file, setFile] = useState(null)
+  const [preview, setPreview] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
+  const pick = f => { if (!f) return; setFile(f); setPreview(URL.createObjectURL(f)); setErr('') }
+  async function send() {
+    if (!rating) { setErr('Tap the stars to rate it'); return }
+    if (!file) { setErr('Add a photo of it built'); return }
+    setBusy(true); setErr('')
+    try {
+      const { url } = await uploadImage(file, { prefix: 'web' })
+      if (!url) throw new Error('Could not read that picture')
+      const { error } = await supabase.loyalty.post('review', { order_id: row.id, rating, comment, photo_url: url, may_use: mayUse })
+      if (error) throw new Error(error.message)
+      onDone()
+    } catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="rv-form">
+      <div className="rv-stars" role="radiogroup" aria-label="Your rating">
+        {[1, 2, 3, 4, 5].map(n => (
+          <button key={n} type="button" aria-label={`${n} star${n > 1 ? 's' : ''}`} className={n <= rating ? 'on' : ''} onClick={() => { setRating(n); setErr('') }}>
+            <Star size={22} fill={n <= rating ? 'currentColor' : 'none'} />
+          </button>
+        ))}
+      </div>
+      <textarea value={comment} onChange={e => setComment(e.target.value)} maxLength={1000} rows={3} placeholder="How was building it? (optional)" />
+      <label className={'rv-photo' + (preview ? ' has' : '')}>
+        {preview ? <img src={preview} alt="" /> : <><Camera size={18} /> Add a photo of it built — no faces, please</>}
+        <input type="file" accept="image/*" hidden disabled={busy} onChange={e => pick(e.target.files?.[0])} />
+      </label>
+      <label className="joy-check"><input type="checkbox" checked={mayUse} onChange={e => setMayUse(e.target.checked)} /> You may share the photo on Bricks & Joy’s page</label>
+      {err && <div className="rv-err">{err}</div>}
+      <div className="rv-btns">
+        <button className="sq-btn" disabled={busy} onClick={send}>{busy ? 'Sending…' : `Send review${pts ? ` · +${pts}` : ''}`}</button>
+        <button className="sq-btn ghost" disabled={busy} onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  )
+}
+
 export function OrdersPanel({ orders, joy, navigate }) {
+  // From the thank-you email: /account/orders?order=INV-123 opens that order
+  const wanted = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('order') : null
+  const [reviews, setReviews] = useState([])
+  const [writing, setWriting] = useState(null)
+  const loadReviews = () => supabase.loyalty.get('reviews').then(({ data }) => setReviews(data || []))
+  const canReview = orders.some(o => o.status === 'delivered' && o.payment_status === 'paid' && o.product_id)
+  useEffect(() => { if (canReview) loadReviews() }, [canReview])
+  const club = joy?.rules && joy.member && (joy.rules.enabled || joy.staff) ? joy.rules : null
+  const reviewPts = club ? Number(club.actions?.review) || 0 : 0
+  const reviewOf = pid => reviews.find(r => String(r.product_id) === String(pid))
+  // A toy bought twice is reviewed once: offer it on the first delivered line
+  const firstLine = new Map()
+  for (const o of orders) if (o.status === 'delivered' && o.payment_status === 'paid' && o.product_id && !firstLine.has(o.product_id)) firstLine.set(o.product_id, o.id)
+
   const [open, setOpen] = useState(null)
+  const opened = React.useRef(false)
+  useEffect(() => {
+    if (!wanted || opened.current || !orders.some(o => o.invoice_number === wanted)) return
+    opened.current = true
+    setOpen(wanted)
+    setTimeout(() => document.getElementById('acctp-orders')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
+  }, [wanted, orders])
   const map = new Map()
   for (const o of orders) {
     const k = o.invoice_number || o.id
@@ -359,11 +389,29 @@ export function OrdersPanel({ orders, joy, navigate }) {
                     {STEPS.map((l, i) => <div key={l} className={i <= step ? 'on' : ''}><i />{l}</div>)}
                   </div>
                 )}
-                {inv.rows.map(r => (
-                  <div key={r.id} className={'ord-line' + (r.status === 'cancelled' ? ' gone' : '')}>
-                    <span>{r.product_name}{r.qty > 1 ? ` × ${r.qty}` : ''}</span><span>{money(num(r.total_price))}</span>
-                  </div>
-                ))}
+                {inv.rows.map(r => {
+                  const mine = r.product_id ? reviewOf(r.product_id) : null
+                  const offer = firstLine.get(r.product_id) === r.id
+                  return (
+                    <React.Fragment key={r.id}>
+                      <div className={'ord-line' + (r.status === 'cancelled' ? ' gone' : '')}>
+                        <span>{r.product_name}{r.qty > 1 ? ` × ${r.qty}` : ''}</span><span>{money(num(r.total_price))}</span>
+                      </div>
+                      {offer && (mine ? (
+                        <div className="rv-done">
+                          <Check size={13} /> {mine.approved ? 'Your review is up — thank you!' : `Review sent — we’ll take a look${reviewPts ? ` and add ${reviewPts} ${club.points_name}` : ''}.`}
+                        </div>
+                      ) : writing === r.id ? (
+                        <ReviewForm row={r} pts={reviewPts} onCancel={() => setWriting(null)}
+                          onDone={() => { setWriting(null); loadReviews() }} />
+                      ) : (
+                        <button className="rv-open" onClick={() => setWriting(r.id)}>
+                          <Camera size={14} /> Built it? Review it with a photo{reviewPts ? <b>+{reviewPts} {club.points_name}</b> : null}
+                        </button>
+                      ))}
+                    </React.Fragment>
+                  )
+                })}
                 {off > 0 && <div className="ord-line"><span>Discounts</span><span>−{money(off)}</span></div>}
                 <div className="ord-line tot"><span>Total</span><span>{money(total)}</span></div>
                 <div className="ord-meta">
@@ -628,6 +676,23 @@ export const ACCOUNT_CSS = `
   .acctp-lower .acctp-row:hover{ background:#eeeeeb; }
   .acctp-lower .acctp-panel-h, .acctp-lower .acctp-row .t{ font-size:16px; font-weight:900; text-transform:uppercase; letter-spacing:0; color:#0d1b2a; transform:scaleY(1.12); transform-origin:left; }
   .acctp-lower .ord{ border-bottom-color:#e4e1db; }
+  .rv-open{ display:flex; align-items:center; gap:7px; width:100%; margin:2px 0 10px; padding:10px 12px; background:#fff; border:1px dashed #cfc6b8; font:inherit; font-size:12.5px; font-weight:600; color:#0d1b2a; cursor:pointer; text-align:left; transition:border-color .15s, background .15s; }
+  .rv-open:hover{ border-color:#0d1b2a; background:#fbfaf7; }
+  .rv-open b{ margin-left:auto; font-size:11.5px; color:#1D9E75; white-space:nowrap; }
+  .rv-done{ display:flex; align-items:center; gap:6px; margin:2px 0 10px; font-size:12px; color:#1D9E75; }
+  .rv-form{ margin:4px 0 12px; padding:14px; background:#fff; border:1px solid #e8e3db; animation:bnjIn .3s ease both; }
+  .rv-stars{ display:flex; gap:4px; margin-bottom:10px; }
+  .rv-stars button{ background:none; border:0; padding:2px; cursor:pointer; color:#d8d2c8; transition:transform .12s, color .12s; }
+  .rv-stars button.on{ color:#FFA500; }
+  .rv-stars button:active{ transform:scale(.88); }
+  .rv-form textarea{ width:100%; box-sizing:border-box; border:1px solid #ddd6cb; padding:10px; font:inherit; font-size:13px; resize:vertical; margin-bottom:10px; }
+  .rv-photo{ display:flex; align-items:center; justify-content:center; gap:8px; min-height:74px; border:1px dashed #cfc6b8; background:#faf8f4; font-size:12.5px; font-weight:600; color:#5f5850; cursor:pointer; margin-bottom:8px; overflow:hidden; }
+  .rv-photo.has{ padding:0; border-style:solid; }
+  .rv-photo img{ width:100%; max-height:220px; object-fit:cover; display:block; }
+  .rv-err{ font-size:12px; color:#E24B4A; margin:4px 0 8px; }
+  .rv-btns{ display:flex; gap:8px; margin-top:8px; }
+  .sq-btn.ghost{ background:#fff; color:#111; }
+  .ov-two.one{ grid-template-columns:1fr; max-width:560px; margin-left:auto; margin-right:auto; }
   .ord-empty{ text-align:center; padding:30px 10px 10px; }
   .ord-empty .art{ display:flex; justify-content:center; align-items:flex-end; gap:0; margin-bottom:18px; }
   .ord-empty p{ font-size:13px; color:#555; max-width:260px; margin:0 auto 18px; line-height:1.5; }

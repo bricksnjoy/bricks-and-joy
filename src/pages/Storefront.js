@@ -358,6 +358,7 @@ export default function Storefront() {
                     {r.created_at && <span style={{ fontSize: 11.5, color: '#c4bcb0' }}>{String(r.created_at).slice(0, 10)}</span>}
                   </div>
                   <div style={{ fontSize: 13, color: '#556', lineHeight: 1.65, marginBottom: 9 }}>{r.comment}</div>
+                  {r.photo_url && <a href={r.photo_url} target="_blank" rel="noreferrer"><img src={r.photo_url} alt="" style={{ width: 120, height: 90, objectFit: 'cover', borderRadius: 8, marginBottom: 9, display: 'block' }} /></a>}
                   <div style={{ display: 'flex', gap: 6 }}>
                     <Button variant={r.approved ? 'ghost' : 'primary'} size="sm" onClick={() => toggleReview(r)}>
                       {r.approved ? <><EyeOff size={13} /> Hide</> : <><Check size={13} /> Publish</>}

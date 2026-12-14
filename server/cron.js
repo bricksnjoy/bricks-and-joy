@@ -9,6 +9,7 @@ const { runCampaignReminders } = require('./jobs/campaignReminders')
 const { runMonthlyReport } = require('./jobs/monthlyReport')
 const db = require('./db')
 const loyalty = require('./lib/loyalty')
+const { runThankYou } = require('./jobs/thankYou')
 
 const TZ = process.env.TZ || 'Indian/Maldives'
 
@@ -54,6 +55,9 @@ function start() {
   // birthdays, emails) at 2am. Both are safe to run any number of times.
   cron.schedule('*/15 * * * *', () => safely('loyalty-quick', loyalty.quick), { timezone: TZ })
   cron.schedule('0 2 * * *', () => safely('loyalty-nightly', loyalty.nightly), { timezone: TZ })
+
+  // A thank-you email once an order is paid and delivered
+  cron.schedule('*/15 * * * *', () => safely('thank-you', runThankYou), { timezone: TZ })
 
   console.log(`[cron] scheduled (timezone ${TZ})`)
 }

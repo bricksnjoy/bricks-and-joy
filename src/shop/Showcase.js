@@ -68,7 +68,8 @@ async function makeCutout(src) {
   // Photos shot on white have a cut-out made ahead of time by an AI model
   // (scripts/make-cutouts.py), which tells a pale floor shadow from white
   // plastic far better than the test below can
-  const raw = await fetchImageBlob(READY_CUTOUTS[src] || src)
+  const ready = READY_CUTOUTS[src]
+  const raw = await fetchImageBlob((typeof ready === 'string' && ready) || src)
   // Many photos already come cut out: a see-through background with the toy's
   // own soft shadow and reflection. Those are used exactly as they are — the
   // sharpening step would flatten them onto white and the backdrop test below
@@ -241,9 +242,53 @@ function job(src) {
   return cutCache.get(src)
 }
 
-export function useCutout(src) {
-  const [res, setRes] = useState(() => (src && cutCache.get(src)?.res) || null)
+// Pictures made ahead of time (scripts/make-cutouts.py): already cut out,
+// cropped and coloured, in a small size for the row of toys and a large one
+// for when a toy is opened. Nothing to work out in the browser.
+const readyFor = src => {
+  const r = src && READY_CUTOUTS[src]
+  return r && typeof r === 'object' && r.sm && r.lg ? r : null
+}
+
+// Large pictures fetched ahead, so a toy is sharp the moment it is opened
+const loadedPics = new Set()
+const loadingPics = new Map()
+export function preloadPic(url) {
+  if (!url || loadedPics.has(url)) return Promise.resolve()
+  if (!loadingPics.has(url)) {
+    loadingPics.set(url, new Promise(done => {
+      const im = new Image()
+      im.decoding = 'async'
+      im.onload = () => { loadedPics.add(url); done() }
+      im.onerror = () => done()
+      im.src = url
+    }))
+  }
+  return loadingPics.get(url)
+}
+export function preloadLarge(srcs) {
+  const urls = srcs.map(s => readyFor(s)?.lg).filter(Boolean)
+  if (!urls.length) return
+  const go = () => urls.reduce((p, u) => p.then(() => preloadPic(u)), Promise.resolve())
+  if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 2000 })
+  else setTimeout(go, 400)
+}
+
+export function useCutout(src, size = 'lg') {
+  const ready = readyFor(src)
+  // Large: the small picture stands in until the large one has arrived
+  const [big, setBig] = useState(() => !!ready && loadedPics.has(ready.lg))
   useEffect(() => {
+    if (!ready || size !== 'lg') return
+    if (loadedPics.has(ready.lg)) { setBig(true); return }
+    let live = true
+    setBig(false)
+    preloadPic(ready.lg).then(() => { if (live) setBig(true) })
+    return () => { live = false }
+  }, [ready?.lg, size]) // eslint-disable-line
+  const [res, setRes] = useState(() => (!ready && src && cutCache.get(src)?.res) || null)
+  useEffect(() => {
+    if (readyFor(src)) return
     const j = job(src)
     if (!j) return
     let live = true
@@ -251,6 +296,7 @@ export function useCutout(src) {
     else { setRes(null); j.p.then(r => { if (live) setRes(r) }) }
     return () => { live = false }
   }, [src])
+  if (ready) return { url: size === 'lg' && big ? ready.lg : ready.sm, color: ready.hue ?? null }
   return res
 }
 
@@ -262,9 +308,9 @@ export const backdrop = (hue, i = 0) => {
 }
 
 // The toy, cut out. Until it's ready the photo shows faintly, then the cutout fades in.
-export function Toy({ p, src, className = '', onClick }) {
+export function Toy({ p, src, className = '', onClick, size = 'lg' }) {
   const url0 = src || p?.photo_url
-  const cut = useCutout(url0)
+  const cut = useCutout(url0, size)
   if (!url0) return <div className={`${className} sc-nopic`} onClick={onClick}><Package size={40} strokeWidth={1.2} /></div>
   return (
     <div className={`${className} sc-toy${cut ? ' is-cut' : ' is-wait'}`} onClick={onClick}>
@@ -359,7 +405,7 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
         {mode === 'one'
           ? (added
             ? <button key={added.at} className="sc-added" onClick={() => { setAdded(null); setCartOpen(true) }}>
-                <span className="sc-added-pic"><Toy p={added.p} className="sc-added-toy" /></span>
+                <span className="sc-added-pic"><Toy p={added.p} className="sc-added-toy" size="sm" /></span>
                 <span className="sc-added-txt">
                   <span className="sc-added-name">{added.p.name}</span>
                   <span className="sc-added-price">{money(effPrice(added.p))}</span>
@@ -382,7 +428,7 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
           <div className={`sc-row${count > 4 ? ' many' : ''}`}>
             {items.map((it, i) => (
               <button key={it.id} className="sc-tile" onClick={() => pick(i)} style={{ animationDelay: `${Math.min(i, 10) * 60}ms` }}>
-                <Toy p={it} className="sc-tile-pic" />
+                <Toy p={it} className="sc-tile-pic" size="sm" />
                 <span className="sc-tile-name">{it.name}</span>
                 <span className="sc-tile-price">{money(effPrice(it))}</span>
               </button>
@@ -490,6 +536,9 @@ function CollectionPanel({ c, i, onOpen }) {
     io.observe(el)
     return () => io.disconnect()
   }, [shown])
+  // Once the row is on its way in, fetch its large pictures quietly, so the
+  // toy is sharp the moment it is opened
+  useEffect(() => { if (near) preloadLarge(items.map(it => it.photo_url)) }, [near, items])
   const touch = useRef(null)
   const prev = useRef({})
   const move = d => m > 1 && setFocus(f => (f + d + m) % m)
@@ -505,7 +554,7 @@ function CollectionPanel({ c, i, onOpen }) {
   // The backdrop takes the colour of the set in the middle, and fades to the
   // next one's as it moves along. A set with no strong colour of its own
   // (black, white, grey) keeps the colour that was there before.
-  const midCut = useCutout(near ? mid?.photo_url : null)
+  const midCut = useCutout(near ? mid?.photo_url : null, 'sm')
   const [hue, setHue] = useState(null)
   useEffect(() => { if (midCut?.color != null) setHue(midCut.color) }, [midCut])
   const look = backdrop(hue, i)
@@ -554,7 +603,7 @@ function CollectionPanel({ c, i, onOpen }) {
             <button key={it.id} className={'ln-item' + (o === 0 ? ' mid' : '') + (jump ? ' jump' : '')} style={style}
               tabIndex={slot ? 0 : -1} aria-label={o === 0 ? `Open ${it.name}` : `Show ${it.name}`}
               onClick={() => { if (o !== 0) setFocus(items.indexOf(it)); else if (!onOpen) navigate(`/product/${it.id}`) }}>
-              {slot && <Toy p={it} className="ln-toy" />}
+              {slot && <Toy p={it} className="ln-toy" size="sm" />}
             </button>
           )
         })}
