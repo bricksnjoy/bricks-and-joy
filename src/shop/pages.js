@@ -9,7 +9,7 @@ import { printHtml } from '../lib/printWindow'
 import { escapeHtml } from '../lib/escapeHtml'
 import {
   ArrowLeft, CheckCircle2, Clock, Download, Mail, MessageSquare, Upload, Gift, Truck, ShieldCheck, BatteryCharging, Boxes,
-  Sparkles, ShoppingCart, Trash2, LogOut, Star, Package, ChevronRight, Eye, EyeOff, Heart, Plus, SlidersHorizontal, X, Minus
+  Sparkles, ShoppingCart, Trash2, LogOut, Package, ChevronRight, Eye, EyeOff, Heart, Plus, SlidersHorizontal, X, Minus
 } from 'lucide-react'
 import { netOf, sumNet } from '../lib/money'
 import { uploadImage, SLIP } from '../lib/uploadImage'
@@ -1556,18 +1556,49 @@ export function Wishlist() {
   const items = products.filter(p => wishlist.includes(p.id))
   if (loading) return <Loading />
   return (
-    <div className="sh-wrap">
-      <h1 className="sh-h2" style={{ display: 'flex', alignItems: 'center', gap: 9 }}><Star size={20} color="#E24B4A" fill="#E24B4A" /> Your wishlist</h1>
+    <div className="wl">
+      <style>{WISHLIST_CSS}</style>
+      <div className="wl-top">
+        <h1 className="wl-h">Wishlist</h1>
+        {items.length > 0 && <span className="wl-n">{items.length} {items.length === 1 ? 'toy' : 'toys'} saved</span>}
+      </div>
       {items.length === 0 ? (
-        <div className="sh-empty">
-          <Package size={40} color="#e5dcc9" />
-          <div style={{ marginTop: 10, fontWeight: 600, color: '#8a8278' }}>Nothing saved yet — tap the ♥ on any toy to save it here.</div>
-          <button className="sh-btn sh-btn-o" style={{ marginTop: 16 }} onClick={() => navigate('/products')}>Browse toys</button>
+        <div className="wl-empty">
+          <div className="wl-art">
+            <svg className="wl-heart" viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.1 4.3 2.4.7-1.3 2.2-2.4 4.3-2.4 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z" fill="#ef5f9f" /></svg>
+            <TierBrick level={1} size={110} />
+          </div>
+          <div className="wl-t">Your wishlist is empty</div>
+          <p>Tap the <Heart size={14} style={{ verticalAlign: '-2px' }} /> on any toy to save it here for later.</p>
+          <div className="wl-btns">
+            <button className="wl-btn" onClick={() => navigate('/products')}>Shop all toys</button>
+            <button className="wl-btn ghost" onClick={() => navigate('/new-arrivals')}>New arrivals</button>
+          </div>
         </div>
       ) : <div className="sh-rack"><div className="sh-grid">{items.map(p => <ProductCard key={p.id} p={p} />)}</div></div>}
     </div>
   )
 }
+
+const WISHLIST_CSS = `
+  .wl{ max-width:1240px; margin:0 auto; padding:34px 40px 90px; }
+  @media(max-width:880px){ .wl{ padding:24px 20px 60px; } }
+  .wl-top{ display:flex; align-items:baseline; gap:14px; margin:6px 0 26px; }
+  .wl-h{ font-size:20px; font-weight:900; text-transform:uppercase; letter-spacing:-.2px; margin:0; transform:scaleY(1.12); transform-origin:left; color:#0d1b2a; }
+  .wl-n{ font-size:13px; color:#8a8278; }
+  .wl-empty{ background:#fff; border:1px solid #e8e3db; padding:56px 24px 60px; text-align:center; }
+  .wl-art{ position:relative; display:inline-block; margin-bottom:18px; }
+  .wl-art svg:last-child{ filter:drop-shadow(0 10px 16px rgba(0,0,0,.12)); }
+  .wl-heart{ position:absolute; top:-6px; right:-18px; animation:wlBeat 1.6s ease-in-out infinite; }
+  @keyframes wlBeat{ 0%,100%{ transform:scale(1) rotate(12deg); } 15%{ transform:scale(1.18) rotate(12deg); } 30%{ transform:scale(1) rotate(12deg); } 45%{ transform:scale(1.12) rotate(12deg); } }
+  .wl-t{ font-size:17px; font-weight:900; text-transform:uppercase; color:#0d1b2a; margin-bottom:8px; }
+  .wl-empty p{ font-size:14px; color:#6f6860; margin:0 0 24px; }
+  .wl-btns{ display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+  .wl-btn{ background:#111; color:#fff; border:1px solid #111; padding:13px 30px; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; transition:opacity .15s, transform .12s; }
+  .wl-btn.ghost{ background:#fff; color:#111; }
+  .wl-btn:hover{ opacity:.85; } .wl-btn:active{ transform:scale(.97); }
+  @media (prefers-reduced-motion: reduce){ .wl-heart{ animation:none; } }
+`
 
 // ── Account ─────────────────────────────────────────────────────────────────────
 export function AccountPage() {
