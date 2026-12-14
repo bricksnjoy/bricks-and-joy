@@ -20,6 +20,7 @@ const crypto = require('crypto')
 const db = require('../db')
 const { sendEmail } = require('./mail')
 const { sendSms } = require('./sms')
+const { birthdayEmail } = require('./birthdayEmail')
 
 const SITE = () => (process.env.PUBLIC_SITE_URL || 'https://bricksandjoy.com').replace(/\/+$/, '')
 
@@ -572,17 +573,39 @@ function message(L, n) {
   return { subject: `Your ${vLabel(v)} voucher runs out in 7 days`, text: `A reminder: your ${vLabel(v)} ${L.club} voucher expires on ${vDate(v.expires_at)}. Code ${v.code}.` }
 }
 
+// A few toys for the birthday email: in stock, with a photo, the featured and
+// best-selling ones first
+let treatCache = null
+async function treats() {
+  if (treatCache && treatCache.at > Date.now() - 10 * 60e3) return treatCache.rows
+  const { rows } = await db.query(
+    `select id, name, photo_url, sell_price, sale_price from shop_products
+      where stock_qty > 0 and coalesce(photo_url, '') <> ''
+      order by coalesce(featured, false) desc, best_rank nulls last, created_at desc limit 3`).catch(() => ({ rows: [] }))
+  treatCache = { at: Date.now(), rows }
+  return rows
+}
+async function business() {
+  const { rows: [s] } = await db.query('select data from site_settings where id = 1').catch(() => ({ rows: [] }))
+  return { name: 'Bricks & Joy', ...(s?.data?.business || {}) }
+}
+
 async function tell(L, notes) {
   let sent = 0
   for (const n of notes) {
     const { rows } = await db.query(
-      `select lm.phone, lm.name, u.email from loyalty_members lm left join app_users u on u.id = lm.user_id where lm.id = $1`, [n.member_id])
+      `select lm.phone, lm.name, lm.region, u.email from loyalty_members lm left join app_users u on u.id = lm.user_id where lm.id = $1`, [n.member_id])
     const m = rows[0]
     if (!m) continue
     const { subject, text } = message(L, n)
     const link = `${SITE()}/account`
     let ok = false
-    if (m.email && !/@phone\./.test(m.email)) {
+    if (m.email && !/@phone\./.test(m.email) && n.kind === 'birthday') {
+      // The birthday has its own designed email
+      const mail = birthdayEmail({ name: m.name, voucher: n.voucher, club: L.club, region: REGIONS[m.region] ? m.region : 'Maldives', tz: regionTz(m.region), toys: await treats(), biz: await business() })
+      const r = await sendEmail({ to: m.email, ...mail, idempotencyKey: `birthday/${n.voucher.code}` }).catch(() => ({ ok: false }))
+      ok = r.ok
+    } else if (m.email && !/@phone\./.test(m.email)) {
       const r = await sendEmail({
         to: m.email, subject, text: `Hi ${m.name || 'there'},\n\n${text}\n\nSee your ${L.club}: ${link}\n\nBricks & Joy`,
         html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#222">

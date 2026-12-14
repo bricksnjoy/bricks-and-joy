@@ -64,7 +64,12 @@ async function sendEmail(body = {}) {
   try {
     res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${key}`, 'Content-Type': 'application/json',
+        // The same key within 24 hours sends nothing new: a retry after a lost
+        // answer can't send the same email twice
+        ...(body.idempotencyKey ? { 'Idempotency-Key': String(body.idempotencyKey).slice(0, 256) } : {}),
+      },
       body: JSON.stringify(payload),
     })
     result = await res.json().catch(() => ({}))

@@ -1350,6 +1350,18 @@ alter table customer_addresses add column if not exists boat_spot text;
 alter table loyalty_members add column if not exists birthday_day int check (birthday_day between 1 and 31);
 alter table loyalty_members add column if not exists region text not null default 'Maldives';
 
+-- One-time data changes, done once and never again. Each is recorded here by
+-- name. (They were first marked inside site_settings.data, which a settings
+-- save can rewrite; those marks are copied in so nothing runs twice.)
+create table if not exists schema_once (
+  name    text primary key,
+  done_at timestamptz not null default now()
+);
+insert into schema_once (name)
+select k from site_settings s, jsonb_object_keys(s.data) k
+ where s.id = 1 and k in ('loyalty_rates_2026_12', 'review_photo_2026_12', 'thanks_seeded_2026_12', 'thanks_reseed_2026_12')
+on conflict do nothing;
+
 -- Joy Club rates, Dec 2026: 1 point per MVR 15 (was 10), 50 points for a
 -- referral (was 100), and the birthday discount is for the day, not the month.
 -- Applied once to saved rules; later back-office edits stand.
@@ -1358,7 +1370,9 @@ update site_settings set data = jsonb_set(
          '{loyalty,actions}', coalesce(data->'loyalty'->'actions', '{}'::jsonb) || '{"referral":50}')::text,
          'in your birthday month', 'on your birthday')::jsonb else data end,
     '{loyalty_rates_2026_12}', 'true')
-  where id = 1 and not (data ? 'loyalty_rates_2026_12');
+  where id = 1 and not (data ? 'loyalty_rates_2026_12')
+    and not exists (select 1 from schema_once where name = 'loyalty_rates_2026_12');
+insert into schema_once (name) values ('loyalty_rates_2026_12') on conflict do nothing;
 
 -- Sign-up confirmation by a 6-digit code from the email, typed into the shop.
 -- One live code per account (a new email replaces it), stored hashed, good for
@@ -1430,7 +1444,9 @@ update site_settings
                              then jsonb_set(jsonb_set(data, '{loyalty,actions,review}', '25'), '{loyalty,actions,showcase}', '0')
                              else data end,
                         '{review_photo_2026_12}', 'true')
- where id = 1 and not (data ? 'review_photo_2026_12');
+ where id = 1 and not (data ? 'review_photo_2026_12')
+   and not exists (select 1 from schema_once where name = 'review_photo_2026_12');
+insert into schema_once (name) values ('review_photo_2026_12') on conflict do nothing;
 
 -- Thank-you emails, once an order is paid and delivered (server/jobs/thankYou.js).
 -- Orders already finished when this arrived are marked thanked, so nobody gets
@@ -1442,19 +1458,11 @@ create table if not exists order_thanks (
 insert into order_thanks (invoice_number)
 select invoice_number from orders
  where invoice_number is not null
-   and not exists (select 1 from site_settings where id = 1 and data ? 'thanks_seeded_2026_12')
+   and not exists (select 1 from schema_once where name = 'thanks_seeded_2026_12')
  group by invoice_number
 having bool_and(status in ('delivered', 'cancelled')) and bool_or(status = 'delivered')
 on conflict do nothing;
-update site_settings set data = data || '{"thanks_seeded_2026_12": true}'::jsonb
- where id = 1 and not (data ? 'thanks_seeded_2026_12');
--- Once: orders finished in the last few days when the thank-you email went live
--- were marked thanked with the old ones, so they never got one. Those (all
--- marked in that one statement, at one moment) are let go, so the next run
--- thanks them. Real sends are never touched.
-delete from order_thanks
- where not exists (select 1 from site_settings where id = 1 and data ? 'thanks_reseed_2026_12')
-   and sent_at = (select min(sent_at) from order_thanks)
-   and invoice_number in (select invoice_number from orders where order_date >= current_date - 3);
-update site_settings set data = data || '{"thanks_reseed_2026_12": true}'::jsonb
- where id = 1 and not (data ? 'thanks_reseed_2026_12');
+insert into schema_once (name) values ('thanks_seeded_2026_12') on conflict do nothing;
+-- A thank-you, once sent, is never let go again: each order is thanked once,
+-- the first time it is both paid and delivered. (A one-time release of the
+-- orders finished just before launch ran in Dec 2026 and is done.)
