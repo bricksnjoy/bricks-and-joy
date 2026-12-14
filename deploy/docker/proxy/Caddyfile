@@ -8,6 +8,24 @@
 	# Where a certificate problem is reported to. Set it and Let's Encrypt will
 	# warn you before a renewal failure becomes an expired certificate.
 	# email you@bricksandjoy.com
+
+	# HTTP/1.1 and HTTP/2 only — no HTTP/3.
+	#
+	# HTTP/3 runs over UDP, and a UDP connection can die without either end
+	# being told (a router somewhere forgets it after a short quiet spell). Chrome
+	# then keeps sending requests down the dead connection and waiting, so the
+	# page sits on a blank screen with the spinner going, or the pictures never
+	# arrive. Every other tab on the site hangs with it, while incognito, or the
+	# same address from another site, loads at once on a fresh connection —
+	# which is exactly what was seen on 14 Dec 2026. HTTP/2 over TCP checks the
+	# connection is alive before reusing it and is plenty fast for this traffic.
+	#
+	# This applies to every site behind this proxy, since they all share :443.
+	# The "443:443/udp" mapping in docker-compose.yml can stay: with nothing
+	# answering on it, a browser that remembers HTTP/3 fails over to TCP at once.
+	servers {
+		protocols h1 h2
+	}
 }
 
 import sites/*.caddy

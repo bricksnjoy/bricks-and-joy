@@ -21,6 +21,7 @@ const express = require('express')
 const multer = require('multer')
 const rateLimit = require('express-rate-limit')
 const crypto = require('crypto')
+const { pipeline } = require('stream')
 const r2 = require('../lib/r2')
 const { sniff } = require('../lib/filetype')
 
@@ -141,7 +142,12 @@ router.get('/:bucket/:key', async (req, res) => {
     res.set('Content-Type', obj.ContentType || 'application/octet-stream')
     res.set('Cache-Control', 'public, max-age=31536000, immutable')
     if (obj.ContentLength) res.set('Content-Length', String(obj.ContentLength))
-    obj.Body.pipe(res)
+    // pipeline, not pipe: when a shopper leaves the page mid-download, pipe()
+    // leaves the R2 side open, and each one keeps a socket from the S3 client's
+    // small pool. Enough of those and every picture waits for a free socket.
+    pipeline(obj.Body, res, err => {
+      if (err && err.code !== 'ERR_STREAM_PREMATURE_CLOSE') console.error('[storage] stream failed:', err.message)
+    })
   } catch (e) {
     if (e?.$metadata?.httpStatusCode === 404 || e?.name === 'NoSuchKey') return res.status(404).end()
     console.error('[storage] read failed:', e.message)

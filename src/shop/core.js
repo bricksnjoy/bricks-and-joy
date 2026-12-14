@@ -241,7 +241,7 @@ function useTrimmed(src, on) {
   return trimmedCache.get(src)?.url || src
 }
 
-export function ProductImage({ src: given, name, style, className, trim = false }) {
+export function ProductImage({ src: given, name, style, className, trim = false, eager = false }) {
   const src = useTrimmed(given, trim)
   const [failed, setFailed] = useState(false)
   if (!src || failed) {
@@ -254,8 +254,12 @@ export function ProductImage({ src: given, name, style, className, trim = false 
   // Contained, not cropped. A toy photographed on white is the whole point of
   // the picture — filling the square cut the ends off long boxes like an
   // aeroplane or a camera. The small inset stops it touching the card's edge.
+  // Lazy unless it is the first thing on screen: a page of cards otherwise asks
+  // for every photo at once, and the ones in view queue behind the ones far
+  // below. `eager` is for the product page's main picture.
   return (
     <img className={className} src={src} alt={name} onError={() => setFailed(true)}
+      loading={eager ? 'eager' : 'lazy'} decoding="async"
       style={{ objectFit: 'contain', background: '#fff', padding: 5, boxSizing: 'border-box', ...style }} />
   )
 }
