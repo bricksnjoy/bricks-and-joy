@@ -843,6 +843,8 @@ export function CheckoutPage() {
   })
   // Already signed up for news & offers (My details): don't ask again
   const [newsAlready, setNewsAlready] = useState(false)
+  // A signed-in shopper's saved contact details show as filled in, with Change
+  const [editContact, setEditContact] = useState(false)
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }))
   const [tried, setTried] = useState(false)          // show what is missing once they try to pay
   const fullName = (form.name || '').trim()
@@ -1066,9 +1068,21 @@ export function CheckoutPage() {
               <div className="co-h">Contact</div>
               {!user && <button type="button" className="co-signin" onClick={signIn}>Sign in</button>}
             </div>
-            <div className="co-field"><input className={req('name')} value={form.name} onChange={set('name')} autoComplete="name" placeholder="Name *" /></div>
-            <div className="co-field"><input className={req('phone')} value={form.phone} onChange={set('phone')} inputMode="tel" autoComplete="tel" placeholder="Contact number / WhatsApp *" /></div>
-            <div className="co-field"><input className={emailBad && tried ? 'bad' : ''} type="email" autoComplete="email" value={form.email} onChange={set('email')} placeholder="Email" /></div>
+            {user && !editContact && fullName && form.phone.trim() && !emailBad ? (
+              <div className="co-filled">
+                <div>
+                  <b>{fullName}</b>
+                  <span>{form.phone}</span>
+                  {form.email && <span>{form.email}</span>}
+                </div>
+                <button type="button" onClick={() => setEditContact(true)}>Change</button>
+              </div>
+            ) : (<>
+              <div className="co-field"><label className="co-lbl">Name *</label><input className={req('name')} value={form.name} onChange={set('name')} autoComplete="name" placeholder="Your name" /></div>
+              <div className="co-field"><label className="co-lbl">Contact number / WhatsApp *</label><input className={req('phone')} value={form.phone} onChange={set('phone')} inputMode="tel" autoComplete="tel" placeholder="7xxxxxx" /></div>
+              <div className="co-field"><label className="co-lbl">Email</label><input className={emailBad && tried ? 'bad' : ''} type="email" autoComplete="email" value={form.email} onChange={set('email')} placeholder="you@example.com" /></div>
+              {user && <div className="co-hint">Changes here are for this order. To change them for next time too, use My details in your account.</div>}
+            </>)}
             {!newsAlready && (
               <label className="co-check">
                 <input type="checkbox" checked={form.news} onChange={e => setForm(f => ({ ...f, news: e.target.checked }))} />

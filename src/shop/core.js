@@ -1381,6 +1381,13 @@ export function ShopStyles() {
     .co-h{ font-size:16px; font-weight:800; letter-spacing:-0.2px; margin:0 0 14px; }
     .co-field{ margin-bottom:12px; }
     .co-field input, .co-field select{ width:100%; box-sizing:border-box; border:1px solid #cfcbc4; border-radius:8px; padding:14px 14px; font-size:14px; font-family:inherit; background:#fff; color:#111; outline:none; transition:border-color .15s, box-shadow .15s; }
+    /* the browser's autofill colour made filled boxes look locked: keep them white */
+    .co-field input:-webkit-autofill, .sh-auth .sh-field input:-webkit-autofill, .sh-field input:-webkit-autofill{ -webkit-box-shadow:0 0 0 60px #fff inset; -webkit-text-fill-color:#111; caret-color:#111; }
+    .co-filled{ display:flex; align-items:flex-start; justify-content:space-between; gap:12px; border:1px solid #cfcbc4; border-radius:8px; padding:14px; margin-bottom:12px; background:#fff; animation:bnjIn .35s both; }
+    .co-filled b{ display:block; font-size:14px; color:#111; margin-bottom:3px; }
+    .co-filled span{ display:block; font-size:13px; color:#666; line-height:1.55; }
+    .co-filled button{ background:none; border:none; padding:0; font:inherit; font-size:13px; font-weight:700; color:#111; text-decoration:underline; cursor:pointer; }
+    .co-hint{ font-size:11.5px; color:#8a8278; margin:-4px 0 10px 2px; }
     .co-field input:focus, .co-field select:focus{ border-color:#111; box-shadow:0 0 0 1px #111; }
     .co-field input::placeholder{ color:#a09a90; }
     /* an unfilled required field — a soft amber hint, not an error */
