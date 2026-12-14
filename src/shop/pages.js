@@ -1788,6 +1788,18 @@ export function AccountPage() {
         )
       })()}
 
+      {/* phones: the hero menu sits under the hero as plain rows */}
+      <div className="acctp-mmenu">
+        {club && joy.member ? <>
+          <button onClick={() => navigate('/account/rewards')}>Rewards <ChevronRight size={17} /></button>
+          <button onClick={() => navigate('/account/points')}>Points history <ChevronRight size={17} /></button>
+          <button onClick={() => navigate('/account/overview')}>{club.club} overview <ChevronRight size={17} /></button>
+        </> : <>
+          <button onClick={go('acctp-orders')}>Orders <ChevronRight size={17} /></button>
+          <button onClick={() => navigate('/account/addresses')}>Address book <ChevronRight size={17} /></button>
+        </>}
+      </div>
+
       {/* lower: orders · address book, refer a friend, details, sign out */}
       <div className="acctp-lower">
         <OrdersPanel orders={orders} joy={joy} navigate={navigate} />

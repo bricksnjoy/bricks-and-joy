@@ -85,7 +85,7 @@ export function JoyTier({ joy }) {
   return (
     <div className="acctp-benefits">
       <div className="bh">{t.name.toUpperCase()} benefits{num(t.multiplier) > 1 ? ` · ${t.multiplier}× points` : ''}</div>
-      {(t.perks || []).map((p, i) => <div key={i} className="acctp-benefit"><Check size={14} /> {p}</div>)}
+      <div className="acctp-blist">{(t.perks || []).map((p, i) => <div key={i} className="acctp-benefit"><Check size={14} /> <span>{p}</span></div>)}</div>
       {next && (
         <div className="joy-next">
           <div className="joy-next-bar"><span style={{ width: `${pct}%` }} /></div>
