@@ -1734,13 +1734,15 @@ export function AccountPage() {
     const member = club && joy?.member
     const setMember = m => setJoy(j => ({ ...j, member: m }))
     let body
-    if (sub === 'addresses') body = <SubPage title="Address book" navigate={navigate}><AddressesPanel page /></SubPage>
+    if (sub === 'orders' && !joy) body = <SubPage title="Orders" navigate={navigate}><OrdersPanel orders={orders} joy={null} navigate={navigate} /></SubPage>
+    else if (sub === 'addresses') body = <SubPage title="Address book" navigate={navigate}><AddressesPanel page /></SubPage>
     else if (!joy) body = <div className="sh-spin" />
     else if (!member) body = <SubPage title="Joy Club" navigate={navigate}><div className="rw-empty">Join the club from your account page first.</div></SubPage>
     else if (sub === 'rewards') body = <RewardsPage joy={joy} name={displayName} navigate={navigate} />
     else if (sub === 'points') body = <PointsPage joy={joy} navigate={navigate} />
     else if (sub === 'overview') body = <OverviewPage joy={joy} navigate={navigate} setMember={setMember} />
     else if (sub === 'refer') body = <ReferPage joy={joy} navigate={navigate} />
+    else if (sub === 'orders') body = <SubPage title="Orders" navigate={navigate}><OrdersPanel orders={orders} joy={joy} navigate={navigate} /></SubPage>
     else body = <SubPage title="Not found" navigate={navigate}><div className="rw-empty">That page isn’t here.</div></SubPage>
     return <div className="acctp"><style>{ACCOUNT_CSS + TIER_CSS}</style>{body}</div>
   }
@@ -1802,9 +1804,13 @@ export function AccountPage() {
 
       {/* lower: orders · address book, refer a friend, details, sign out */}
       <div className="acctp-lower">
-        <OrdersPanel orders={orders} joy={joy} navigate={navigate} />
+        <div className="acc-d"><OrdersPanel orders={orders} joy={joy} navigate={navigate} /></div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="acc-col">
+          <button className="acc-link acc-m" onClick={() => navigate('/account/orders')}>
+            <div><div className="acc-card-h">Orders</div></div>
+            <ChevronRight size={18} />
+          </button>
           <button className="acc-link" onClick={() => navigate('/account/addresses')}>
             <div><div className="acc-card-h">Address book</div><div className="s">Save addresses and pick one at checkout with a single tap.</div></div>
             <ChevronRight size={18} />

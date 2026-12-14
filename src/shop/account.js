@@ -519,6 +519,19 @@ export const ACCOUNT_CSS = `
   .acc-link{ width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px; background:#f4f4f2; border:none; padding:30px 32px; cursor:pointer; text-align:left; font-family:inherit; }
   .acc-link:hover{ background:#eeeeeb; }
   .acc-link .s{ font-size:12.5px; color:#555; margin-top:8px; }
+  .acc-col{ display:flex; flex-direction:column; gap:14px; }
+  .acc-m{ display:none !important; }
+  @media(max-width:880px){
+    .acc-d{ display:none; }
+    .acc-m{ display:flex !important; }
+    .acctp-lower{ background:#fff; padding:0 0 40px !important; gap:0 !important; }
+    .acc-col{ gap:0; border-top:1px solid #e6e3de; margin:0 20px; }
+    .acc-col .acc-link, .acc-col .acctp-panel, .acc-col .acctp-row{ background:#fff !important; padding:24px 8px !important; }
+    .acc-col .acctp-panel{ padding:0 !important; }
+    .acc-col .acc-link .s, .acc-col .acctp-row .s{ display:none; }
+    .acc-col .acc-card-h, .acc-col .acctp-row .t{ font-size:18px !important; }
+    .acc-col svg{ color:#bbb; }
+  }
   .joy-join{ text-align:left; max-width:440px; margin:0 auto; }
   .joy-kicker{ font-size:11px; font-weight:800; letter-spacing:1.4px; text-transform:uppercase; color:#b8740a; }
   .joy-big{ font-size:24px; font-weight:800; color:#0d1b2a; margin:6px 0 6px; line-height:1.2; }
