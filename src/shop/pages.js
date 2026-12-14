@@ -1778,7 +1778,7 @@ export function AccountPage() {
     setBusy(true); setErr(''); setInfo('')
     const { error } = await supabase.auth.resetPasswordForEmail(auth.email.trim(), { redirectTo: window.location.origin + '/account' })
     setBusy(false)
-    if (error) setErr(error.message); else setInfo(`Password reset link sent to ${auth.email}.`)
+    if (error) setErr(error.message); else setInfo(`If ${auth.email.trim()} has an account, a link to choose a new password is on its way. Check your spam folder too.`)
   }
 
   if (resetting) {
@@ -1790,9 +1790,9 @@ export function AccountPage() {
           <h1>Choose a new password</h1>
           <p className="sub">Pick a password with at least 8 characters.</p>
           <div className="sh-field" style={{ textAlign: 'left' }}>
-            <label>New password</label>
+            <label htmlFor="new-pw">New password</label>
             <div style={{ position: 'relative' }}>
-              <input type={showPw ? 'text' : 'password'} value={newPw.a} onChange={pw('a')} autoComplete="new-password" autoFocus style={{ width: '100%', paddingRight: 42 }} />
+              <input id="new-pw" type={showPw ? 'text' : 'password'} value={newPw.a} onChange={pw('a')} autoComplete="new-password" autoFocus style={{ width: '100%', paddingRight: 42 }} />
               <button type="button" onClick={() => setShowPw(s => !s)} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#999', display: 'flex' }}>{showPw ? <EyeOff size={17} /> : <Eye size={17} />}</button>
             </div>
           </div>
@@ -1819,7 +1819,8 @@ export function AccountPage() {
         {codeFor ? (<>
           <h1>Check your email</h1>
           <p className="sub">We sent a 6-digit code to <b>{codeFor}</b>. Enter it to finish creating your account — you only need to do this once.</p>
-          <Field label="6-digit code"><input value={code} onChange={e => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setErr('') }} inputMode="numeric" autoComplete="one-time-code" autoFocus placeholder="123456" /></Field>
+          <Field label="6-digit code"><input value={code} onChange={e => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setErr('') }} inputMode="numeric" autoComplete="one-time-code" autoFocus placeholder="123456"
+            onKeyDown={e => { if (e.key === 'Enter' && code.length === 6 && !busy) checkCode() }} /></Field>
           {err && <p className="sh-err">{err}</p>}
           {info && <p className="sh-info">{info}</p>}
           <button className="sh-authbtn" disabled={busy || code.length !== 6} onClick={checkCode}>{busy ? 'Checking…' : 'Confirm'}</button>
@@ -1839,9 +1840,10 @@ export function AccountPage() {
         )}
         <Field label="Email address"><input type="email" value={auth.email} onChange={e => setA('email', e.target.value)} autoComplete="email" /></Field>
         <div className="sh-field" style={{ textAlign: 'left' }}>
-          <label>Password</label>
+          <label htmlFor="auth-pw">Password</label>
           <div style={{ position: 'relative' }}>
-            <input type={showPw ? 'text' : 'password'} value={auth.password} onChange={e => setA('password', e.target.value)} autoComplete={signup ? 'new-password' : 'current-password'} style={{ width: '100%', paddingRight: 42 }} />
+            <input id="auth-pw" type={showPw ? 'text' : 'password'} value={auth.password} onChange={e => setA('password', e.target.value)} autoComplete={signup ? 'new-password' : 'current-password'}
+              enterKeyHint={signup ? 'done' : 'go'} onKeyDown={e => { if (e.key === 'Enter' && !busy) (signup ? doSignup : doLogin)() }} style={{ width: '100%', paddingRight: 42 }} />
             <button type="button" onClick={() => setShowPw(s => !s)} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#999', display: 'flex' }}>{showPw ? <EyeOff size={17} /> : <Eye size={17} />}</button>
           </div>
         </div>

@@ -338,10 +338,15 @@ export function QtyStepper({ qty, onChange, min = 1, max = 99 }) {
 }
 
 export function Field({ label, children, required }) {
+  // The label is tied to its box, so tapping it focuses the box and screen
+  // readers and password managers know what each box is for
+  const auto = React.useId()
+  const one = React.isValidElement(children) && ['input', 'select', 'textarea'].includes(children.type)
+  const id = one ? children.props.id || auto : undefined
   return (
     <div className="sh-field">
-      <label>{label}{required && ' *'}</label>
-      {children}
+      <label htmlFor={id}>{label}{required && ' *'}</label>
+      {one && !children.props.id ? React.cloneElement(children, { id }) : children}
     </div>
   )
 }

@@ -150,6 +150,10 @@ async function setPassword(userId, password) {
   await db.query('update app_users set password_hash = $1 where id = $2', [hash, userId])
   // Changing a password signs every other device out — the point of changing it.
   await endAllSessions(userId)
+  // ...and cancels every reset link still waiting in an inbox. Otherwise an
+  // older "choose a new password" email would still work after this one, and
+  // whoever held it could change the password straight back.
+  await db.query('update password_resets set used_at = now() where user_id = $1 and used_at is null', [userId])
 }
 
 // ── password reset ──────────────────────────────────────────────────────────

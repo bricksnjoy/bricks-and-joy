@@ -25,15 +25,37 @@ const no = (res, status, message) => res.status(status).json({ data: { user: nul
 
 
 // ── password sign-in ────────────────────────────────────────────────────────
+// Per account as well as per address: `tight` stops one computer guessing,
+// this stops many computers guessing at one account. Ten wrong passwords and
+// that account rests for 15 minutes (its owner can still reset by email).
+const FAILS = new Map()   // email → { n, until }
+const FAIL_MAX = 10, FAIL_WINDOW = 15 * 60_000
+const failKey = e => String(e || '').trim().toLowerCase()
+function lockedOut(email) {
+  const f = FAILS.get(failKey(email))
+  if (!f) return false
+  if (Date.now() > f.until) { FAILS.delete(failKey(email)); return false }
+  return f.n >= FAIL_MAX
+}
+function noteFail(email) {
+  const k = failKey(email), f = FAILS.get(k)
+  if (!f || Date.now() > f.until) FAILS.set(k, { n: 1, until: Date.now() + FAIL_WINDOW })
+  else f.n++
+  if (FAILS.size > 50_000) FAILS.clear()   // never grows without end
+}
+
 router.post('/signin', tight, async (req, res) => {
   const { email, password } = req.body || {}
+  if (lockedOut(email)) return no(res, 429, 'Too many wrong passwords for this account — wait 15 minutes, or use “Forgot password?”')
   const user = await auth.findUserByEmail(email)
 
   // Same answer either way: which of the two was wrong is not the caller's
   // business, and telling them turns a login form into an account-checker.
   if (!user || !(await auth.verifyPassword(user, password))) {
-    return no(res, 400, 'Invalid login credentials')
+    noteFail(email)
+    return no(res, 400, 'Wrong email or password')
   }
+  FAILS.delete(failKey(email))
 
   // An account whose address was never confirmed is not an account anybody has
   // proved they own. Said plainly, with a code the shop uses to offer another
