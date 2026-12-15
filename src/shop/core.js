@@ -74,16 +74,16 @@ export const DEFAULT_SETTINGS = {
   // The homepage hero: each real car turns into its LEGO version. Edited in the
   // back office → Website → Homepage cars. bg: one of HERO_BACKGROUNDS or an image URL.
   hero_cars: [
-    { name: 'McLaren MCL38 · F1 2024', real: '/hero/mclaren-real.webp?v=5', lego: '/hero/mclaren-lego.webp?v=5', bg: 'silk', product_id: '' },
-    { name: 'Ferrari Daytona SP3', real: '/hero/daytona-real.webp?v=5', lego: '/hero/daytona-lego.webp?v=5', bg: 'waves', product_id: '' },
-    { name: 'Ferrari SF-24 · F1 2024', real: '/hero/sf24-real.webp?v=5', lego: '/hero/sf24-lego.webp?v=5', bg: 'aurora', product_id: '' },
+    { name: 'McLaren MCL38 · F1 2024', real: '/hero/mclaren-real.webp?v=6', lego: '/hero/mclaren-lego.webp?v=6', bg: 'silk', product_id: '' },
+    { name: 'Ferrari Daytona SP3', real: '/hero/daytona-real.webp?v=6', lego: '/hero/daytona-lego.webp?v=6', bg: 'waves', product_id: '' },
+    { name: 'Ferrari SF-24 · F1 2024', real: '/hero/sf24-real.webp?v=6', lego: '/hero/sf24-lego.webp?v=6', bg: 'aurora', product_id: '' },
   ],
 }
 // Built-in hero pictures are re-made now and then: point saved copies of them
 // at the latest version so browsers don't keep showing the old ones. Built-in
 // cars move to the backdrop they ship with now unless someone picked another,
 // and backdrops that were replaced become their successors.
-const HERO_PICS_V = 5
+const HERO_PICS_V = 6
 const latestPic = u => (typeof u === 'string' ? u.replace(/^(\/hero\/[\w-]+\.webp)(\?v=\d+)?$/, `$1?v=${HERO_PICS_V}`) : u)
 const heroCarFix = c => {
   if (!c) return c
