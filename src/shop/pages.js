@@ -633,11 +633,10 @@ export function ProductPage() {
 
         <div className="pd-info">
           <div className="pd-col">
-            {(isNew(p) || sale || p.badge || soldOut) && (
+            {(isNew(p) || p.badge || soldOut) && (
               <div className="pd-badges">
                 {soldOut && <span className="pd-badge sold">Sold out</span>}
                 {isNew(p) && <span className="pd-badge new">New</span>}
-                {sale && <span className="pd-badge sale">Save {Math.round((1 - num(p.sale_price) / num(p.sell_price)) * 100)}%</span>}
                 {p.badge && <span className="pd-badge">{p.badge}</span>}
               </div>
             )}
@@ -653,7 +652,7 @@ export function ProductPage() {
                 <RvStars n={Math.round(num(p.avg_rating))} size={15} /> {num(p.avg_rating).toFixed(1)} · {num(p.review_count)} review{num(p.review_count) === 1 ? '' : 's'}
               </a>
             )}
-            <div className="pd-price">{money(effPrice(p))}{sale && <s>{money(p.sell_price)}</s>}</div>
+            <div className="pd-price">{money(effPrice(p))}{sale && <><s>{money(p.sell_price)}</s><span className="pd-save">Save {Math.round((1 - num(p.sale_price) / num(p.sell_price)) * 100)}%</span></>}</div>
 
             {versions.length > 1 && (
               <div className="pd-versions">

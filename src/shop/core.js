@@ -1075,10 +1075,11 @@ export function ShopStyles() {
     .pd-info{ position:sticky; top:var(--sh-head-h, 77px); height:calc(100vh - var(--sh-head-h, 77px)); min-height:480px; overflow-y:auto; display:flex; padding:clamp(28px, 4vw, 64px) clamp(24px, 4vw, 72px); box-sizing:border-box; scrollbar-width:none; }
     .pd-info::-webkit-scrollbar{ display:none; }
     .pd-col{ width:100%; max-width:470px; margin:auto; color:#1d1a16; }
-    .pd-badges{ display:flex; gap:8px; margin-bottom:16px; }
-    .pd-badge{ font-size:13px; font-weight:500; padding:7px 16px; border-radius:6px; background:#1d1a16; color:#FAF6EE; }
-    .pd-badge.new{ background:#C64F2D; color:#fff; }
-    .pd-badge.sold{ background:#5c5650; color:#fff; }
+    /* Labels sit as one quiet line of small caps, split by dots, never a row of blocks */
+    .pd-badges{ display:flex; flex-wrap:wrap; align-items:center; margin-bottom:10px; font-size:11.5px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:#1d1a16; }
+    .pd-badge + .pd-badge::before{ content:'·'; margin:0 9px; color:#b5ab9d; }
+    .pd-badge.new{ color:#C64F2D; }
+    .pd-badge.sold{ color:#6d6458; }
     /* Swipe view -> product page: the toy glides into place as the page fades up */
     ::view-transition-old(root){ animation:vtOut .35s ease both; }
     ::view-transition-new(root){ animation:vtIn .6s cubic-bezier(.22,1,.36,1) both; }
@@ -1088,7 +1089,6 @@ export function ShopStyles() {
     @keyframes vtIn{ from{ opacity:0; transform:translateY(28px); } }
     @supports not (view-transition-name: none){ .pd{ animation:vtIn .6s cubic-bezier(.22,1,.36,1) both; } }
     @media (prefers-reduced-motion: reduce){ ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*){ animation:none !important; } }
-    .pd-badge.sale{ background:#E24B4A; color:#fff; }
     .pd-top{ display:flex; align-items:center; justify-content:space-between; gap:12px; }
     .pd-code{ font-size:12.5px; letter-spacing:.12em; text-transform:uppercase; color:#6d6458; }
     .pd-heart{ background:none; border:none; padding:4px; cursor:pointer; display:flex; }
@@ -1097,6 +1097,7 @@ export function ShopStyles() {
     .pd-rate{ display:inline-flex; align-items:center; gap:6px; margin-top:8px; font-size:13px; color:#4b453f; text-decoration:none; }
     .pd-rate .rv-stars{ display:inline-flex; color:#d8d3cb; } .pd-rate .rv-stars .on{ color:#FFB627; }
     .pd-price s{ margin-left:10px; color:#a59a8b; font-size:17px; }
+    .pd-save{ margin-left:10px; font-size:13px; font-weight:600; color:#D33F3E; vertical-align:2px; }
     .pd-versions{ margin-top:24px; }
     .pd-vhead{ display:flex; justify-content:space-between; font-size:15px; margin-bottom:10px; }
     .pd-vhead span:last-child{ color:#6d6458; }
