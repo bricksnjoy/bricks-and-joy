@@ -5,7 +5,7 @@ import { localToday, toLocalISO } from '../lib/dates'
 import { logAudit } from '../lib/audit'
 import { blockedByLock } from '../lib/periodLock'
 import { PageHeader, Card, Button, Input, Select, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
-import { Plus, Trash2, Package, Truck, X, Info, AlertTriangle, CreditCard, Wallet, Paperclip, Eye, Pencil, LayoutGrid, List, ChevronDown, Calculator, Printer } from 'lucide-react'
+import { Plus, Trash2, Package, Truck, X, Info, AlertTriangle, CreditCard, Wallet, Paperclip, Eye, Pencil, LayoutGrid, List, ChevronDown, Calculator, Printer, ArrowLeft } from 'lucide-react'
 import { restockPredictions } from '../lib/insights'
 import { SlipNote, RescanButton, useSlipScan } from '../components/SlipScan'
 import { adjustStock } from '../lib/stock'
@@ -58,6 +58,7 @@ export default function PurchaseOrders() {
   const [expandedPay, setExpandedPay] = useState(() => new Set()) // payment-history batch keys expanded to show individual payments
   const [search, setSearch] = useState('')
   const [productsModal, setProductsModal] = useState(null) // group whose products are shown in full
+  const [openKey, setOpenKey] = useState(null) // batch shown on its own page
   const [editPayModal, setEditPayModal] = useState(null) // payment being edited
   const [editPayForm, setEditPayForm] = useState({ amount: '', payment_date: '', payment_method: 'Bank Transfer', reference: '', notes: '', slips: [], newCosts: [] })
   const [batchForm, setBatchForm] = useState({ supplier_id: '', supplier_name: '', order_date: localToday(), expected_date: '', items: [], extraCosts: [] })
@@ -1009,106 +1010,284 @@ export default function PurchaseOrders() {
     return pieces > 0 ? Math.round(fees / pieces * 100) / 100 : 0
   }
 
-  // Render a single batch order as a clean card
-  function renderBatchCard(g) {
-    const { anchor, rows } = g
-    const productRows = rows.filter(r => r.cost_type !== 'extra')
-    const feeRows = rows.filter(r => r.cost_type === 'extra')
-    const totalQty = productRows.reduce((s, r) => s + Number(r.qty || 0), 0)
-    const needsStockSync = anchor.status === 'received' && productRows.some(r => !r.stock_added)
-    const sd = supplierDisplay(anchor.supplier_id, anchor.supplier_name)
-    const statusColors = {
-      pending: { bg: '#FFF8E1', fg: '#b8740a' },
-      ordered: { bg: '#EAF2FD', fg: '#2f6fc0' },
-      received: { bg: '#E1F5EE', fg: '#1D9E75' },
-      cancelled: { bg: '#fef2f2', fg: '#E24B4A' },
-    }
-    const sc = statusColors[anchor.status] || statusColors.pending
-
+  // ── Figures for one batch, the way Order Analysis shows them ──────────────
+  // Landed cost = unit cost + the batch's charges shared equally per piece (the
+  // same share the database adds to product cost). Sell price is today's price
+  // of the matching inventory product.
+  const productByName = new Map(products.map(p => [String(p.name || '').trim().toLowerCase(), p]))
+  const productOf = r => products.find(x => x.id === r.product_id) || productByName.get(String(r.product_name || '').trim().toLowerCase()) || null
+  const mv0 = n => `MVR ${Math.round(Number(n) || 0).toLocaleString('en-US')}`
+  const mv2 = n => `MVR ${(Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  const pct = n => `${(Number(n) || 0).toFixed(1)}%`
+  const TARGET = 40
+  const marginColor = m => m >= TARGET ? '#1D9E75' : m >= 0 ? '#e6940a' : '#E24B4A'
+  function batchFigures(g) {
+    const each = chargeEach(g.rows)
+    const productRows = g.rows.filter(r => r.cost_type !== 'extra')
+    const feeRows = g.rows.filter(r => r.cost_type === 'extra')
+    const lines = productRows.map(r => {
+      const p = productOf(r)
+      const qty = Number(r.qty || 0), unit = Number(r.unit_cost || 0)
+      const landed = unit + each
+      const sell = Number(p?.sell_price || 0)
+      const profitUnit = sell - landed
+      return { r, p, qty, unit, landed, sell, profitUnit, margin: sell > 0 ? profitUnit / sell * 100 : null,
+        totalCost: landed * qty, totalProfit: sell > 0 ? profitUnit * qty : 0, revenue: sell * qty }
+    })
+    const goods = productRows.reduce((s, r) => s + Number(r.total_cost || Number(r.qty || 0) * Number(r.unit_cost || 0)), 0)
+    const extras = feeRows.reduce((s, r) => s + Number(r.total_cost || Number(r.qty || 1) * Number(r.unit_cost || 0)), 0)
+    const priced = lines.filter(l => l.sell > 0)
+    const revenue = priced.reduce((s, l) => s + l.revenue, 0)
+    const pricedCost = priced.reduce((s, l) => s + l.totalCost, 0)
+    const profit = revenue - pricedCost
+    return { each, productRows, feeRows, lines, goods, extras, landed: goods + extras, revenue, profit,
+      margin: revenue > 0 ? profit / revenue * 100 : 0, roi: pricedCost > 0 ? profit / pricedCost * 100 : 0,
+      qty: lines.reduce((s, l) => s + l.qty, 0), unpriced: lines.length - priced.length }
+  }
+  const STATUS_LOOK = {
+    pending: { bg: '#FFF8E1', fg: '#b8740a' },
+    ordered: { bg: '#EAF2FD', fg: '#2f6fc0' },
+    received: { bg: '#E1F5EE', fg: '#1D9E75' },
+    cancelled: { bg: '#fef2f2', fg: '#E24B4A' },
+  }
+  function statusPill(g) {
+    const sc = STATUS_LOOK[g.anchor.status] || STATUS_LOOK.pending
     return (
-      <div key={g.key} style={{ border: '1px solid #eee', borderRadius: 12, overflow: 'hidden', background: '#fff' }}>
-        {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', borderBottom: '1px solid #f5f5f5', flexWrap: 'wrap' }}>
-          <Avatar name={sd.main} size={28} />
-          <div style={{ flex: 1, minWidth: 150 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <div style={{ fontWeight: 700, color: '#0d1b2a', fontSize: 14 }}>{sd.main || '—'}</div>
-              {anchor.batch_no && <span style={{ fontSize: 10.5, fontWeight: 700, color: '#7F77DD', background: '#7F77DD18', padding: '2px 8px', borderRadius: 99 }}>{anchor.batch_no}</span>}
-              {analysisByBatch[g.key] && (
-                <button onClick={() => openAnalysis(analysisByBatch[g.key].id)}
-                  title="Open the order analysis this came from — a change on either page shows on both"
-                  style={{ fontSize: 10.5, fontWeight: 700, color: '#1D9E75', background: '#E1F5EE', border: 'none', padding: '2px 8px', borderRadius: 99, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <Calculator size={10} /> {analysisByBatch[g.key].name || 'Order analysis'}
-                </button>
-              )}
+      <div className="po-status" onClick={e => e.stopPropagation()} style={{ position: 'relative', background: sc.bg, borderRadius: 99, padding: '4px 8px 4px 10px', display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+        <select value={g.anchor.status} onChange={e => updateBatchStatus(g, e.target.value)}
+          style={{ border: 'none', background: 'transparent', fontSize: 12, fontWeight: 700, color: sc.fg, cursor: 'pointer', fontFamily: 'inherit', appearance: 'none', paddingRight: 0 }}>
+          {STATUSES.map(st => <option key={st.value} value={st.value}>{st.label}</option>)}
+        </select>
+        <ChevronDown size={13} color={sc.fg} style={{ flexShrink: 0, pointerEvents: 'none' }} />
+      </div>
+    )
+  }
+
+  // A batch as a summary card, like an order analysis card. Opens the batch.
+  function renderBatchCard(g) {
+    const { anchor } = g
+    const f = batchFigures(g)
+    const sd = supplierDisplay(anchor.supplier_id, anchor.supplier_name)
+    const needsStockSync = anchor.status === 'received' && f.productRows.some(r => !r.stock_added)
+    return (
+      <div key={g.key} onClick={() => setOpenKey(g.key)}
+        style={{ background: '#fff', border: '1px solid #eee', borderRadius: 14, padding: '18px 20px', cursor: 'pointer', transition: 'box-shadow .15s, transform .15s' }}
+        onMouseEnter={e => { e.currentTarget.style.boxShadow = '0 6px 20px rgba(0,0,0,0.07)'; e.currentTarget.style.transform = 'translateY(-2px)' }}
+        onMouseLeave={e => { e.currentTarget.style.boxShadow = 'none'; e.currentTarget.style.transform = 'none' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 10 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 14.5, fontWeight: 700, color: '#0d1b2a', letterSpacing: '-0.2px' }}>{anchor.batch_no || 'Batch order'}{analysisByBatch[g.key]?.name ? ` · ${analysisByBatch[g.key].name}` : ''}</div>
+            <div style={{ fontSize: 11.5, color: '#bbb', marginTop: 3 }}>
+              {sd.main || '—'} · {anchor.order_date || ''}{anchor.expected_date && (anchor.status === 'pending' || anchor.status === 'ordered') ? ` · expected ${anchor.expected_date}` : ''}
             </div>
-            <div style={{ fontSize: 11, color: '#aaa', fontWeight: 500 }}>
-              {sd.sub ? `${sd.sub} · ` : ''}Ordered {anchor.order_date}{anchor.expected_date ? ` · Expected ${anchor.expected_date}` : ''}
-            </div>
           </div>
-          {/* Status pill with embedded select */}
-          <div className="po-status" style={{ position: 'relative', background: sc.bg, borderRadius: 99, padding: '5px 8px 5px 10px', display: 'flex', alignItems: 'center', gap: 2 }}>
-            <select value={anchor.status} onChange={e => updateBatchStatus(g, e.target.value)}
-              style={{ border: 'none', background: 'transparent', fontSize: 12, fontWeight: 700, color: sc.fg, cursor: 'pointer', fontFamily: 'inherit', appearance: 'none', paddingRight: 0 }}>
-              {STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-            </select>
-            <ChevronDown size={13} color={sc.fg} style={{ flexShrink: 0, pointerEvents: 'none' }} />
-          </div>
-          {payStatusBadgeForGroup(g)}
-          <div className="po-total" style={{ textAlign: 'right', minWidth: 88 }}>
-            <div style={{ fontSize: 14, fontWeight: 800, color: '#0d1b2a' }}>MVR {g.total.toFixed(2)}</div>
-            <div style={{ fontSize: 10.5, color: '#bbb', fontWeight: 600 }}>{totalQty} item{totalQty === 1 ? '' : 's'}</div>
-          </div>
+          {statusPill(g)}
         </div>
 
-        {/* Products preview — compact thumbnail strip */}
-        <div onClick={() => setProductsModal(g)} title="View all products & costs"
-          style={{ padding: '7px 14px', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flex: 1, minWidth: 0, overflow: 'hidden' }}>
-            {productRows.slice(0, 16).map(r => (
-              r.image_url
-                ? <img key={r.id} src={r.image_url} alt="" title={`${r.product_name} ×${r.qty}`} style={{ width: 24, height: 24, objectFit: 'contain', borderRadius: 6, border: '1px solid #f0f0f0', background: '#fff', flexShrink: 0 }} onError={e => e.target.style.display = 'none'} />
-                : <div key={r.id} title={r.product_name} style={{ width: 24, height: 24, borderRadius: 6, background: '#f2f2f2', flexShrink: 0 }} />
-            ))}
-            {productRows.length > 16 && <span style={{ fontSize: 11.5, color: '#888', fontWeight: 700, flexShrink: 0, marginLeft: 2 }}>+{productRows.length - 16}</span>}
-          </div>
-          {feeRows.length > 0 && (
-            <span style={{ fontSize: 11, fontWeight: 600, color: '#b8740a', background: '#FFF3D6', padding: '3px 9px', borderRadius: 99, flexShrink: 0, whiteSpace: 'nowrap' }}>
-              +{feeRows.length} cost{feeRows.length > 1 ? 's' : ''} · MVR {feeRows.reduce((s, f) => s + Number(f.total_cost || f.unit_cost || 0), 0).toFixed(2)}{totalQty > 0 ? ` · MVR ${chargeEach(rows).toFixed(2)} each` : ''}
-            </span>
-          )}
-          <span style={{ color: '#FFA500', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
-            <Eye size={13} /> View all {productRows.length}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 10, overflow: 'hidden' }}>
+          {f.productRows.slice(0, 10).map(r => r.image_url
+            ? <img key={r.id} src={r.image_url} alt="" title={`${r.product_name} ×${r.qty}`} style={{ width: 26, height: 26, objectFit: 'contain', borderRadius: 6, border: '1px solid #f0f0f0', background: '#fff', flexShrink: 0 }} onError={e => e.target.style.display = 'none'} />
+            : <div key={r.id} title={r.product_name} style={{ width: 26, height: 26, borderRadius: 6, background: '#f2f2f2', flexShrink: 0 }} />)}
+          {f.productRows.length > 10 && <span style={{ fontSize: 11, color: '#aaa', fontWeight: 700, marginLeft: 2 }}>+{f.productRows.length - 10}</span>}
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, padding: '10px 0', borderTop: '1px solid #f5f5f5' }}>
+          {[['Products', f.productRows.length, '#0d1b2a'], ['Cost', mv0(f.landed), '#0d1b2a'], ['Profit', mv0(f.profit), f.profit >= 0 ? '#1D9E75' : '#E24B4A']].map(([l, v, c]) => (
+            <div key={l}>
+              <div style={{ fontSize: 10, color: '#ccc', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 700 }}>{l}</div>
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: c, marginTop: 2 }}>{v}</div>
+            </div>
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 11.5, color: marginColor(f.margin), fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+            {f.revenue > 0 ? <>{pct(f.margin)} margin</> : <span style={{ color: '#bbb' }}>No sell prices yet</span>}
           </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} onClick={e => e.stopPropagation()}>
+            {needsStockSync && (
+              <button onClick={() => manualSyncStock(g)} title="Add these items to inventory"
+                style={{ background: '#FFF3D6', color: '#b8740a', border: 'none', borderRadius: 99, cursor: 'pointer', padding: '2px 9px', fontSize: 11, fontWeight: 700, fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: 4 }}>
+                <Truck size={11} /> Add to stock
+              </button>
+            )}
+            {payStatusBadgeForGroup(g)}
+            <button onClick={() => delGroup(g)} title="Delete order" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, display: 'flex' }}>
+              <Trash2 size={14} color="#d5cfc6" />
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // One batch on its own page, laid out like an order analysis.
+  function renderBatchDetail(g) {
+    const { anchor } = g
+    const f = batchFigures(g)
+    const sd = supplierDisplay(anchor.supplier_id, anchor.supplier_name)
+    const paid = paidForGroup(g)
+    const due = Math.max(0, g.total - paid)
+    const needsStockSync = anchor.status === 'received' && f.productRows.some(r => !r.stock_added)
+    const cell = { padding: '12px 12px', textAlign: 'right', whiteSpace: 'nowrap', borderTop: '1px solid #f5f5f5', verticalAlign: 'middle' }
+    const box = { display: 'inline-block', minWidth: 64, padding: '6px 10px', borderRadius: 7, background: '#f8f7f4', textAlign: 'right' }
+    return (
+      <div>
+        <button onClick={() => setOpenKey(null)}
+          style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', cursor: 'pointer', color: '#888', fontSize: 13, fontFamily: 'inherit', padding: 0, marginBottom: 14 }}>
+          <ArrowLeft size={15} /> All batch orders
+        </button>
+
+        <PageHeader
+          title={anchor.batch_no || 'Batch order'}
+          subtitle={`${sd.main || '—'}${sd.sub ? ` (${sd.sub})` : ''} · ${f.productRows.length} product${f.productRows.length === 1 ? '' : 's'} · ${f.qty} units · ordered ${anchor.order_date || '—'}`}
+          action={
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              {statusPill(g)}
+              {needsStockSync && <Button variant="ghost" onClick={() => manualSyncStock(g)}><Truck size={14} /> Add to stock</Button>}
+              <Button variant="ghost" onClick={() => printBatchLabels(g)}><Printer size={14} /> Labels</Button>
+              <Button variant="ghost" onClick={() => openEditGroup(g)}><Pencil size={14} /> Edit</Button>
+              <Button variant="danger" onClick={async () => { await delGroup(g); setOpenKey(null) }}><Trash2 size={14} /> Delete</Button>
+              <Button onClick={() => openGroupPayModal(g)}><CreditCard size={14} /> Payment</Button>
+            </div>
+          }
+        />
+
+        {analysisByBatch[g.key] && (
+          <Card style={{ marginBottom: 18, background: '#f2faf5', border: '1px solid #cfe8db', display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Calculator size={17} color="#1D9E75" />
+            <span style={{ fontSize: 13, color: '#2c7a54' }}>
+              This batch came from the order analysis <b>{analysisByBatch[g.key].name || 'Order analysis'}</b>, and the two are kept the same.{' '}
+              <button onClick={() => openAnalysis(analysisByBatch[g.key].id)}
+                style={{ background: 'none', border: 'none', padding: 0, color: '#1D9E75', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit', textDecoration: 'underline' }}>Open the analysis</button>
+            </span>
+          </Card>
+        )}
+
+        {/* Headline numbers */}
+        <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 18 }}>
+          {[
+            { label: 'Total cost', value: mv0(f.landed), sub: `${mv0(f.goods)} goods + ${mv0(f.extras)} extra costs`, color: '#0d1b2a' },
+            { label: 'If sold all', value: mv0(f.revenue), sub: `${f.qty} units at today's sell prices${f.unpriced ? ` · ${f.unpriced} without a price` : ''}`, color: '#378ADD' },
+            { label: 'Total profit', value: mv0(f.profit), sub: `${f.productRows.length} product${f.productRows.length === 1 ? '' : 's'}`, color: f.profit >= 0 ? '#1D9E75' : '#E24B4A' },
+            { label: 'Total margin', value: pct(f.margin), sub: `${pct(f.roi)} return · target ${TARGET}%`, color: marginColor(f.margin) },
+          ].map(m => (
+            <div key={m.label} style={{ background: '#fff', border: '1px solid #eee', borderRadius: 14, padding: '16px 18px' }}>
+              <div style={{ fontSize: 10.5, color: '#bbb', textTransform: 'uppercase', letterSpacing: '0.6px', fontWeight: 700, marginBottom: 5 }}>{m.label}</div>
+              <div style={{ fontSize: 23, fontWeight: 800, color: m.color, letterSpacing: '-0.8px', lineHeight: 1.1 }}>{m.value}</div>
+              <div style={{ fontSize: 11.5, color: '#aaa', marginTop: 4 }}>{m.sub}</div>
+            </div>
+          ))}
         </div>
 
-        {/* Action bar */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', borderTop: '1px solid #f5f5f5', background: '#fcfcfc', flexWrap: 'wrap', rowGap: 8 }}>
-          {needsStockSync && (
-            <button onClick={() => manualSyncStock(g)} title="Add these items to inventory"
-              style={{ background: '#FFF3D6', color: '#b8740a', border: '1px solid #f0d9a8', borderRadius: 8, cursor: 'pointer', padding: '6px 11px', fontSize: 11, fontWeight: 700, fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: 5 }}>
-              <Truck size={13} /> Add to stock
-            </button>
-          )}
-          <div style={{ flex: 1 }} />
-          <button onClick={() => printBatchLabels(g)} title="Print a barcode label for every item in this batch"
-            style={{ background: '#fff', border: '1px solid #e0e0e0', borderRadius: 8, cursor: 'pointer', padding: '6px 11px', display: 'flex', alignItems: 'center', gap: 5, color: '#666', fontSize: 11, fontWeight: 600, fontFamily: 'inherit' }}>
-            <Printer size={13} /> Labels
-          </button>
-          <button onClick={() => openEditGroup(g)} title="Edit order"
-            style={{ background: '#fff', border: '1px solid #e0e0e0', borderRadius: 8, cursor: 'pointer', padding: '6px 11px', display: 'flex', alignItems: 'center', gap: 5, color: '#666', fontSize: 11, fontWeight: 600, fontFamily: 'inherit' }}>
-            <Pencil size={13} /> Edit
-          </button>
-          <button onClick={() => openGroupPayModal(g)}
-            style={{ background: '#FFA500', border: 'none', borderRadius: 8, cursor: 'pointer', padding: '6px 14px', display: 'flex', alignItems: 'center', gap: 5, color: '#fff', fontSize: 11, fontWeight: 700, fontFamily: 'inherit' }}>
-            <CreditCard size={13} /> Payment
-          </button>
-          <div style={{ width: 1, height: 22, background: '#eee', margin: '0 2px' }} />
-          <button onClick={() => delGroup(g)} title="Delete order"
-            style={{ background: '#fff', border: '1px solid #f3d6d6', borderRadius: 8, cursor: 'pointer', padding: '6px 9px', display: 'flex', alignItems: 'center', color: '#E24B4A' }}>
-            <Trash2 size={14} />
-          </button>
+        {/* Batch details + extra costs */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: 14, marginBottom: 18, alignItems: 'start' }} className="grid-collapse">
+          <Card>
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#0d1b2a', marginBottom: 12 }}>Batch details</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 14 }}>
+              {[
+                ['Supplier', `${sd.main || '—'}${sd.sub ? ` (${sd.sub})` : ''}`],
+                ['Ordered', anchor.order_date || '—'],
+                ['Expected', anchor.expected_date || '—'],
+                ['Order total', mv2(g.total)],
+                ['Paid', mv2(paid)],
+                ['Still to pay', due > 0.005 ? mv2(due) : 'Nothing'],
+              ].map(([l, v]) => (
+                <div key={l}>
+                  <div style={{ fontSize: 10.5, color: '#999', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 700, marginBottom: 5 }}>{l}</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 600, color: l === 'Still to pay' && due > 0.005 ? '#E24B4A' : '#0d1b2a' }}>{v}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14 }}>
+              <span style={{ fontSize: 11.5, color: '#999' }}>Payment:</span> {payStatusBadgeForGroup(g)}
+            </div>
+            {anchor.notes && <div style={{ fontSize: 12.5, color: '#666', marginTop: 12, whiteSpace: 'pre-wrap' }}>{anchor.notes}</div>}
+          </Card>
+          <Card>
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#0d1b2a', marginBottom: 2 }}>Extra costs</div>
+            <div style={{ fontSize: 11.5, color: '#aaa', marginBottom: 12 }}>Delivery, shipping, duty and fees — shared equally over every piece in the batch</div>
+            {f.feeRows.length === 0 ? (
+              <div style={{ fontSize: 12.5, color: '#bbb', padding: '6px 0 2px' }}>None on this batch. Add them with Edit.</div>
+            ) : f.feeRows.map(r => (
+              <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f5f5f5', fontSize: 13 }}>
+                <span style={{ color: '#555' }}>{r.product_name || 'Other'}</span>
+                <span style={{ fontWeight: 600 }}>{mv2(Number(r.total_cost || Number(r.qty || 1) * Number(r.unit_cost || 0)))}</span>
+              </div>
+            ))}
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0 0', fontSize: 13, fontWeight: 700 }}>
+              <span>Total extra costs</span><span>{mv2(f.extras)}</span>
+            </div>
+            {f.extras > 0 && f.qty > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0 0', fontSize: 12.5, color: '#b8740a', fontWeight: 600 }}>
+                <span>Each piece ({f.qty})</span><span>+ {mv2(f.each)}</span>
+              </div>
+            )}
+          </Card>
         </div>
+
+        {/* Products */}
+        <div style={{ fontSize: 12, fontWeight: 700, color: '#0d1b2a', marginBottom: 10 }}>Products in this batch</div>
+        <Card style={{ padding: 0, overflow: 'clip', marginBottom: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, padding: '13px 18px', background: '#fbfaf8', borderBottom: '1px solid #f0ece6', flexWrap: 'wrap' }}>
+            <div>
+              <div style={{ fontWeight: 800, color: '#0d1b2a', fontSize: 14 }}>{sd.main || '—'}</div>
+              <div style={{ color: '#aaa', marginTop: 2, fontSize: 11.5 }}>{f.productRows.length} product{f.productRows.length === 1 ? '' : 's'} · {f.qty} units</div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
+              {[['Cost', mv0(f.landed), '#0d1b2a'], ['If sold all', mv0(f.revenue), '#378ADD'], ['Profit', mv0(f.profit), f.profit >= 0 ? '#1D9E75' : '#E24B4A'], ['Margin', pct(f.margin), marginColor(f.margin)]].map(([l, v, c]) => (
+                <div key={l} style={{ textAlign: 'right' }}>
+                  <div style={{ color: '#c4bcb0', textTransform: 'uppercase', letterSpacing: '0.6px', fontWeight: 700, fontSize: 10 }}>{l}</div>
+                  <div style={{ fontWeight: 800, color: c, marginTop: 1, fontSize: 15 }}>{v}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <thead>
+                <tr>
+                  {['Product', 'Qty', 'Unit cost', 'Landed cost', 'Sell price', 'Profit / unit', 'Margin', 'Total cost', 'Total profit', 'Stock'].map((h, i) => (
+                    <th key={h} style={{ padding: '10px 12px', textAlign: i === 0 || i === 9 ? 'left' : 'right', fontWeight: 700, color: '#aaa', fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '0.5px', whiteSpace: 'nowrap' }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {f.lines.map(l => {
+                  const m = productMeta(l.r)
+                  const chips = [m.brand, m.pieces && `${m.pieces} pcs`, m.sizes].filter(Boolean)
+                  return (
+                    <tr key={l.r.id}>
+                      <td style={{ ...cell, textAlign: 'left', whiteSpace: 'normal', minWidth: 220 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                          {l.r.image_url
+                            ? <img src={l.r.image_url} alt="" style={{ width: 48, height: 48, objectFit: 'contain', borderRadius: 8, border: '1px solid #f0f0f0', background: '#fff', flexShrink: 0 }} onError={e => e.target.style.display = 'none'} />
+                            : <div style={{ width: 48, height: 48, borderRadius: 8, background: '#f2f2f2', flexShrink: 0 }} />}
+                          <div>
+                            <div style={{ fontWeight: 600, color: '#0d1b2a' }}>{l.r.product_name}</div>
+                            {chips.length > 0 && <div style={{ fontSize: 11, color: '#a39d93', marginTop: 2 }}>{chips.join(' · ')}</div>}
+                          </div>
+                        </div>
+                      </td>
+                      <td style={cell}><span style={{ ...box, minWidth: 44 }}>{l.qty}</span></td>
+                      <td style={cell}><span style={box}>{l.unit.toFixed(2)}</span></td>
+                      <td style={{ ...cell, color: '#666' }} title={l.landed !== l.unit ? `${l.unit.toFixed(2)} + ${f.each.toFixed(2)} extra costs` : undefined}>{mv2(l.landed)}</td>
+                      <td style={cell}>{l.sell > 0 ? <span style={box}>{l.sell.toFixed(2)}</span> : <span style={{ color: '#ccc' }}>—</span>}</td>
+                      <td style={{ ...cell, fontWeight: 700, color: l.sell > 0 ? (l.profitUnit >= 0 ? '#1D9E75' : '#E24B4A') : '#ccc' }}>{l.sell > 0 ? mv2(l.profitUnit) : '—'}</td>
+                      <td style={{ ...cell, fontWeight: 700, color: l.margin == null ? '#ccc' : marginColor(l.margin) }}>{l.margin == null ? '—' : pct(l.margin)}</td>
+                      <td style={{ ...cell, color: '#666' }}>{mv0(l.totalCost)}</td>
+                      <td style={{ ...cell, fontWeight: 700, color: l.sell > 0 ? (l.totalProfit >= 0 ? '#1D9E75' : '#E24B4A') : '#ccc' }}>{l.sell > 0 ? mv0(l.totalProfit) : '—'}</td>
+                      <td style={{ ...cell, textAlign: 'left', color: '#888', fontSize: 12 }}>
+                        {l.p ? <>{l.p.stock_qty} in stock</> : <span style={{ color: '#bbb' }}>Not in inventory yet</span>}
+                        {l.r.stock_added && <div style={{ fontSize: 11, color: '#1D9E75' }}>Added to stock</div>}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       </div>
     )
   }
@@ -1165,6 +1344,8 @@ export default function PurchaseOrders() {
     )
   }
 
+  const openGroup = openKey ? poGroups.find(g => g.key === openKey) : null
+
   return (
     <div>
       <style>{`
@@ -1174,6 +1355,7 @@ export default function PurchaseOrders() {
           .po-total { min-width: 0 !important; }
         }
       `}</style>
+      {openGroup ? renderBatchDetail(openGroup) : <>
       <PageHeader
         title="Batch Orders"
         subtitle={`MVR ${totalSpend.toFixed(2)} received · MVR ${pendingValue.toFixed(2)} pending`}
@@ -1320,11 +1502,12 @@ export default function PurchaseOrders() {
             </table>
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 380px), 1fr))', gap: 14, alignItems: 'start' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 14, alignItems: 'start' }}>
             {displayGroups.map(g => renderBatchCard(g))}
           </div>
         )}
       </Card>
+      </>}
 
       {/* Batch order modal */}
       {batchModal && (
