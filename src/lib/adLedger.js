@@ -76,7 +76,7 @@ const sameAccount = (a, b) => !a || !b || a.trim().toLowerCase() === b.trim().to
  */
 export function buildLedger({ expenses = [], campaigns = [], months = [] }) {
   const tops = expenses.filter(isTopup)
-    .map(e => ({ ...e, ...topupInfo(e), usedUsd: 0 }))
+    .map(e => ({ ...e, ...topupInfo(e), usedUsd: 0, usedMvr: 0 }))
     .sort((a, b) => (a.expense_date || '').localeCompare(b.expense_date || '') || (a.created_at || '').localeCompare(b.created_at || ''))
   const known = tops.filter(t => t.rate)
   // Spend no top-up covers is costed at the latest known rate (or the bank's
@@ -102,9 +102,16 @@ export function buildLedger({ expenses = [], campaigns = [], months = [] }) {
       const left = round2(t.usd - t.usedUsd)
       if (left <= 0.004) continue
       const take = Math.min(left, need)
-      t.usedUsd = round2(t.usedUsd + take); need = round2(need - take)
-      const rate = num(c.rate_override) > 0 ? num(c.rate_override) : t.rate
-      pieces.push({ campaign_id: c.id, month: m.month, month_id: m.id, topup_id: t.id, usd: take, rate, mvr: take * rate })
+      // The MVR this takes out of the top-up, at the top-up's rate. The piece
+      // that empties it takes whatever MVR is left, so a top-up's MVR is used
+      // up exactly when its USD is — no laari left over from rounding.
+      const empties = take >= left - 0.004
+      const fromTopup = empties ? t.mvrPaid - t.usedMvr : take * t.rate
+      t.usedUsd = round2(t.usedUsd + take); t.usedMvr += fromTopup; need = round2(need - take)
+      if (empties) t.usedUsd = round2(t.usd)
+      const override = num(c.rate_override) > 0 ? num(c.rate_override) : null
+      const mvrCost = override ? take * override : fromTopup
+      pieces.push({ campaign_id: c.id, month: m.month, month_id: m.id, topup_id: t.id, usd: take, rate: override || t.rate, mvr: mvrCost })
     }
     if (need > 0.004) {
       const rate = num(c.rate_override) > 0 ? num(c.rate_override) : fallbackRate
@@ -115,7 +122,7 @@ export function buildLedger({ expenses = [], campaigns = [], months = [] }) {
   const topups = tops.map(t => ({
     ...t,
     usdLeft: t.usd == null ? null : round2(t.usd - t.usedUsd),
-    mvrLeft: t.usd == null ? t.mvrPaid : Math.max(0, t.mvrPaid - t.usedUsd * t.rate),
+    mvrLeft: t.usd == null ? t.mvrPaid : Math.max(0, t.mvrPaid - t.usedMvr),
   }))
 
   const byCampaign = {}

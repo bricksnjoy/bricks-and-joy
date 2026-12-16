@@ -491,7 +491,7 @@ export default function Ads() {
             <table className="ads-tbl">
               <thead><tr>
                 <th>Date</th><th>Platform</th><th>Ad account</th><th>Paid by</th><th className="r">MVR paid</th>
-                <th className="r">USD credited</th><th className="r">Rate</th><th className="r">USD used</th><th className="r">USD left</th><th />
+                <th className="r">USD credited</th><th className="r">Rate</th><th className="r">USD used</th><th className="r">USD left</th><th className="r">MVR used</th><th className="r">MVR left</th><th />
               </tr></thead>
               <tbody>
                 {[...ledger.topups].reverse().map(t => (
@@ -505,6 +505,8 @@ export default function Ads() {
                     <td className="r">{t.rateSet ? rateText(t.rate) : t.rate ? <span title="Typed by hand">{rateText(t.rate)} <Badge color="amber">typed</Badge></span> : <Badge color="amber">Rate not set</Badge>}</td>
                     <td className="r">{t.usd == null ? '—' : usd(t.usedUsd)}</td>
                     <td className="r" style={{ fontWeight: 700, color: t.usdLeft > 0.004 ? '#1D9E75' : '#0d1b2a' }}>{t.usd == null ? '—' : usd(t.usdLeft)}</td>
+                    <td className="r">{t.usd == null ? '—' : mvr(t.usedMvr)}</td>
+                    <td className="r" style={{ fontWeight: 700, color: t.mvrLeft > 0.004 && t.usd != null ? '#1D9E75' : '#0d1b2a' }}>{t.usd == null ? '—' : mvr(t.mvrLeft)}</td>
                     <td><button className="icon-btn" title="USD credited, rate, account" onClick={() => openTopup(t)}><Edit2 size={14} /></button></td>
                   </tr>
                 ))}
