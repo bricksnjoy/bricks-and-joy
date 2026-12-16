@@ -235,7 +235,8 @@ export default function Inventory() {
     // Auto-generate barcode if empty
     const barcode = form.barcode || genBarcode(form.name, form.id || Date.now())
     // Strip nested relation data + edit-only helper that Supabase rejects on update
-    const { suppliers: _s, supplier_name: _sn, _origStock, ...cleanForm } = form
+    // extra_cost is the database's: its batch-charge share, already in cost_price.
+    const { suppliers: _s, supplier_name: _sn, _origStock, extra_cost: _xc, ...cleanForm } = form
     const payload = { ...cleanForm, name: String(form.name || '').replace(/\s*[\r\n]+\s*/g, ' ').trim(), barcode, variant_group: form.variant_group?.trim() || null, variant_label: form.variant_label?.trim() || null, pieces: form.pieces === '' || form.pieces == null ? null : parseInt(form.pieces) || null, stock_qty: parseInt(form.stock_qty) || 0, cost_price: parseFloat(form.cost_price) || 0, sell_price: parseFloat(form.sell_price) || 0, sale_price: (form.sale_price === '' || form.sale_price == null) ? null : (parseFloat(form.sale_price) || null), low_stock_threshold: (form.low_stock_threshold === '' || form.low_stock_threshold == null || isNaN(parseInt(form.low_stock_threshold))) ? 10 : parseInt(form.low_stock_threshold), photo_url: (Array.isArray(form.images) && form.images.length ? form.images[0] : (form.photo_url || null)), images: Array.isArray(form.images) ? form.images : [], locations: cleanSplit(form.locations) }
     // On edit, don't overwrite stock if the user didn't change it — avoids clobbering
     // stock changes made by orders while the edit modal was open.
@@ -1060,7 +1061,7 @@ export default function Inventory() {
         const vmOut = vm.stock_qty <= 0
         const stats = [
           { label: 'Sell price', value: `MVR ${Number(vm.sell_price).toFixed(2)}`, color: '#0d1b2a' },
-          { label: 'Cost price', value: `MVR ${Number(vm.cost_price).toFixed(2)}`, color: '#0d1b2a' },
+          { label: Number(vm.extra_cost) > 0 ? `Cost price · incl. ${Number(vm.extra_cost).toFixed(2)} batch charges` : 'Cost price', value: `MVR ${Number(vm.cost_price).toFixed(2)}`, color: '#0d1b2a' },
           { label: 'Margin', value: `${vmMargin}%`, color: vmMargin >= 40 ? '#1D9E75' : vmMargin >= 20 ? '#f57f17' : '#E24B4A' },
           { label: 'In stock', value: vm.stock_qty, color: vmOut ? '#E24B4A' : '#1D9E75' },
           { label: 'Low stock at', value: vm.low_stock_threshold },
@@ -1343,6 +1344,9 @@ export default function Inventory() {
               <span>Margin: <strong style={{ color: margin >= 40 ? '#2e7d32' : margin >= 20 ? '#f57f17' : '#c62828' }}>{margin}%</strong></span>
               <span>Profit per unit: <strong>MVR {(form.sell_price - form.cost_price).toFixed(2)}</strong></span>
             </div>
+          )}
+          {Number(form.extra_cost) > 0 && (
+            <p style={{ fontSize: 11.5, color: '#999', margin: '-6px 0 12px' }}>Cost price includes MVR {Number(form.extra_cost).toFixed(2)} each of delivery and charges from its latest batch, added automatically.</p>
           )}
           <Select label="Supplier" value={form.supplier_id || ''} onChange={f('supplier_id')}
             options={[{ value: '', label: '— None —' }, ...suppliers.map(s => ({ value: s.id, label: s.contact_name || s.name }))]}

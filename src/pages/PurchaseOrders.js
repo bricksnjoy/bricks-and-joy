@@ -1000,6 +1000,15 @@ export default function PurchaseOrders() {
     printLabelSheet({ labels, title: `Labels — ${g.anchor.batch_no || 'batch'}` })
   }
 
+  // A batch's charges (delivery, freight, duty, fees) shared equally over every
+  // piece in it. The database adds the same share to each product's cost and
+  // to the cost of pieces already sold; this is only for showing it.
+  function chargeEach(rows) {
+    const pieces = rows.filter(r => r.cost_type !== 'extra').reduce((s, r) => s + Number(r.qty || 0), 0)
+    const fees = rows.filter(r => r.cost_type === 'extra').reduce((s, r) => s + Number(r.total_cost || Number(r.qty || 1) * Number(r.unit_cost || 0)), 0)
+    return pieces > 0 ? Math.round(fees / pieces * 100) / 100 : 0
+  }
+
   // Render a single batch order as a clean card
   function renderBatchCard(g) {
     const { anchor, rows } = g
@@ -1065,7 +1074,7 @@ export default function PurchaseOrders() {
           </div>
           {feeRows.length > 0 && (
             <span style={{ fontSize: 11, fontWeight: 600, color: '#b8740a', background: '#FFF3D6', padding: '3px 9px', borderRadius: 99, flexShrink: 0, whiteSpace: 'nowrap' }}>
-              +{feeRows.length} cost{feeRows.length > 1 ? 's' : ''} · MVR {feeRows.reduce((s, f) => s + Number(f.total_cost || f.unit_cost || 0), 0).toFixed(2)}
+              +{feeRows.length} cost{feeRows.length > 1 ? 's' : ''} · MVR {feeRows.reduce((s, f) => s + Number(f.total_cost || f.unit_cost || 0), 0).toFixed(2)}{totalQty > 0 ? ` · MVR ${chargeEach(rows).toFixed(2)} each` : ''}
             </span>
           )}
           <span style={{ color: '#FFA500', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -2179,6 +2188,8 @@ export default function PurchaseOrders() {
         const statusColors = { pending: { bg: '#FFF8E1', fg: '#b8740a' }, ordered: { bg: '#EAF2FD', fg: '#2f6fc0' }, received: { bg: '#E1F5EE', fg: '#1D9E75' }, cancelled: { bg: '#fef2f2', fg: '#E24B4A' } }
         const sc = statusColors[g.anchor.status] || statusColors.pending
         const paid = paidForGroup(g)
+        const each = chargeEach(g.rows)
+        const pieces = productRows.reduce((s, r) => s + Number(r.qty || 0), 0)
         return (
           <Modal title={`${g.anchor.batch_no || 'Batch order'} · History`} subtitle={`${sd.main}${sd.sub ? ` · ${sd.sub}` : ''} — ${productRows.length} product${productRows.length === 1 ? '' : 's'}`} onClose={() => setProductsModal(null)} width={720}>
             {/* Summary header */}
@@ -2202,7 +2213,7 @@ export default function PurchaseOrders() {
               <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ background: '#fafafa', position: 'sticky', top: 0 }}>
-                    {['Product', 'Date', 'Unit', 'Qty', 'Total'].map((h, i) => (
+                    {['Product', 'Date', 'Unit', ...(each > 0 ? ['Charges each', 'Cost each'] : []), 'Qty', 'Total'].map((h, i) => (
                       <th key={h} style={{ padding: '8px 12px', textAlign: i > 1 ? 'right' : 'left', fontWeight: 600, color: '#999', fontSize: 11, textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{h}</th>
                     ))}
                   </tr>
@@ -2226,6 +2237,8 @@ export default function PurchaseOrders() {
                         </td>
                         <td style={{ padding: '8px 12px', color: '#888', fontSize: 12, whiteSpace: 'nowrap' }}>{r.order_date || (r.created_at ? toLocalISO(r.created_at) : '—')}</td>
                         <td style={{ padding: '8px 12px', textAlign: 'right', color: '#888' }}>MVR {Number(r.unit_cost).toFixed(2)}</td>
+                        {each > 0 && <td style={{ padding: '8px 12px', textAlign: 'right', color: '#b8740a', whiteSpace: 'nowrap' }}>+ {each.toFixed(2)}</td>}
+                        {each > 0 && <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>MVR {(Number(r.unit_cost) + each).toFixed(2)}</td>}
                         <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 700 }}>{r.qty}</td>
                         <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 600 }}>MVR {Number(r.total_cost || r.qty * r.unit_cost).toFixed(2)}</td>
                       </tr>
@@ -2245,6 +2258,9 @@ export default function PurchaseOrders() {
                     </span>
                   ))}
                 </div>
+                {pieces > 0 && <p style={{ fontSize: 12, color: '#888', margin: '8px 0 0' }}>
+                  Shared equally: <strong style={{ color: '#b8740a' }}>MVR {each.toFixed(2)}</strong> on each of the {pieces} piece{pieces === 1 ? '' : 's'}. It's added to each product's cost price, and to the cost of any already sold — including when a charge is added later.
+                </p>}
               </div>
             )}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, paddingTop: 14, borderTop: '1px solid #f0f0f0' }}>

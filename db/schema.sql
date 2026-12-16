@@ -1562,3 +1562,206 @@ begin
   end loop;
   insert into schema_once (name) values ('ads_2026_campaigns') on conflict do nothing;
 end $$;
+
+-- ── SAVED FINANCIAL SNAPSHOTS ──────────────────────────────────────────────
+-- A month-by-month table frozen as it stood on a day, kept so it can be looked
+-- at later even after the records it came from change. rows is a list of
+-- {month, orders, revenue, cos, other, ad, loan, personal, total_exp, profit}.
+create table if not exists financial_snapshots (
+  id          uuid primary key default gen_random_uuid(),
+  title       text not null,
+  as_of       date not null default current_date,
+  note        text,
+  rows        jsonb not null default '[]'::jsonb,
+  created_by  text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists financial_snapshots_as_of_idx on financial_snapshots (as_of desc);
+
+-- The owner's own 2026 sheet (to 16 Dec), saved once as the first snapshot.
+do $$
+begin
+  if exists (select 1 from schema_once where name = 'fin_snapshot_2026_12_16') then return; end if;
+  insert into financial_snapshots (title, as_of, note, rows, created_by)
+  values ('2026 performance, month by month (owner''s sheet)', '2026-12-16',
+          'Copied from the owner''s spreadsheet. December is to 16 Dec.',
+  $j$[
+    {"month":"2026-01","label":"Jan-26","orders":9,"revenue":9340.00,"cos":1500.00,"other":0,"ad":613.57,"loan":0,"personal":0,"total_exp":2113.57,"profit":7226.43},
+    {"month":"2026-02","label":"Feb-26","orders":4,"revenue":3800.00,"cos":642.00,"other":0,"ad":285.43,"loan":0,"personal":0,"total_exp":927.43,"profit":2872.57},
+    {"month":"2026-03","label":"Mar-26","orders":1,"revenue":2000.00,"cos":451.00,"other":0,"ad":0,"loan":0,"personal":0,"total_exp":451.00,"profit":1549.00},
+    {"month":"2026-04","label":"Apr-26","orders":0,"revenue":0,"cos":0,"other":0,"ad":0,"loan":0,"personal":0,"total_exp":0,"profit":0},
+    {"month":"2026-05","label":"May-26","orders":1,"revenue":800.00,"cos":250.00,"other":0,"ad":0,"loan":0,"personal":0,"total_exp":250.00,"profit":550.00},
+    {"month":"2026-06","label":"Jun-26","orders":6,"revenue":5280.00,"cos":1002.49,"other":25.00,"ad":950.00,"loan":0,"personal":0,"total_exp":1977.49,"profit":3302.51},
+    {"month":"2026-07","label":"Jul-26","orders":17,"revenue":19120.00,"cos":3120.73,"other":574.41,"ad":2100.00,"loan":0,"personal":0,"total_exp":5795.14,"profit":13324.86},
+    {"month":"2026-08","label":"Aug-26","orders":15,"revenue":15562.50,"cos":2191.90,"other":5738.09,"ad":0,"loan":0,"personal":0,"total_exp":7929.99,"profit":7632.51},
+    {"month":"2026-09","label":"Sep-26","orders":7,"revenue":7600.00,"cos":1056.99,"other":0,"ad":0,"loan":0,"personal":0,"total_exp":1056.99,"profit":6543.01},
+    {"month":"2026-10","label":"Oct-26","orders":4,"revenue":3950.00,"cos":631.61,"other":616.80,"ad":0,"loan":0,"personal":0,"total_exp":1248.41,"profit":2701.59},
+    {"month":"2026-11","label":"Nov-26","orders":0,"revenue":0,"cos":0,"other":0,"ad":0,"loan":0,"personal":0,"total_exp":0,"profit":0},
+    {"month":"2026-12","label":"Dec-26 (to 16 Dec)","orders":19,"revenue":15350.00,"cos":3066.82,"other":422.97,"ad":4700.00,"loan":0,"personal":0,"total_exp":8189.79,"profit":7160.21}
+  ]$j$::jsonb, 'system (deploy)');
+  insert into audit_log (user_email, action, entity, entity_label, details)
+  values ('system (deploy)', 'create', 'financial_snapshot', '2026 performance, month by month (owner''s sheet)', jsonb_build_object('as_of', '2026-12-16', 'months', 12));
+  insert into schema_once (name) values ('fin_snapshot_2026_12_16') on conflict do nothing;
+end $$;
+
+-- ── BATCH CHARGES SHARED INTO PRODUCT COST ─────────────────────────────────
+-- A batch's delivery, freight, duty and fees (its cost_type = 'extra' rows) are
+-- shared out equally over every piece in the batch: two products at 300 with
+-- 200 of delivery cost 400 each. That share is part of what a product cost:
+--   purchase_orders.extra_share  the share per piece on each product line
+--   products.extra_cost          the share from the product's latest batch,
+--                                already inside products.cost_price
+--   orders.extra_cost            the share for the batch the sold piece came
+--                                from (the latest batch bought on or before the
+--                                sale), already inside orders.unit_cost
+-- Adding, changing or removing a charge on any batch, finished ones included,
+-- works it all out again, sold pieces too, so cost of sales stays right.
+alter table purchase_orders add column if not exists extra_share numeric(10,2) not null default 0;
+alter table products        add column if not exists extra_cost  numeric(10,2) not null default 0;
+alter table orders          add column if not exists extra_cost  numeric(10,2) not null default 0;
+
+-- The product a purchase line is for: its id, or for older lines its name.
+create or replace function po_product_id(p_id uuid, p_name text) returns uuid
+language sql stable as $$
+  select coalesce(p_id, (select id from products where lower(btrim(name)) = lower(btrim(p_name)) order by created_at limit 1))
+$$;
+
+-- The share per piece for a product sold on day d: from its latest batch bought
+-- on or before d, or, if every batch is later, from its first one.
+create or replace function batch_share_for(pid uuid, d date) returns numeric
+language sql stable as $$
+  with lines as (
+    select po.extra_share, po.order_date, po.created_at
+      from purchase_orders po
+     where coalesce(po.cost_type, '') <> 'extra'
+       and (po.product_id = pid
+            or (po.product_id is null and lower(btrim(po.product_name)) = (select lower(btrim(name)) from products where id = pid)))
+  )
+  select coalesce(
+    (select extra_share from lines where order_date <= coalesce(d, current_date) order by order_date desc, created_at desc limit 1),
+    (select extra_share from lines order by order_date asc nulls last, created_at asc limit 1),
+    0)
+$$;
+
+create or replace function recalc_product_extras(pid uuid) returns void
+language plpgsql as $$
+declare
+  p record; latest numeric;
+begin
+  if pid is null then return; end if;
+  select id, name, cost_price, extra_cost into p from products where id = pid;
+  if not found then return; end if;
+  latest := coalesce((
+    select po.extra_share from purchase_orders po
+     where coalesce(po.cost_type, '') <> 'extra'
+       and (po.product_id = pid or (po.product_id is null and lower(btrim(po.product_name)) = lower(btrim(p.name))))
+     order by po.order_date desc nulls last, po.created_at desc limit 1), 0);
+  -- A product with no cost price yet gets the share when its price is set.
+  if coalesce(p.cost_price, 0) > 0 and p.extra_cost is distinct from latest then
+    update products set cost_price = cost_price - extra_cost + latest, extra_cost = latest where id = pid;
+    insert into audit_log (user_email, action, entity, entity_label, details)
+    values ('system (batch charges)', 'update', 'product', p.name,
+            jsonb_build_object('cost_price_before', p.cost_price, 'cost_price_after', p.cost_price - p.extra_cost + latest,
+                               'batch_charges_each_before', p.extra_cost, 'batch_charges_each_after', latest));
+  end if;
+  -- Every sold piece: its recorded cost moves by the change in its batch share.
+  -- Rows sold before costs were recorded start from the price before charges.
+  update orders o set
+    unit_cost  = coalesce(o.unit_cost - o.extra_cost, (select cost_price - extra_cost from products where id = pid)) + s.share,
+    extra_cost = s.share
+    from (select id, batch_share_for(pid, order_date) as share from orders where product_id = pid) s
+   where o.id = s.id and o.extra_cost is distinct from s.share;
+end $$;
+
+create or replace function recalc_batch_extras(b text) returns void
+language plpgsql as $$
+declare
+  charges numeric; pieces numeric; share numeric; pid uuid;
+begin
+  if b is null then return; end if;
+  select coalesce(sum(qty * unit_cost) filter (where cost_type = 'extra'), 0),
+         coalesce(sum(qty) filter (where coalesce(cost_type, '') <> 'extra'), 0)
+    into charges, pieces from purchase_orders where batch_id = b;
+  share := case when pieces > 0 then round(charges / pieces, 2) else 0 end;
+  update purchase_orders set extra_share = case when coalesce(cost_type, '') = 'extra' then 0 else share end
+   where batch_id = b and extra_share is distinct from (case when coalesce(cost_type, '') = 'extra' then 0 else share end);
+  for pid in select distinct po_product_id(product_id, product_name) from purchase_orders
+              where batch_id = b and coalesce(cost_type, '') <> 'extra' loop
+    perform recalc_product_extras(pid);
+  end loop;
+end $$;
+
+create or replace function purchase_orders_extras() returns trigger
+language plpgsql as $$
+begin
+  if pg_trigger_depth() > 1 then return null; end if;
+  if tg_op <> 'INSERT' then
+    perform recalc_batch_extras(old.batch_id);
+    if old.batch_id is null and coalesce(old.cost_type, '') <> 'extra' then
+      perform recalc_product_extras(po_product_id(old.product_id, old.product_name));
+    end if;
+  end if;
+  if tg_op <> 'DELETE' then
+    if tg_op = 'INSERT' or new.batch_id is distinct from old.batch_id then perform recalc_batch_extras(new.batch_id); end if;
+    -- A product line with no batch carries no charges, but it can still be the
+    -- product's latest purchase.
+    if new.batch_id is null and coalesce(new.cost_type, '') <> 'extra' then
+      perform recalc_product_extras(po_product_id(new.product_id, new.product_name));
+    end if;
+    -- A line now pointing at another product: the one it left changes too.
+    if tg_op = 'UPDATE' and po_product_id(new.product_id, new.product_name) is distinct from po_product_id(old.product_id, old.product_name) then
+      perform recalc_product_extras(po_product_id(old.product_id, old.product_name));
+    end if;
+  end if;
+  return null;
+end $$;
+drop trigger if exists purchase_orders_extras on purchase_orders;
+create trigger purchase_orders_extras after insert or update of qty, unit_cost, cost_type, batch_id, product_id, product_name, order_date or delete on purchase_orders
+  for each row execute function purchase_orders_extras();
+
+-- A product getting its first cost price (a batch received into stock, or a
+-- new product made from one) gets its batch share on top straight away.
+create or replace function products_first_cost_extras() returns trigger
+language plpgsql as $$
+declare latest numeric;
+begin
+  if pg_trigger_depth() > 1 then return new; end if;
+  if coalesce(new.cost_price, 0) > 0 and coalesce(new.extra_cost, 0) = 0
+     and (tg_op = 'INSERT' or coalesce(old.cost_price, 0) = 0) then
+    latest := coalesce((
+      select po.extra_share from purchase_orders po
+       where coalesce(po.cost_type, '') <> 'extra'
+         and (po.product_id = new.id or (po.product_id is null and lower(btrim(po.product_name)) = lower(btrim(new.name))))
+       order by po.order_date desc nulls last, po.created_at desc limit 1), 0);
+    new.cost_price := new.cost_price + latest;
+    new.extra_cost := latest;
+  end if;
+  return new;
+end $$;
+drop trigger if exists products_first_cost_extras on products;
+create trigger products_first_cost_extras before insert or update of cost_price on products
+  for each row execute function products_first_cost_extras();
+
+-- A new sale records the share for the batch it came from.
+create or replace function orders_record_unit_cost() returns trigger
+language plpgsql as $$
+begin
+  if new.product_id is not null then
+    new.extra_cost := batch_share_for(new.product_id, new.order_date);
+    if new.unit_cost is null then
+      select cost_price - extra_cost + new.extra_cost into new.unit_cost from products where id = new.product_id;
+    end if;
+  end if;
+  return new;
+end $$;
+
+-- Once: share out the charges already on every batch.
+do $$
+declare b text;
+begin
+  if exists (select 1 from schema_once where name = 'batch_extras_2026_12') then return; end if;
+  for b in select distinct batch_id from purchase_orders where batch_id is not null loop
+    perform recalc_batch_extras(b);
+  end loop;
+  insert into schema_once (name) values ('batch_extras_2026_12') on conflict do nothing;
+end $$;

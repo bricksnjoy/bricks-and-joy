@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { Card, Button, Badge, Spinner } from './UI'
-import { TrendingUp, Wallet, Boxes, Package, CheckCircle2, XCircle, Download, Megaphone } from 'lucide-react'
+import { TrendingUp, Wallet, Boxes, Package, CheckCircle2, XCircle, Download, Megaphone, Archive, ChevronDown, ChevronRight, Trash2, Save } from 'lucide-react'
+import { supabase } from '../lib/supabase'
+import { logAudit } from '../lib/audit'
 import { loadBusinessData, computeBusiness, computeSummary, exportBusinessExcel, exportBusinessSummary, monthLabel, num, getOpening, setOpening } from '../lib/business'
 
 const money = n => `MVR ${num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -113,6 +115,97 @@ export function AnalyticsCategories() {
   )
 }
 
+// ── Saved snapshots ──────────────────────────────────────────────────────────────
+// A month-by-month table frozen on a day, so it can be looked back on later
+// even after the records change. "Save today's table" freezes the live table
+// above; snapshots can also be loaded from the owner's own sheet.
+const SNAP_COLS = [['orders', 'Orders'], ['revenue', 'Revenue'], ['cos', 'Cost of sales + delivery'], ['other', 'Other costs'], ['ad', 'Advertise'], ['loan', 'Loan'], ['personal', 'Personal use'], ['total_exp', 'Total exp'], ['profit', 'Profit']]
+const r2 = n => Math.round(num(n) * 100) / 100
+const snapMoney = n => num(n) === 0 ? '—' : num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const dayText = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''
+
+function SavedSnapshots({ months }) {
+  const [snaps, setSnaps] = useState(null)
+  const [open, setOpen] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const load = () => supabase.from('financial_snapshots').select('*').order('as_of', { ascending: false }).then(({ data, error }) => {
+    if (error) setErr(error.message)
+    setSnaps(data || [])
+    setOpen(o => o ?? (data && data[0] ? data[0].id : null))
+  })
+  useEffect(() => { load() }, [])
+
+  async function saveToday() {
+    if (!months.length) return
+    const today = new Date().toISOString().slice(0, 10)
+    const title = window.prompt('Name this snapshot', `Month by month, as of ${dayText(today)}`)
+    if (!title) return
+    setBusy(true); setErr('')
+    const rows = months.map(r => ({ month: r.m, label: monthLabel(r.m), orders: r.orderCount, revenue: r2(r.revenue), cos: r2(r.cos), other: r2(r.other), ad: r2(r.ad), loan: r2(r.loan), personal: r2(r.personal), total_exp: r2(r.totalExp), profit: r2(r.profit) }))
+    const { data, error } = await supabase.from('financial_snapshots').insert({ title: title.trim(), as_of: today, rows, note: 'Saved from the live Business Sheet.' }).select().single()
+    setBusy(false)
+    if (error) { setErr(error.message); return }
+    logAudit('create', 'financial_snapshot', title.trim(), { as_of: today, months: rows.length })
+    setOpen(data?.id || null); load()
+  }
+  async function remove(s) {
+    if (!window.confirm(`Delete the snapshot "${s.title}"? This can't be undone.`)) return
+    const { error } = await supabase.from('financial_snapshots').delete().eq('id', s.id)
+    if (error) { setErr(error.message); return }
+    logAudit('delete', 'financial_snapshot', s.title, { as_of: s.as_of, rows: s.rows })
+    if (open === s.id) setOpen(null)
+    load()
+  }
+
+  return (
+    <Card style={{ marginBottom: 20 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 6 }}>
+        <h3 style={{ fontSize: 15, fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}><Archive size={17} color="#FFA500" /> Saved snapshots</h3>
+        <Button variant="ghost" onClick={saveToday} disabled={busy || !months.length} style={{ border: '1px solid #e0e0e0' }}><Save size={15} /> {busy ? 'Saving…' : "Save today's table"}</Button>
+      </div>
+      <p style={{ fontSize: 11.5, color: '#999', margin: '0 0 12px' }}>Month-by-month tables kept as they were on the day, so you can look back at them later.</p>
+      {err && <p style={{ color: '#E24B4A', fontSize: 12.5 }}>{err}</p>}
+      {!snaps ? <Spinner /> : snaps.length === 0 ? <p style={{ color: '#aaa', fontSize: 13, textAlign: 'center', padding: 16 }}>No snapshots saved yet.</p> : snaps.map(s => {
+        const rows = Array.isArray(s.rows) ? s.rows : []
+        const T = SNAP_COLS.reduce((t, [k]) => ({ ...t, [k]: rows.reduce((a, r) => a + num(r[k]), 0) }), {})
+        const isOpen = open === s.id
+        return (
+          <div key={s.id} style={{ border: '1px solid #f0f0f0', borderRadius: 10, marginBottom: 10 }}>
+            <div onClick={() => setOpen(isOpen ? null : s.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 14px', cursor: 'pointer' }}>
+              {isOpen ? <ChevronDown size={16} color="#888" /> : <ChevronRight size={16} color="#888" />}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 13.5, color: '#0d1b2a' }}>{s.title}</div>
+                <div style={{ fontSize: 11.5, color: '#999' }}>As of {dayText(s.as_of)} · {rows.length} months{s.note ? ` · ${s.note}` : ''}</div>
+              </div>
+              <div style={{ textAlign: 'right', fontSize: 12 }}>
+                <div style={{ color: '#999' }}>Profit</div>
+                <div style={{ fontWeight: 800, color: T.profit >= 0 ? '#1D9E75' : '#E24B4A' }}>{money(T.profit)}</div>
+              </div>
+              <button title="Delete snapshot" onClick={e => { e.stopPropagation(); remove(s) }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#bbb', padding: 4 }}><Trash2 size={15} /></button>
+            </div>
+            {isOpen && (
+              <div className="bs-scroll" style={{ padding: '0 8px 8px' }}>
+                <table className="bs" style={{ minWidth: 900 }}>
+                  <thead><tr><th>Month</th>{SNAP_COLS.map(([k, l]) => <th key={k}>{l}</th>)}</tr></thead>
+                  <tbody>{rows.map((r, i) => (
+                    <tr key={r.month || i}><td>{r.label || monthLabel(r.month)}</td>{SNAP_COLS.map(([k]) => (
+                      <td key={k} className={k === 'profit' ? (num(r.profit) >= 0 ? 'pos' : 'neg') : undefined}>{k === 'orders' ? num(r[k]) : snapMoney(r[k])}</td>
+                    ))}</tr>
+                  ))}</tbody>
+                  <tfoot><tr><td>Total</td>{SNAP_COLS.map(([k]) => (
+                    <td key={k} className={k === 'profit' ? (T.profit >= 0 ? 'pos' : 'neg') : undefined}>{k === 'orders' ? T[k] : snapMoney(T[k])}</td>
+                  ))}</tr></tfoot>
+                </table>
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </Card>
+  )
+}
+
 // ── Financial Reports → Business Sheet tab ───────────────────────────────────────
 // Laid out to mirror the owner's own spreadsheet: Last Year Performance (month by
 // month), advertising by channel, cashflow, then inventory with quantities.
@@ -157,6 +250,8 @@ export function FinancialBusiness() {
           </table>
         </div>
       </Card>
+
+      <SavedSnapshots months={months} />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, alignItems: 'start' }} className="grid-collapse">
         {/* Advertising by channel */}
