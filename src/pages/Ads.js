@@ -48,6 +48,7 @@ export default function Ads() {
   const [saving, setSaving] = useState(false)
   const [period, setPeriod] = useState('all')
   const [open, setOpen] = useState({})
+  const [openMonth, setOpenMonth] = useState({})
   const [modal, setModal] = useState(false)
   const [editItem, setEditItem] = useState(null)
   const [form, setForm] = useState(EMPTY)
@@ -79,7 +80,8 @@ export default function Ads() {
       supabase.from('ad_campaigns').select('*').order('start_date', { ascending: false }),
       supabase.from('ad_campaign_months').select('*'),
       supabase.from('expenses').select(TOPUP_FIELDS).in('category', AD_CATS),
-      supabase.from('orders').select('id, invoice_number, came_from, status, payment_status, order_date, total_price, discount, product_id').like('came_from', 'campaign:%'),
+      // Every order: one with no "Came from" counts for the campaign running on its date
+      supabase.from('orders').select('id, customer_id, invoice_number, came_from, status, payment_status, order_date, total_price, discount, product_id'),
     ])
     if (c.error || m.error) setMissingTable(true)
     setCampaigns(c.data || []); setMonths(m.data || []); setExpenses(e.data || []); setOrders(o.data || [])
@@ -89,8 +91,8 @@ export default function Ads() {
   // ── The numbers ─────────────────────────────────────────────────────────────
   const tests = useMemo(() => periodTests(period, localToday(), localDaysAgo), [period])
   const ledger = useMemo(() => buildLedger({ expenses, campaigns, months }), [expenses, campaigns, months])
-  const sales = useMemo(() => ordersByCampaign(orders), [orders])
-  const salesInPeriod = useMemo(() => ordersByCampaign(orders, tests.day), [orders, tests])
+  const sales = useMemo(() => ordersByCampaign(orders, campaigns), [orders, campaigns])
+  const salesInPeriod = useMemo(() => ordersByCampaign(orders, campaigns, tests.day), [orders, campaigns, tests])
   const campName = useMemo(() => Object.fromEntries(campaigns.map(c => [c.id, c.name])), [campaigns])
 
   const totals = useMemo(() => {
@@ -106,10 +108,11 @@ export default function Ads() {
     const unknown = ledger.topups.filter(t => t.usd == null)
     const revenue = Object.values(salesInPeriod).reduce((s, a) => s + a.revenue, 0)
     const ordersN = Object.values(salesInPeriod).reduce((s, a) => s + a.orders, 0)
+    const byDateN = Object.values(salesInPeriod).reduce((s, a) => s + a.byDate, 0)
     const ms = months.filter(m => tests.month(m.month))
     const sum = k => ms.reduce((s, m) => s + num(m[k]), 0)
     return {
-      recorded, given, uncovered, uncoveredMvr, balMvr, balUsd, unknown, revenue, orders: ordersN,
+      recorded, given, uncovered, uncoveredMvr, balMvr, balUsd, unknown, revenue, orders: ordersN, byDate: byDateN,
       roas: given > 0 ? revenue / given : null,
       impressions: sum('impressions'), reach: sum('reach'), likes: sum('likes'), followers: sum('new_followers'), clicks: sum('clicks'),
       campaignsRun: new Set(inP.map(p => p.campaign_id)).size,
@@ -127,7 +130,22 @@ export default function Ads() {
       const ms = months.filter(x => x.month === m)
       let ordersN = 0, revenue = 0
       Object.values(sales).forEach(a => { const b = a.byMonth[m]; if (b) { ordersN += b.orders; revenue += b.revenue } })
+      // The campaigns in this month: spend in it, or orders that count for them in it
+      const ids = new Set([...ms.map(x => x.campaign_id), ...Object.keys(sales).filter(id => sales[id].byMonth[m])])
+      const list = [...ids].filter(id => campaigns.some(c => c.id === id)).map(id => {
+        const c = campaigns.find(x => x.id === id)
+        const row = ms.find(x => x.campaign_id === id)
+        const cp = ps.filter(p => p.campaign_id === id)
+        const sold = sales[id]?.byMonth[m] || { orders: 0, revenue: 0 }
+        const cost = cp.reduce((s, p) => s + p.mvr, 0)
+        return {
+          id, name: c.name, status: c.status, start: c.start_date, end: c.end_date,
+          usd: num(row?.usd_spent), cost, reach: num(row?.reach), clicks: num(row?.clicks),
+          orders: sold.orders, revenue: sold.revenue, roas: cost > 0 ? sold.revenue / cost : null,
+        }
+      }).sort((a, b) => (a.start || '').localeCompare(b.start || '') || (a.end || '9').localeCompare(b.end || '9'))
       return {
+        list,
         month: m,
         topped: ledger.topups.filter(t => (t.expense_date || '').startsWith(m)).reduce((s, t) => s + t.mvrPaid, 0),
         usd: ps.reduce((s, p) => s + p.usd, 0),
@@ -138,7 +156,7 @@ export default function Ads() {
         orders: ordersN, revenue,
       }
     })
-  }, [ledger, months, sales, tests])
+  }, [ledger, months, sales, tests, campaigns])
 
   // Campaigns that ran (or start) in the period
   const shown = useMemo(() => campaigns.filter(c => {
@@ -336,6 +354,10 @@ export default function Ads() {
         .ads-tbl td { padding: 9px 10px; border-bottom: 1px solid #f7f4ee; color: #0d1b2a; white-space: nowrap; }
         .ads-tbl td.r, .ads-tbl th.r { text-align: right; }
         .ads-tbl tfoot td { font-weight: 800; border-top: 1px solid #eee; border-bottom: none; }
+        .ads-mrow { cursor: pointer; }
+        .ads-mrow:hover td { background: #fffaf0; }
+        .ads-sub-row td { background: #fcfbf8; font-size: 12px; color: #5c5750; }
+        .ads-sub-row td:first-child { padding-left: 28px; }
         .ads-tbl tr.focus td { background: #fff5e2; transition: background .6s; }
         .ads-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
         .ads-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; background: #fff; border: 1px solid #eee; border-radius: 11px; box-shadow: 0 10px 30px rgba(0,0,0,.1); padding: 6px; min-width: 290px; }
@@ -386,7 +408,7 @@ export default function Ads() {
           <div className="ads-val" style={{ color: totals.roas == null ? '#c4bcb0' : totals.roas >= 1 ? '#1D9E75' : '#E24B4A' }}>
             {totals.roas == null ? '—' : `${totals.roas.toFixed(2)}×`}
           </div>
-          <div className="ads-sub">{mvr(totals.revenue)} from {totals.orders} linked order{totals.orders === 1 ? '' : 's'}</div>
+          <div className="ads-sub">{mvr(totals.revenue)} from {totals.orders} order{totals.orders === 1 ? '' : 's'}{totals.byDate ? ` (${totals.byDate} by order date)` : ''}</div>
         </div>
       </div>
 
@@ -416,12 +438,30 @@ export default function Ads() {
               </tr></thead>
               <tbody>
                 {monthRows.map(r => (
-                  <tr key={r.month}>
-                    <td style={{ fontWeight: 700 }}>{monthLabel(r.month)}</td>
-                    <td className="r">{mvr(r.topped)}</td><td className="r">{usd(r.usd)}</td><td className="r">{mvr(r.cost)}</td>
-                    <td className="r">{r.campaigns}</td><td className="r">{int(r.reach)}</td><td className="r">{int(r.clicks)}</td>
-                    <td className="r">{r.orders}</td><td className="r">{mvr(r.revenue)}</td>
-                  </tr>
+                  <React.Fragment key={r.month}>
+                    <tr className={r.list.length ? 'ads-mrow' : ''} onClick={() => r.list.length && setOpenMonth(o => ({ ...o, [r.month]: !o[r.month] }))}>
+                      <td style={{ fontWeight: 700 }}>
+                        {r.list.length > 0 && (openMonth[r.month] ? <ChevronUp size={12} style={{ marginRight: 5, verticalAlign: -1 }} /> : <ChevronDown size={12} style={{ marginRight: 5, verticalAlign: -1 }} />)}
+                        {monthLabel(r.month)}
+                      </td>
+                      <td className="r">{mvr(r.topped)}</td><td className="r">{usd(r.usd)}</td><td className="r">{mvr(r.cost)}</td>
+                      <td className="r">{r.campaigns}</td><td className="r">{int(r.reach)}</td><td className="r">{int(r.clicks)}</td>
+                      <td className="r">{r.orders}</td><td className="r">{mvr(r.revenue)}</td>
+                    </tr>
+                    {openMonth[r.month] && r.list.map(c => (
+                      <tr key={c.id} className="ads-sub-row">
+                        <td style={{ whiteSpace: 'normal', minWidth: 220 }}>
+                          <div style={{ fontWeight: 600 }}>{c.name}</div>
+                          <div style={{ fontSize: 11, color: '#a9a094' }}>{dayLabel(c.start)}{c.end ? ` → ${dayLabel(c.end)}` : ' → running'}{c.roas != null && c.revenue > 0 ? ` · ${c.roas.toFixed(2)}× return` : ''}</div>
+                        </td>
+                        <td className="r" style={{ color: '#bbb' }}>—</td>
+                        <td className="r">{c.usd ? usd(c.usd) : '—'}</td><td className="r">{c.cost ? mvr(c.cost) : '—'}</td>
+                        <td className="r" />
+                        <td className="r">{c.reach ? int(c.reach) : '—'}</td><td className="r">{c.clicks ? int(c.clicks) : '—'}</td>
+                        <td className="r">{c.orders}</td><td className="r">{mvr(c.revenue)}</td>
+                      </tr>
+                    ))}
+                  </React.Fragment>
                 ))}
               </tbody>
               <tfoot><tr>
@@ -487,7 +527,7 @@ export default function Ads() {
       ) : shown.map(c => {
         const ms = months.filter(m => m.campaign_id === c.id).sort((a, b) => a.month.localeCompare(b.month))
         const cost = ledger.byCampaign[c.id] || { usd: 0, mvr: 0, uncovered: 0 }
-        const sold = sales[c.id] || { orders: 0, revenue: 0 }
+        const sold = sales[c.id] || { orders: 0, revenue: 0, byDate: 0 }
         const roas = cost.mvr > 0 ? sold.revenue / cost.mvr : null
         const sum = k => ms.reduce((s, m) => s + num(m[k]), 0)
         const isOpen = !!open[c.id]
@@ -530,7 +570,7 @@ export default function Ads() {
                 ['Reach', sum('reach')], ['Impressions', sum('impressions')], ['Link clicks', sum('clicks')], ['Profile visits', sum('profile_visits')],
                 ['Messages', sum('messages')], ['Likes', sum('likes')], ['New followers', sum('new_followers')],
               ].filter(([, v]) => v > 0).map(([l, v]) => <div key={l}><span style={{ fontSize: 10.5, color: '#a9a094', fontWeight: 600 }}>{l}</span><b>{int(v)}</b></div>)}
-              <div><span style={{ fontSize: 10.5, color: '#a9a094', fontWeight: 600 }}>Orders (linked)</span><b>{sold.orders}{sum('orders_count') > 0 ? <span style={{ fontSize: 11, color: '#a9a094', fontWeight: 500 }}> · {int(sum('orders_count'))} reported</span> : null}</b></div>
+              <div><span style={{ fontSize: 10.5, color: '#a9a094', fontWeight: 600 }}>Orders{sold.byDate ? ` · ${sold.byDate} by date` : ''}</span><b>{sold.orders}{sum('orders_count') > 0 ? <span style={{ fontSize: 11, color: '#a9a094', fontWeight: 500 }}> · {int(sum('orders_count'))} reported</span> : null}</b></div>
               <div><span style={{ fontSize: 10.5, color: '#a9a094', fontWeight: 600 }}>Revenue</span><b>{mvr(sold.revenue)}</b></div>
             </div>
             {ms.length > 0 && (
@@ -618,7 +658,7 @@ export default function Ads() {
           <Input label="Notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} style={{ marginTop: 14 }} />
           <div style={{ fontSize: 12, color: '#8a8278', background: '#faf9f6', borderRadius: 9, padding: '9px 12px', marginTop: 12, lineHeight: 1.5 }}>
             The MVR cost comes from the top-ups: each month's USD is taken from the oldest top-up that still has a balance, at its rate. A rate override prices this campaign at your rate instead (it still uses up the top-ups' USD).
-            Orders and revenue come from orders whose <b>Came from</b> is this campaign.
+            Orders count for a campaign when their <b>Came from</b> names it, or — when Came from is empty — when they were placed while it ran, or after it ended until the next campaign started.
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 18 }}>
             <Button variant="ghost" onClick={() => setModal(false)}>Cancel</Button>

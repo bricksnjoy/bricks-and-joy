@@ -129,21 +129,54 @@ export function buildLedger({ expenses = [], campaigns = [], months = [] }) {
   return { topups, pieces, byCampaign, byMonthRow, fallbackRate }
 }
 
-// Orders and revenue each campaign brought in, from the orders' "Came from"
-export function ordersByCampaign(orders, inPeriod = () => true) {
-  const out = {}
-  const groups = {}
-  for (const o of orders) {
-    const id = campaignOf(o.came_from)
-    if (!id || o.status === 'cancelled' || !inPeriod(o.order_date)) continue
-    const k = `${id}|${o.invoice_number || o.id}`
-    ;(groups[k] || (groups[k] = { id, month: (o.order_date || '').slice(0, 7), rows: [] })).rows.push(o)
+// Which campaign an order counts for.
+//
+// An order whose "Came from" names a campaign counts for that campaign; one
+// marked as not from an ad (walk-in, Instagram without an ad…) counts for none.
+// Any other order counts for the campaign running on its date — and once a
+// campaign ends, it keeps the orders until the next one starts: a campaign on
+// 1–3 Dec followed by one on 5–6 Dec gets everything sold 1–4 Dec.
+// When campaigns overlap, the one that started last wins, then the one ending
+// soonest (start dates typed as the 1st of the month are often the same).
+export function campaignForDate(timeline, date) {
+  if (!date) return null
+  const started = timeline.filter(c => c.start_date <= date)
+  if (!started.length) return null
+  const running = started.filter(c => !c.end_date || c.end_date >= date)
+  const end = c => c.end_date || '9999-12-31'
+  if (running.length) {
+    return running.sort((x, y) => y.start_date.localeCompare(x.start_date) || end(x).localeCompare(end(y)))[0].id
   }
-  for (const g of Object.values(groups)) {
-    const a = out[g.id] || (out[g.id] = { orders: 0, revenue: 0, byMonth: {} })
-    const rev = sumRevenue(g.rows)
-    a.orders += 1; a.revenue += rev
-    const bm = a.byMonth[g.month] || (a.byMonth[g.month] = { orders: 0, revenue: 0 })
+  // Nothing running that day: the campaign that ended last still has it
+  return started.sort((x, y) => end(y).localeCompare(end(x)) || y.start_date.localeCompare(x.start_date))[0].id
+}
+export const campaignTimeline = campaigns => campaigns
+  .filter(c => c.status !== 'draft' && c.start_date)
+  .sort((a, b) => a.start_date.localeCompare(b.start_date) || (a.end_date || '9').localeCompare(b.end_date || '9'))
+
+// Orders and revenue each campaign brought in
+export function ordersByCampaign(orders, campaigns, inPeriod = () => true) {
+  const timeline = campaignTimeline(campaigns)
+  const invoices = {}
+  for (const o of orders) {
+    if (o.status === 'cancelled') continue
+    const k = o.invoice_number ? `${o.customer_id || ''}|${o.invoice_number}` : o.id
+    ;(invoices[k] || (invoices[k] = [])).push(o)
+  }
+  const out = {}
+  for (const rows of Object.values(invoices)) {
+    const date = rows.map(r => r.order_date).filter(Boolean).sort()[0]
+    if (!inPeriod(date)) continue
+    const tag = rows.map(r => r.came_from).find(Boolean)
+    let id = campaignOf(tag)
+    const byDate = !tag
+    if (byDate) id = campaignForDate(timeline, date)
+    if (!id) continue
+    const a = out[id] || (out[id] = { orders: 0, revenue: 0, byDate: 0, byMonth: {} })
+    const rev = sumRevenue(rows)
+    a.orders += 1; a.revenue += rev; if (byDate) a.byDate += 1
+    const m = (date || '').slice(0, 7)
+    const bm = a.byMonth[m] || (a.byMonth[m] = { orders: 0, revenue: 0 })
     bm.orders += 1; bm.revenue += rev
   }
   return out

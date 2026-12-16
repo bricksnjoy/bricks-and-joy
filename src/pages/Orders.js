@@ -1708,7 +1708,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
             <div style={{ minWidth: 180, flex: 1 }}>
               {/* Which ad (or not) brought this order — gives the campaign its orders and revenue */}
               <Select label="Came from (optional)" value={form.came_from} onChange={f('came_from')} options={[
-                { value: '', label: '—' },
+                { value: '', label: 'Worked out from the order date' },
                 ...adCampaigns.map(c => ({ value: `campaign:${c.id}`, label: `Ad: ${c.name} · ${c.start_date ? new Date(c.start_date + 'T00:00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : ''}${c.status === 'ended' ? ' (ended)' : ''}` })),
                 ...(campaignOf(form.came_from) && !adCampaigns.some(c => c.id === campaignOf(form.came_from)) ? [{ value: form.came_from, label: 'Ad: deleted campaign' }] : []),
                 ...CAME_FROM,
