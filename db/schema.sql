@@ -1515,3 +1515,50 @@ insert into schema_once (name) values ('thanks_seeded_2026_12') on conflict do n
 -- A thank-you, once sent, is never let go again: each order is thanked once,
 -- the first time it is both paid and delivered. (A one-time release of the
 -- orders finished just before launch ran in Dec 2026 and is done.)
+
+-- ── 2026 META CAMPAIGNS, LOADED ONCE ───────────────────────────────────────
+-- The owner's 2026 campaigns from Ads Manager, loaded so Ads & Campaigns starts
+-- with them. Same shape as the template upload: a campaign that crossed a month
+-- is one campaign with a row per month, started on the 1st of its first month
+-- (Ads Manager gave no start dates). A campaign already there with the same
+-- name + platform + start date is left alone, so this never doubles anything,
+-- and it runs once only.
+do $$
+declare
+  c jsonb; m jsonb; cid uuid;
+begin
+  if exists (select 1 from schema_once where name = 'ads_2026_campaigns') then return; end if;
+  for c in select * from jsonb_array_elements($j$[
+    {"n":"Ferrari SF-24 1361 pcs","p":"Ferrari SF-24 1361 pcs","g":"profile visits","s":"2026-06-01","e":"2026-07-04","st":"ended","m":[
+      ["2026-06",3.52,5215,3601,237,240,0],["2026-07",11.43,15888,9500,463,497,0]]},
+    {"n":"Pretty pink flower bouquet 749 pcs","p":"Pretty pink flower bouquet 749 pcs","g":"profile visits","s":"2026-07-01","e":"2026-07-06","st":"ended","m":[["2026-07",5.88,7985,5542,292,316,0]]},
+    {"n":"Oracle Red Bull Racing RB20","p":"Oracle Red Bull Racing RB20","g":"profile visits","s":"2026-07-01","e":"2026-07-13","st":"ended","m":[["2026-07",11.91,17045,9267,442,426,0]]},
+    {"n":"Predict the score, win a Ferrari (World Cup)","p":"Predict the score, win a Ferrari (World Cup)","g":"profile visits","s":"2026-07-01","e":"2026-07-19","st":"ended","m":[["2026-07",11.91,17162,10066,516,626,0]]},
+    {"n":"Polaroid OneStep SX-70 camera","p":"Polaroid OneStep SX-70 camera","g":"profile visits","s":"2026-07-01","e":"2026-07-30","st":"ended","m":[["2026-07",14.32,28797,15789,729,737,0]]},
+    {"n":"Mercedes-AMG F1 W14, messages","p":"Mercedes-AMG F1 W14","g":"messages","s":"2026-07-01","e":"2026-08-03","st":"ended","m":[
+      ["2026-07",1.24,2016,1543,34,0,2],["2026-08",7.63,10269,6134,93,0,4]]},
+    {"n":"Pretty pink flower bouquet 749 pcs","p":"Pretty pink flower bouquet 749 pcs","g":"profile visits","s":"2026-08-01","e":"2026-08-05","st":"ended","m":[["2026-08",11.19,19805,10802,558,577,0]]},
+    {"n":"Oracle Red Bull Racing RB20","p":"Oracle Red Bull Racing RB20","g":"profile visits","s":"2026-08-01","e":"2026-08-11","st":"ended","m":[["2026-08",11.94,22732,12645,547,565,0]]},
+    {"n":"2 Fast 2 Furious Nissan Skyline","p":"2 Fast 2 Furious Nissan Skyline","g":"profile visits","s":"2026-08-01","e":"2026-08-27","st":"ended","m":[["2026-08",16.00,27147,13976,815,809,0]]},
+    {"n":"Reach campaign (\"first campaign\")","p":null,"g":"reach","s":"2026-08-01","e":"2026-09-30","st":"ended","m":[["2026-08",2.54,36269,28706,34,0,0]]},
+    {"n":"Oracle Red Bull Racing RB20","p":"Oracle Red Bull Racing RB20","g":"profile visits","s":"2026-09-01","e":"2026-09-05","st":"ended","m":[["2026-09",15.97,28559,15854,644,616,0]]},
+    {"n":"Mercedes-AMG F1 W14","p":"Mercedes-AMG F1 W14","g":"profile visits","s":"2026-09-01","e":"2026-09-15","st":"ended","m":[["2026-09",11.88,33783,17258,476,475,0]]},
+    {"n":"Ducati Panigale V4 R 646 pcs","p":"Ducati Panigale V4 R 646 pcs","g":"profile visits","s":"2026-12-01","e":"2026-12-11","st":"ended","m":[["2026-12",11.99,24573,14253,584,567,0]]},
+    {"n":"Pink Rose 789 pcs","p":"Pink Rose 789 pcs","g":"profile visits","s":"2026-12-01","e":"2026-12-15","st":"ended","m":[["2026-12",11.88,24791,13458,895,869,0]]},
+    {"n":"Tulip Bouquet 576 pcs","p":"Tulip Bouquet 576 pcs","g":"profile visits","s":"2026-12-01","e":null,"st":"running","m":[["2026-12",1.83,4259,3477,110,103,0]]}
+  ]$j$::jsonb) loop
+    if exists (select 1 from ad_campaigns where lower(name) = lower(c->>'n') and platform = 'Meta' and start_date = (c->>'s')::date) then continue; end if;
+    insert into ad_campaigns (name, platform, ad_account, promoted_post, goal, start_date, end_date, status, usd_spent, spend)
+    values (c->>'n', 'Meta', 'Current account', c->>'p', c->>'g', (c->>'s')::date, (c->>'e')::date, c->>'st', 0, 0)
+    returning id into cid;
+    for m in select * from jsonb_array_elements(c->'m') loop
+      insert into ad_campaign_months (campaign_id, month, usd_spent, impressions, reach, clicks, profile_visits, messages)
+      values (cid, m->>0, (m->>1)::numeric, (m->>2)::int, (m->>3)::int, (m->>4)::int, (m->>5)::int, (m->>6)::int)
+      on conflict (campaign_id, month) do nothing;
+    end loop;
+    update ad_campaigns set usd_spent = (select coalesce(sum(usd_spent), 0) from ad_campaign_months where campaign_id = cid) where id = cid;
+    insert into audit_log (user_email, action, entity, entity_label, details)
+    values ('system (deploy)', 'create', 'ad_campaign', c->>'n', jsonb_build_object('via', '2026 Ads Manager data', 'start_date', c->>'s', 'months', c->'m'));
+  end loop;
+  insert into schema_once (name) values ('ads_2026_campaigns') on conflict do nothing;
+end $$;
