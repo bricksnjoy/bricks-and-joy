@@ -39,8 +39,8 @@ const ORDER_RESPONSIBILITY = [
   'Once these steps have been followed and the products have been approved, responsibility for anything that arises after that point is mine. Thank you for understanding!',
 ]
 
-// Extra (landed) costs that apply to the whole order and get shared across the
-// products in proportion to what each product costs.
+// Extra (landed) costs that apply to the whole order and get shared equally
+// over every piece in it, the same as Batch Orders.
 const COST_TYPES = ['Shipping / Freight', 'Customs / Duty', 'Transaction charge', 'Local delivery', 'Other']
 
 // How long stock takes to reach us, and how long the order should last after it
@@ -74,9 +74,10 @@ async function insertStrip(table, rows, select) {
 
 // ── Per-product analysis maths ────────────────────────────────────────────────
 // One analysis can hold several orders — one per vendor. Extra costs are shared
-// out by each line's share of the goods total, so a product that costs more of
-// the order carries more of the freight. A cost tagged to a vendor is shared
-// only within that vendor's order; an untagged one spreads across everything.
+// equally over every piece, whatever each costs, the same way Batch Orders and
+// the product cost do it: two pieces and 200 of delivery is 100 each. A cost
+// tagged to a vendor is shared only over that vendor's pieces; an untagged one
+// over every piece in the analysis.
 function analyse(items, extraCosts, targetMargin, velocityFor, vendorOf) {
   const costs = extraCosts || []
   let sharedTotal = costs.filter(c => !c.supplier_id).reduce((s, c) => s + num(c.amount), 0)
@@ -102,15 +103,11 @@ function analyse(items, extraCosts, targetMargin, velocityFor, vendorOf) {
     delete vendorTotals[id]
   })
 
-  const lineCostOf = i => num(i.qty) * num(i.unit_cost)
-  const goodsTotal = items.reduce((s, i) => s + lineCostOf(i), 0)
-  const goodsByVendor = {}
-  items.forEach(i => {
-    const key = vendorOf(i).id || 'none'
-    goodsByVendor[key] = (goodsByVendor[key] || 0) + lineCostOf(i)
-  })
   const countByVendor = {}
   items.forEach(i => { const k = vendorOf(i).id || 'none'; countByVendor[k] = (countByVendor[k] || 0) + 1 })
+  const piecesTotal = items.reduce((s, i) => s + num(i.qty), 0)
+  const piecesByVendor = {}
+  items.forEach(i => { const k = vendorOf(i).id || 'none'; piecesByVendor[k] = (piecesByVendor[k] || 0) + num(i.qty) })
 
   const rows = items.map(i => {
     const vendor = vendorOf(i)
@@ -119,11 +116,11 @@ function analyse(items, extraCosts, targetMargin, velocityFor, vendorOf) {
     const unitCost = num(i.unit_cost)
     const sell = num(i.sell_price)
     const lineCost = qty * unitCost
-    // Share of the costs that spread across the whole analysis…
-    const shareAll = goodsTotal > 0 ? lineCost / goodsTotal : (items.length ? 1 / items.length : 0)
-    // …plus the share of costs belonging only to this vendor's order
-    const vGoods = goodsByVendor[vKey] || 0
-    const shareVendor = vGoods > 0 ? lineCost / vGoods : (countByVendor[vKey] ? 1 / countByVendor[vKey] : 0)
+    // This line's pieces as a share of every piece in the analysis…
+    const shareAll = piecesTotal > 0 ? qty / piecesTotal : (items.length ? 1 / items.length : 0)
+    // …and of the pieces in this vendor's order, for costs tagged to it
+    const vPieces = piecesByVendor[vKey] || 0
+    const shareVendor = vPieces > 0 ? qty / vPieces : (countByVendor[vKey] ? 1 / countByVendor[vKey] : 0)
     const allocated = sharedTotal * shareAll + (vendorTotals[vKey] || 0) * shareVendor
     const landedLine = lineCost + allocated
     const landedUnit = qty > 0 ? landedLine / qty : unitCost
@@ -792,7 +789,7 @@ export default function OrderAnalysis() {
       let given = 0
       sliceOf.set(ci, groups.map((g, gi) => {
         if (gi === groups.length - 1) return +(total - given).toFixed(2)
-        const part = +(total * (totals.goods > 0 ? g.totals.goods / totals.goods : 1 / groups.length)).toFixed(2)
+        const part = +(total * (totals.qty > 0 ? g.totals.qty / totals.qty : 1 / groups.length)).toFixed(2)
         given += part
         return part
       }))
@@ -819,7 +816,7 @@ export default function OrderAnalysis() {
         analysis_item_id: r.id,
       }))
       // A cost tagged to this vendor goes here whole; a shared cost is split
-      // between the orders by their share of the goods.
+      // between the orders by their number of pieces.
       const costRecords = paidCosts
         .map((c, ci) => {
           const shared = isShared(c)
