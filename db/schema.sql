@@ -637,6 +637,52 @@ create table if not exists ad_campaigns (
 create index if not exists ad_campaigns_dates_idx on ad_campaigns (start_date desc);
 create index if not exists ad_campaigns_product_idx on ad_campaigns (product_id);
 
+-- Ad top-ups. Paying the ad account is a cost like any other, so it stays one
+-- row in expenses; these columns say what it bought. The rate is MVR paid ÷ USD
+-- credited; ad_rate is only for a top-up whose USD amount is not known.
+alter table expenses add column if not exists ad_platform text;          -- Meta | TikTok | Other
+alter table expenses add column if not exists ad_account text;
+alter table expenses add column if not exists ad_payment_method text;
+alter table expenses add column if not exists usd_credited numeric(12,2);
+alter table expenses add column if not exists ad_rate numeric(12,4);
+
+-- A campaign is billed in USD, month by month; its MVR cost comes from the
+-- top-ups that paid for it (oldest first), worked out in the back office.
+alter table ad_campaigns add column if not exists ad_account text;
+alter table ad_campaigns add column if not exists promoted_post text;
+alter table ad_campaigns add column if not exists promoted_url text;
+alter table ad_campaigns add column if not exists goal text;              -- profile visits | messages | reach | link clicks | sales
+alter table ad_campaigns add column if not exists usd_spent numeric(12,2) default 0;
+alter table ad_campaigns add column if not exists rate_override numeric(12,4);
+alter table ad_campaigns alter column platform set default 'Meta';
+alter table ad_campaigns alter column status set default 'draft';
+update ad_campaigns set status = 'running' where status = 'active';
+update ad_campaigns set status = 'draft' where status = 'planned';
+update ad_campaigns set platform = 'Meta' where platform in ('Instagram', 'Facebook');
+
+create table if not exists ad_campaign_months (
+  id uuid primary key default gen_random_uuid(),
+  campaign_id uuid not null references ad_campaigns(id) on delete cascade,
+  month text not null check (month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+  usd_spent numeric(12,2) not null default 0,
+  impressions integer default 0,
+  reach integer default 0,
+  clicks integer default 0,
+  profile_visits integer default 0,
+  messages integer default 0,
+  likes integer default 0,
+  new_followers integer default 0,
+  orders_count integer default 0,           -- as reported by the platform
+  created_at timestamptz default now(),
+  updated_at timestamptz default now(),
+  unique (campaign_id, month)
+);
+create index if not exists ad_campaign_months_month_idx on ad_campaign_months (month);
+
+-- Where an order came from: 'campaign:<id>', instagram, walk_in, phone, website, other
+alter table orders add column if not exists came_from text;
+create index if not exists orders_came_from_idx on orders (came_from) where came_from is not null;
+
 -- ── MONTHLY REPORT SETTINGS ─────────────────────────────────────────────────
 create table if not exists report_settings (
   id integer primary key default 1,

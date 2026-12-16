@@ -105,6 +105,7 @@ const TABLES = {
   message_log:           backOffice,
   campaigns:             backOffice,
   ad_campaigns:          backOffice,
+  ad_campaign_months:    backOffice,
   profiles:              backOffice,
 
   // The coupon list itself is staff-only. Shoppers never read it — they call

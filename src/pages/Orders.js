@@ -14,6 +14,7 @@ import { localToday } from '../lib/dates'
 import { logAudit } from '../lib/audit'
 import { blockedByLock } from '../lib/periodLock'
 import { adjustStock, announceStock } from '../lib/stock'
+import { CAME_FROM, campaignOf } from '../lib/adLedger'
 
 // Bank account shown in the "Payment" SMS template
 const BANK_ACCOUNT_NO = '7770000257209'
@@ -30,7 +31,7 @@ const SLIP_REASONS = ['The amount does not match the order total', 'The slip is 
 
 const STATUSES = [{ value: 'review', label: 'Under review' },{ value: 'created', label: 'Order created' },{ value: 'transit', label: 'Dispatched' },{ value: 'delivered', label: 'Delivered' },{ value: 'cancelled', label: 'Cancelled' }]
 const PAY_METHODS = ['Cash','BML Transfer','Bank Transfer','Card','Other']
-const EMPTY_FORM = { customer_id:'', customer_name:'', channel:'Instagram', status:'created', order_date:'', notes:'', payment_status:'unpaid', payment_method:'', transfer_reference:'', invoice_number:'', fulfilment:'delivery', delivery_person:'', delivery_date:'', delivery_time:'', discount_value:0, discount_type:'amount', special_request:'', charges: [] }
+const EMPTY_FORM = { customer_id:'', customer_name:'', channel:'Instagram', status:'created', order_date:'', notes:'', payment_status:'unpaid', payment_method:'', transfer_reference:'', invoice_number:'', fulfilment:'delivery', delivery_person:'', delivery_date:'', delivery_time:'', discount_value:0, discount_type:'amount', special_request:'', charges: [], came_from:'' }
 const today = localToday
 // Gift/special-request charges and customer-paid delivery fees live on their OWN
 // invoice rows (no product) so each appears as a separate transaction on receipts
@@ -86,6 +87,13 @@ export default function Orders() {
   // so nothing breaks in the window before the column exists.
   const [stockAtDispatch, setStockAtDispatch] = useState(false)
   const [customers, setCustomers] = useState([])
+  const [adCampaigns, setAdCampaigns] = useState([])
+  const cameFromLabel = v => {
+    if (!v) return ''
+    const id = campaignOf(v)
+    if (id) return `Ad: ${adCampaigns.find(c => c.id === id)?.name || 'deleted campaign'}`
+    return CAME_FROM.find(x => x.value === v)?.label || v
+  }
   const [products, setProducts] = useState([])
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(false)
@@ -149,6 +157,9 @@ export default function Orders() {
       supabase.from('email_contacts').select('*').order('name'),
       supabase.auth.getUser(),
     ])
+    // Campaigns an order can say it came from; a missing table just means none yet
+    supabase.from('ad_campaigns').select('id, name, status, start_date').order('start_date', { ascending: false })
+      .then(r => setAdCampaigns(r.data || []), () => {})
     setUserEmail(u?.data?.user?.email || '')
     setOrders(o.data || [])
     setCustomers(c.data || [])
@@ -197,6 +208,7 @@ export default function Orders() {
       payment_method: order.payment_method || '',
       transfer_reference: order.transfer_reference || '',
       invoice_number: order.invoice_number || '',
+      came_from: allRows.map(r => r.came_from).find(Boolean) || '',
       fulfilment: order.fulfilment || (/pickup/i.test(order.notes || '') ? 'pickup' : 'delivery'),
       delivery_person: order.delivery_person || '',
       delivery_date: order.delivery_date || '',
@@ -341,6 +353,7 @@ export default function Orders() {
       payment_method: form.payment_method || '',
       transfer_reference: form.transfer_reference || '',
       invoice_number: form.invoice_number || '',
+      came_from: form.came_from || null,
       product_id: null,
       product_name: productName,
       qty: 1, unit_price: amount, total_price: amount, discount: 0,
@@ -417,6 +430,7 @@ export default function Orders() {
       payment_method: form.payment_method || '',
       transfer_reference: form.transfer_reference || '',
       invoice_number: form.invoice_number || '',
+      came_from: form.came_from || null,
       fulfilment: form.fulfilment || 'delivery',
       delivery_person: form.fulfilment === 'pickup' ? '' : (form.delivery_person || ''),
       delivery_date: form.delivery_date || null,
@@ -497,7 +511,7 @@ export default function Orders() {
       // record each one in Cost Management.
       await syncChargeRows(editChargeRows)
       await logChargeExpenses()
-      logAudit('update', 'order', `${form.invoice_number || ''} — ${form.customer_name}`, { items: validItems.length, total: cartTotal })
+      logAudit('update', 'order', `${form.invoice_number || ''} — ${form.customer_name}`, { items: validItems.length, total: cartTotal, came_from: cameFromLabel(form.came_from) || null })
       setSaving(false)
       toast.success(`Order updated!${validItems.length > 1 ? ` (${validItems.length} items)` : ''}`)
       setModal(false); load(); return
@@ -526,7 +540,7 @@ export default function Orders() {
     // Extra costs as their own invoice lines, and in Cost Management
     await syncChargeRows([])
     await logChargeExpenses()
-    logAudit('create', 'order', `${form.invoice_number || ''} — ${form.customer_name}`, { items: validItems.length, total: cartTotal })
+    logAudit('create', 'order', `${form.invoice_number || ''} — ${form.customer_name}`, { items: validItems.length, total: cartTotal, came_from: cameFromLabel(form.came_from) || null })
     setSaving(false)
     toast.success(`Order added!${validItems.length > 1 ? ` (${validItems.length} items)` : ''}`)
     setModal(false); load()
@@ -1394,6 +1408,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
               { label: 'Discount', value: viewModal.discount > 0 ? `MVR ${Number(viewModal.discount).toFixed(2)}` : '—' },
               { label: 'Total', value: `MVR ${Number(viewModal.total_price || 0).toFixed(2)}` },
               { label: 'Channel', value: viewModal.channel },
+              ...(viewModal.came_from ? [{ label: 'Came from', value: cameFromLabel(viewModal.came_from) }] : []),
               { label: 'Order date', value: viewModal.order_date },
               { label: 'Status', value: viewModal.status },
               { label: 'Payment', value: viewModal.payment_status || 'unpaid' },
@@ -1689,6 +1704,15 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
             </div>
             <div style={{ minWidth: 180, flex: 1 }}>
               <Select label="Channel" value={form.channel} onChange={f('channel')} options={CHANNELS} />
+            </div>
+            <div style={{ minWidth: 180, flex: 1 }}>
+              {/* Which ad (or not) brought this order — gives the campaign its orders and revenue */}
+              <Select label="Came from (optional)" value={form.came_from} onChange={f('came_from')} options={[
+                { value: '', label: '—' },
+                ...adCampaigns.map(c => ({ value: `campaign:${c.id}`, label: `Ad: ${c.name} · ${c.start_date ? new Date(c.start_date + 'T00:00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : ''}${c.status === 'ended' ? ' (ended)' : ''}` })),
+                ...(campaignOf(form.came_from) && !adCampaigns.some(c => c.id === campaignOf(form.came_from)) ? [{ value: form.came_from, label: 'Ad: deleted campaign' }] : []),
+                ...CAME_FROM,
+              ]} />
             </div>
           </div>
 

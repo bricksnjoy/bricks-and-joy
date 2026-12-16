@@ -9,6 +9,13 @@ import { PageHeader, Card, Button, Input, Select, Table, Modal, Spinner, FormRow
 import { Plus, Trash2, Edit2, Gift, FlaskConical, Megaphone, Instagram, Users, Package, Truck, User, Store, Lightbulb, Undo2, FileText, ArrowLeftRight, Tag, PieChart, Filter, Paperclip, X, Laptop, ScrollText } from 'lucide-react'
 import { adjustStock, announceStock } from '../lib/stock'
 import { cleanSplit } from '../lib/stockLocations'
+import { AD_CATS, PLATFORMS, PAY_METHODS, topupInfo, rateText } from '../lib/adLedger'
+
+// Open Ads & Campaigns on one top-up
+function viewInAds(id) {
+  try { sessionStorage.setItem('bnj.ads.focus', id) } catch {}
+  window.dispatchEvent(new CustomEvent('bnj-navigate', { detail: 'ads' }))
+}
 
 const MVR_RATE = 15.42
 
@@ -47,7 +54,7 @@ const CAT_COLORS = {
 }
 
 const isImageSlip = x => !!x?.url && !/pdf/i.test(x.type || '') && !/\.pdf(\?|$)/i.test(x.url) && ((x.type || '').startsWith('image/') || /^https?:|^data:image/.test(x.url))
-const EMPTY = { description: '', category: 'Meta Ads', amount: '', currency: 'MVR', expense_date: localToday(), reference: '', slips: [], paid_from: 'bank' }
+const EMPTY = { description: '', category: 'Meta Ads', amount: '', currency: 'MVR', expense_date: localToday(), reference: '', slips: [], paid_from: 'bank', ad_platform: 'Meta', ad_account: '', ad_payment_method: '', usd_credited: '', ad_rate: '' }
 
 // Categories that make sense for handing out physical products
 const GIVEAWAY_CATEGORIES = ['Giveaway', 'Sample Testing', 'Sponsorship', 'Promotions']
@@ -90,7 +97,8 @@ export default function CostManagement() {
   function openAdd() { slip.clear(); setForm(EMPTY); setEditItem(null); setModal(true) }
   function openEdit(item) {
     slip.clear()
-    setForm({ ...item, currency: 'MVR', amount: item.amount, reference: item.reference || '', slips: Array.isArray(item.slips) ? item.slips : [], paid_from: item.paid_from || 'bank' })
+    setForm({ ...item, currency: 'MVR', amount: item.amount, reference: item.reference || '', slips: Array.isArray(item.slips) ? item.slips : [], paid_from: item.paid_from || 'bank',
+      ad_platform: item.ad_platform || 'Meta', ad_account: item.ad_account || '', ad_payment_method: item.ad_payment_method || '', usd_credited: item.usd_credited ?? '', ad_rate: item.ad_rate ?? '' })
     setEditItem(item)
     setModal(true)
   }
@@ -137,6 +145,14 @@ export default function CostManagement() {
     setSaving(true)
     const amountMVR = form.currency === 'USD' ? parseFloat(form.amount) * MVR_RATE : parseFloat(form.amount)
     const payload = { description: form.description, category: form.category, amount: parseFloat(amountMVR.toFixed(2)), expense_date: form.expense_date, reference: form.reference || null, slips: form.slips || [], paid_from: form.paid_from || 'bank' }
+    // An advertising cost is a top-up of the ad account: what it bought is kept on the same row
+    const isAd = AD_CATS.includes(form.category)
+    if (isAd && form.usd_credited !== '' && !(parseFloat(form.usd_credited) > 0)) { setSaving(false); toast.error('USD credited must be above zero, or empty'); return }
+    Object.assign(payload, isAd ? {
+      ad_platform: form.ad_platform || 'Meta', ad_account: (form.ad_account || '').trim() || null, ad_payment_method: form.ad_payment_method || null,
+      usd_credited: form.usd_credited === '' ? null : parseFloat(parseFloat(form.usd_credited).toFixed(2)),
+      ad_rate: form.usd_credited === '' && parseFloat(form.ad_rate) > 0 ? parseFloat(form.ad_rate) : null,
+    } : (editItem && AD_CATS.includes(editItem.category) ? { ad_platform: null, ad_account: null, ad_payment_method: null, usd_credited: null, ad_rate: null } : {}))
     const run = pl => editItem
       ? supabase.from('expenses').update(pl).eq('id', editItem.id)
       : supabase.from('expenses').insert(pl)
@@ -151,7 +167,8 @@ export default function CostManagement() {
     setSaving(false)
     if (error) { toast.error('Failed to save'); return }
     logAudit(editItem ? 'update' : 'create', 'expense', `${payload.category} · ${payload.description}`,
-      { amount: payload.amount, expense_date: payload.expense_date, paid_from: payload.paid_from, reference: payload.reference })
+      { amount: payload.amount, expense_date: payload.expense_date, paid_from: payload.paid_from, reference: payload.reference,
+        ...(isAd ? { ad_platform: payload.ad_platform, ad_account: payload.ad_account, ad_payment_method: payload.ad_payment_method, usd_credited: payload.usd_credited, ad_rate: payload.ad_rate } : {}) })
     toast.success(editItem ? 'Cost updated!' : 'Cost added!')
     setModal(false); load()
   }
@@ -302,6 +319,12 @@ export default function CostManagement() {
     { key: 'description', label: 'Description', render: r => (
       <span style={{ fontWeight: 500 }}>
         {r.description}
+        {AD_CATS.includes(r.category) && (
+          <span style={{ display: 'block', marginTop: 3, fontSize: 11.5, fontWeight: 500 }}>
+            <button onClick={() => viewInAds(r.id)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 11.5, fontWeight: 700, color: '#b8740a' }}>View in Ads & Campaigns →</button>
+            {(() => { const t = topupInfo(r); return <span style={{ marginLeft: 8, color: t.rate ? '#a9a094' : '#e6940a' }}>{t.rate ? `${Number(r.usd_credited) > 0 ? `$${Number(r.usd_credited).toFixed(2)} · ` : ''}${rateText(t.rate)}` : 'Rate not set'}</span> })()}
+          </span>
+        )}
         {r.reference && /^INV|^[A-Z]{2,5}-\d/.test(r.reference) && (
           <span title="Came from this order" style={{ marginLeft: 7, fontSize: 10.5, fontWeight: 700, color: '#8a6a2a', background: '#fff5e2', border: '1px solid #f0e2c8', borderRadius: 6, padding: '1px 6px', whiteSpace: 'nowrap' }}>{r.reference}</span>
         )}
@@ -520,6 +543,31 @@ export default function CostManagement() {
               <div style={{ textAlign: 'center' }}><div style={{ fontSize: 11, color: '#aaa' }}>USD</div><div style={{ fontSize: 18, fontWeight: 700, color: '#378ADD' }}>${previewUSD}</div></div>
             </div>
           )}
+
+          {/* An advertising cost is a top-up of the ad account */}
+          {AD_CATS.includes(form.category) && (() => {
+            const amt = form.currency === 'USD' ? parseFloat(form.amount || 0) * MVR_RATE : parseFloat(form.amount || 0)
+            const t = topupInfo({ amount: amt, usd_credited: form.usd_credited, ad_rate: form.usd_credited === '' ? form.ad_rate : '' })
+            return (
+              <div style={{ background: '#fffdf6', border: '1px solid #f4e7cd', borderRadius: 11, padding: '12px 14px 2px', marginBottom: 16 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#8a6a2a', marginBottom: 10 }}>Ad top-up — shown in Ads & Campaigns, where campaigns draw from it</div>
+                <FormRow>
+                  <Select label="Platform" value={form.ad_platform} onChange={f('ad_platform')} options={PLATFORMS} />
+                  <Input label="Ad account" value={form.ad_account} onChange={f('ad_account')} placeholder="e.g. Current account" />
+                  <Select label="Payment method" value={form.ad_payment_method} onChange={f('ad_payment_method')} options={[{ value: '', label: '—' }, ...PAY_METHODS]} />
+                </FormRow>
+                <FormRow>
+                  <Input label="USD credited" type="number" step="0.01" min="0" value={form.usd_credited} onChange={f('usd_credited')} placeholder="What Meta added to the account" />
+                  {form.usd_credited !== ''
+                    ? <Input label="Rate (MVR per $)" value={t.rate ? t.rate.toFixed(4) : ''} readOnly />
+                    : <Input label="Rate (MVR per $) — type it" type="number" step="0.0001" min="0" value={form.ad_rate} onChange={f('ad_rate')} placeholder="Rate not set" />}
+                </FormRow>
+                <div style={{ fontSize: 11.5, color: t.rateSet ? '#1D9E75' : '#b8740a', margin: '-6px 0 10px' }}>
+                  {t.rateSet ? `MVR ${amt.toFixed(2)} ÷ $${parseFloat(form.usd_credited).toFixed(2)} = ${rateText(t.rate)}` : t.rate ? 'Rate typed by hand' : 'Rate not set — fill in USD credited when you know it'}
+                </div>
+              </div>
+            )
+          })()}
 
           {/* Quick category */}
           <div style={{ marginBottom: 16 }}>
