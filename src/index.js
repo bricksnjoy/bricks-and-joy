@@ -1,8 +1,5 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import App from './App'
-import Shop from './shop/Shop'
-import ShopErrorBoundary from './shop/ShopErrorBoundary'
 
 // Routing:
 //   bricksandjoy.com/backoffice…  → the admin back office (login required)
@@ -19,5 +16,13 @@ if (isBackoffice) {
   document.head.appendChild(tag)
 }
 
+// The shop and the back office are loaded separately, so a shopper's phone
+// downloads only the shop — not every admin page, the spreadsheet and PDF
+// makers and the barcode scanner, which were most of what it used to fetch.
 const root = ReactDOM.createRoot(document.getElementById('root'))
-root.render(<React.StrictMode>{isBackoffice ? <App /> : <ShopErrorBoundary><Shop /></ShopErrorBoundary>}</React.StrictMode>)
+if (isBackoffice) {
+  import('./App').then(({ default: App }) => root.render(<React.StrictMode><App /></React.StrictMode>))
+} else {
+  Promise.all([import('./shop/Shop'), import('./shop/ShopErrorBoundary')]).then(([{ default: Shop }, { default: ShopErrorBoundary }]) =>
+    root.render(<React.StrictMode><ShopErrorBoundary><Shop /></ShopErrorBoundary></React.StrictMode>))
+}
