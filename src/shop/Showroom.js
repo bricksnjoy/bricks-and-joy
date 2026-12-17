@@ -23,7 +23,7 @@ import SIDE_VIEWS from './showroom.json'
 // camera moves in close and its card comes up — price, Add to bag, the full
 // page. Drag to look around the room, or to turn round a toy. Back pulls out.
 //
-// The sofa, chair, plant and vases are real 3D models (public/showroom, see
+// The sofa, chair, plant and vases are real 3D models (public/room3d, see
 // CREDITS.txt there); the room and cabinets are built here. Each toy is its
 // cut-out photo raised into relief from a depth map made ahead of time
 // (scripts/make-depth.py). Cars, bikes and planes use their side-on photo
@@ -156,10 +156,10 @@ const plasterTex = () => once('plaster', () => paint(512, 512, (g, w, h) => {
   for (let i = 0; i < 500; i++) blot(g, r() * w, r() * h, 8 + r() * 50, `rgba(${r() < 0.5 ? '255,255,255' : '0,0,0'},${0.025 + r() * 0.03})`)
 }, { colour: false, repeat: true }))
 
-// Wood floor, from a photograph (public/showroom)
+// Wood floor, from a photograph (public/room3d)
 function floorMaps(rx, ry) {
   const load = (f, colour) => {
-    const t = new THREE.TextureLoader().load('/showroom/' + f)
+    const t = new THREE.TextureLoader().load('/room3d/' + f)
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 8
     if (colour) t.colorSpace = THREE.SRGBColorSpace
     return t
@@ -553,13 +553,13 @@ function FloorLamp({ x, z }) {
   )
 }
 
-// A real model from public/showroom, ready to stand in the room: casting and
+// A real model from public/room3d, ready to stand in the room: casting and
 // catching shadows, its own lights taken out
 const withMeshopt = l => l.setMeshoptDecoder(MeshoptDecoder)
 const MODELS = ['sofa.glb', 'chair.glb', 'plant.glb', 'vases.glb']
-const preloadModels = () => MODELS.forEach(f => useLoader.preload(GLTFLoader, '/showroom/' + f, withMeshopt))
+const preloadModels = () => MODELS.forEach(f => useLoader.preload(GLTFLoader, '/room3d/' + f, withMeshopt))
 function useModel(file, prepare) {
-  const gltf = useLoader(GLTFLoader, '/showroom/' + file, withMeshopt)
+  const gltf = useLoader(GLTFLoader, '/room3d/' + file, withMeshopt)
   return useMemo(() => {
     const root = gltf.scene.clone(true)
     const lights = []
