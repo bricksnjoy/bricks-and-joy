@@ -8,6 +8,8 @@ import { downloadMiraSchedule2, getMiraTin } from '../lib/miraSchedule2'
 import { FileText, BookOpen, Calendar, Download, TrendingUp, TrendingDown, Receipt, CheckCircle, AlertTriangle, Info, Table2 } from 'lucide-react'
 import { toLocalISO } from '../lib/dates'
 import { netOf, discountOf, isRevenue, costOfRow } from '../lib/money'
+import { buildBalanceSheet } from '../lib/balanceSheet'
+import { readLocalSettled } from '../lib/reconStore'
 
 const MVR_RATE = 15.42
 const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n }
@@ -21,6 +23,12 @@ export default function Accounting() {
   const [suppliers, setSuppliers] = useState([])
   const [loans, setLoans] = useState([])
   const [loanPays, setLoanPays] = useState([])
+  // For the balance sheet: what was actually paid to suppliers, the cash drawer,
+  // the last bank statement, and entries settled as never reaching the bank
+  const [supplierPayments, setSupplierPayments] = useState([])
+  const [cashMoves, setCashMoves] = useState([])
+  const [recons, setRecons] = useState([])
+  const [settledIds, setSettledIds] = useState([])
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('income')
   const [gstSettings, setGstSettings] = useState(() => {
@@ -34,7 +42,7 @@ export default function Accounting() {
 
   async function load() {
     setLoading(true)
-    const [o, p, e, po, c, s, l, lp] = await Promise.all([
+    const [o, p, e, po, c, s, l, lp, sp, cm, rc, st] = await Promise.all([
       supabase.from('orders').select('*').order('order_date'),
       supabase.from('products').select('id, name, category, sku, cost_price, sell_price, stock_qty, low_stock_threshold, discontinued'),
       supabase.from('expenses').select('*').order('expense_date', { ascending: false }),
@@ -43,6 +51,11 @@ export default function Accounting() {
       supabase.from('suppliers').select('id, name, contact_name'),
       supabase.from('loans').select('*'),
       supabase.from('loan_payments').select('*'),
+      supabase.from('supplier_payments').select('*'),
+      supabase.from('cash_movements').select('*'),
+      // Not the statement lines — only what's needed to start from the last balance
+      supabase.from('reconciliations').select('id, account, period_end, closing_balance, cleared, created_at'),
+      supabase.from('settled_entries').select('book_id'),
     ])
     setOrders(o.data || [])
     setProducts(p.data || [])
@@ -52,6 +65,11 @@ export default function Accounting() {
     setSuppliers(s.data || [])
     setLoans(l.data || [])
     setLoanPays(lp.data || [])
+    setSupplierPayments(sp.data || [])
+    setCashMoves(cm.data || [])
+    setRecons(rc.data || [])
+    // Settled entries live in Supabase, with a device copy from before they synced
+    setSettledIds([...new Set([...(st.data || []).map(r => r.book_id), ...Object.keys(readLocalSettled())])])
     setLoading(false)
   }
 
@@ -99,12 +117,6 @@ export default function Accounting() {
   const loanReceived = loans
     .filter(l => inPeriod(l.received_date || l.taken_on))
     .reduce((s, l) => s + num(l.amount), 0)
-  const loanOutstanding = loans.reduce((s, l) => {
-    const payable = num(l.total_payable) || num(l.amount)
-    const paid = loanPays.filter(p => p.loan_id === l.id).reduce((a, p) => a + num(p.amount), 0)
-    return s + Math.max(0, payable - paid)
-  }, 0)
-
   const netIncome = grossProfit - totalOpEx - financeCost
   const grossMargin = revenue > 0 ? (grossProfit / revenue * 100).toFixed(1) : '0.0'
   const netMargin = revenue > 0 ? (netIncome / revenue * 100).toFixed(1) : '0.0'
@@ -762,13 +774,38 @@ export default function Accounting() {
       )}
 
       {/* ── BALANCE SHEET ── */}
+      {/* Where the shop stands today. A balance sheet is one day's position, so
+          the month picker above doesn't apply — see lib/balanceSheet.js for where
+          each line comes from. */}
       {activeTab === 'balance' && (() => {
-        const inventory = products.reduce((s, p) => s + (p.stock_qty || 0) * Number(p.cost_price || 0), 0)
-        const cashFromSales = delivered.reduce((s, o) => s + netOf(o), 0)
-        const totalAssets = inventory + cashFromSales
-        const accountsPayable = purchaseOrders.filter(po => po.status !== 'received').reduce((s, po) => s + Number(po.total_cost || 0), 0)
-        const totalLiabilities = accountsPayable + loanOutstanding
-        const equity = totalAssets - totalLiabilities
+        const bs = buildBalanceSheet({
+          orders, products, expenses, purchaseOrders, supplierPayments,
+          loans, loanPays, cashMoves, reconciliations: recons, settledIds,
+        })
+        const { assets, liabilities, equity, detail } = bs
+        const longDate = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+        const shortDate = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+        const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+        const bankSub = detail.anchor
+          ? `${detail.anchor.account} statement on ${shortDate(detail.anchor.date)}: ${fmt(detail.anchor.closing)} · since then +${fmt(detail.moneyIn)} in, −${fmt(detail.moneyOut)} out`
+          : `From your records: ${fmt(detail.moneyIn)} in − ${fmt(detail.moneyOut)} out`
+        const red = '#c62828', green = '#1D9E75'
+        const Line = ({ label, sub, val, color }) => (
+          <tr>
+            <td style={{ paddingLeft: 24 }}>
+              {label}
+              {sub && <div style={{ fontSize: 11, color: '#999', marginTop: 2, lineHeight: 1.4 }}>{sub}</div>}
+            </td>
+            <td style={{ textAlign: 'right', fontWeight: 500, verticalAlign: 'top', whiteSpace: 'nowrap', color: color || (val < 0 ? red : undefined) }}>{fmt(val)}</td>
+          </tr>
+        )
+        const Heading = ({ children, first }) => <tr><td style={{ fontWeight: 700, color: '#0d1b2a', paddingTop: first ? 0 : 20 }}>{children}</td><td></td></tr>
+        const Total = ({ label, val, color, last }) => (
+          <tr style={{ borderTop: last ? '3px double #0d1b2a' : '2px solid #0d1b2a' }}>
+            <td style={{ fontWeight: 800, fontSize: last ? 15 : 14, paddingTop: last ? 14 : 10 }}>{label}</td>
+            <td style={{ textAlign: 'right', fontWeight: 800, fontSize: last ? 16 : 14, paddingTop: last ? 14 : 10, whiteSpace: 'nowrap', color }}>{fmt(val)}</td>
+          </tr>
+        )
         return (
           <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
             <Card>
@@ -776,38 +813,57 @@ export default function Accounting() {
                 <div>
                   <div style={{ fontSize: 17, fontWeight: 800, color: '#0d1b2a' }}>{companyName}</div>
                   <div style={{ fontSize: 13, color: '#555', marginTop: 2 }}>Balance Sheet</div>
-                  <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>{periodLabel}</div>
+                  <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>As at {longDate(new Date())}</div>
                 </div>
               </div>
               <table className="is-table"><tbody>
-                <tr><td style={{ fontWeight: 700, color: '#0d1b2a' }}>ASSETS</td><td></td></tr>
-                <tr><td style={{ paddingLeft: 24 }}>Cash & Accounts Receivable</td><td style={{ textAlign: 'right', fontWeight: 500 }}>{fmt(cashFromSales)}</td></tr>
-                <tr><td style={{ paddingLeft: 24 }}>Inventory (at cost)</td><td style={{ textAlign: 'right', fontWeight: 500 }}>{fmt(inventory)}</td></tr>
-                <tr style={{ borderTop: '2px solid #0d1b2a' }}><td style={{ fontWeight: 800, fontSize: 14, paddingTop: 10 }}>TOTAL ASSETS</td><td style={{ textAlign: 'right', fontWeight: 800, fontSize: 14, paddingTop: 10, color: '#1D9E75' }}>{fmt(totalAssets)}</td></tr>
-                <tr><td style={{ fontWeight: 700, color: '#0d1b2a', paddingTop: 20 }}>LIABILITIES</td><td></td></tr>
-                <tr><td style={{ paddingLeft: 24 }}>Accounts Payable (open POs)</td><td style={{ textAlign: 'right', fontWeight: 500, color: '#c62828' }}>{fmt(accountsPayable)}</td></tr>
-                {loanOutstanding > 0 && <tr><td style={{ paddingLeft: 24 }}>Loans outstanding</td><td style={{ textAlign: 'right', fontWeight: 500, color: '#c62828' }}>{fmt(loanOutstanding)}</td></tr>}
-                <tr style={{ borderTop: '2px solid #0d1b2a' }}><td style={{ fontWeight: 800, fontSize: 14, paddingTop: 10 }}>TOTAL LIABILITIES</td><td style={{ textAlign: 'right', fontWeight: 800, fontSize: 14, paddingTop: 10, color: '#c62828' }}>{fmt(totalLiabilities)}</td></tr>
-                <tr><td style={{ fontWeight: 700, color: '#0d1b2a', paddingTop: 20 }}>EQUITY</td><td></td></tr>
-                <tr><td style={{ paddingLeft: 24 }}>Retained Earnings</td><td style={{ textAlign: 'right', fontWeight: 500 }}>{fmt(netIncome)}</td></tr>
-                <tr style={{ borderTop: '3px double #0d1b2a' }}><td style={{ fontWeight: 800, fontSize: 15, paddingTop: 14 }}>TOTAL EQUITY</td><td style={{ textAlign: 'right', fontWeight: 800, fontSize: 16, paddingTop: 14, color: equity >= 0 ? '#1D9E75' : '#c62828' }}>{fmt(equity)}</td></tr>
+                <Heading first>ASSETS</Heading>
+                <Line label="Bank" sub={bankSub} val={assets.bank} />
+                <Line label="Cash in hand" sub="What the Cash page expects in the drawer" val={assets.cash} />
+                <Line label="Owed by customers" sub={assets.receivable > 0 ? `${plural(detail.owedCount, 'delivered order line', 'delivered order lines')} not paid yet` : 'Every delivered order is paid'} val={assets.receivable} />
+                {assets.prepaid > 0.005 && <Line label="Paid to suppliers, goods not in yet" sub={`${plural(detail.prepaidCount, 'order', 'orders')} paid for that haven't arrived, or paid over the bill`} val={assets.prepaid} />}
+                <Line label="Stock (at cost)" sub={`${plural(detail.stockedCount, 'product', 'products')} in stock × cost price`} val={assets.inventory} />
+                <Total label="TOTAL ASSETS" val={assets.total} color={green} />
+
+                <Heading>LIABILITIES</Heading>
+                <Line label="Owed to suppliers" sub={liabilities.payable > 0.005 ? `${plural(detail.payableCount, 'received order', 'received orders')} not fully paid` : 'Every received order is paid'} val={liabilities.payable} color={liabilities.payable > 0.005 ? red : undefined} />
+                <Line label="Loans still to repay" sub={detail.loanRows.length ? `${detail.loanRows.map(l => l.lender).join(', ')} · the amount borrowed, not future profit` : 'No loans owing'} val={liabilities.loans} color={liabilities.loans > 0.005 ? red : undefined} />
+                <Total label="TOTAL LIABILITIES" val={liabilities.total} color={red} />
+
+                <Heading>EQUITY</Heading>
+                <Line label="Profit kept" sub="All profit to date, from the Income Statement (All time)" val={equity.profit} />
+                <Line label="Owner's money & earlier trading" sub="Not recorded anywhere, so it's what's left: money you put in and trading from before the system, less anything taken out" val={equity.owner} />
+                <Total label="TOTAL EQUITY" val={equity.total} color={equity.total >= 0 ? green : red} last />
               </tbody></table>
               <div style={{ marginTop: 16, padding: '8px 12px', background: '#f8f7f4', borderRadius: 8, fontSize: 11, color: '#999', textAlign: 'center' }}>
-                Assets = Liabilities + Equity · Inventory valued at cost price
+                Assets {fmt(assets.total)} − Liabilities {fmt(liabilities.total)} = Equity {fmt(equity.total)}
               </div>
             </Card>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               {[
-                { label: 'Total Assets', val: totalAssets, color: '#1D9E75' },
-                { label: 'Total Liabilities', val: totalLiabilities, color: '#c62828' },
-                { label: 'Net Equity', val: equity, color: equity >= 0 ? '#1D9E75' : '#c62828' },
-                { label: 'Inventory Value', val: inventory, color: '#378ADD' },
+                { label: 'Total Assets', val: assets.total, color: green },
+                { label: 'Total Liabilities', val: liabilities.total, color: red },
+                { label: 'Net Worth', val: equity.total, color: equity.total >= 0 ? green : red },
               ].map((m, i) => (
                 <div key={i} style={{ background: '#fff', borderRadius: 12, padding: '16px 20px', border: '1px solid #eee' }}>
                   <div style={{ fontSize: 11, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 4 }}>{m.label}</div>
                   <div style={{ fontSize: 22, fontWeight: 800, color: m.color }}>{fmt(m.val)}</div>
                 </div>
               ))}
+              {assets.bank < 0 && (
+                <div style={{ background: '#FFF8E1', borderRadius: 12, padding: '14px 18px', border: '1px solid #FFE082', fontSize: 12, color: '#7a5a00', lineHeight: 1.5, display: 'flex', gap: 10 }}>
+                  <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+                  <div>Your records show more paid out of the bank than came in. That's usually money you put in yourself, which isn't recorded anywhere. Save a bank reconciliation and the Bank line will start from your real statement balance.</div>
+                </div>
+              )}
+              <div style={{ background: '#fff', borderRadius: 12, padding: '16px 20px', border: '1px solid #eee', fontSize: 12, color: '#555', lineHeight: 1.55 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: '#0d1b2a', marginBottom: 8 }}><Info size={14} /> How it's worked out</div>
+                <div style={{ marginBottom: 6 }}><b>Bank</b> — {detail.anchor ? 'the closing balance of your last saved bank reconciliation, then everything since that isn\'t ticked off yet: paid orders, loans and cash banked in; costs, supplier payments and loan repayments out.' : 'paid orders, loans and cash banked in; costs, supplier payments and loan repayments out.'} Counted the same way as on the Reconciliation page.</div>
+                <div style={{ marginBottom: 6 }}><b>Suppliers</b> — each batch order (with its freight and fees) against what you've paid on it. Unpaid orders still on their way aren't owed yet.</div>
+                <div style={{ marginBottom: 6 }}><b>Profit kept</b> — sales less what they cost, your expenses and loan profit, since the start ({fmt(detail.pl.revenue)} − {fmt(detail.pl.cogs)} − {fmt(detail.pl.costs)} − {fmt(detail.pl.finance)}).</div>
+                <div><b>Owner's money</b> — the one figure nothing records, so it's whatever makes the sheet balance. If it looks wrong, something above is missing from the records.</div>
+                {periodFilter !== 'all' && <div style={{ marginTop: 10, color: '#999' }}>A balance sheet shows one day, so this is today's position whichever month is picked above.</div>}
+              </div>
             </div>
           </div>
         )
