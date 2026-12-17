@@ -2,6 +2,8 @@ import * as XLSX from 'xlsx'
 import { supabase } from './supabase'
 import { localToday } from './dates'
 import { netOf, isRevenue, costOfRow } from './money'
+import { buildLedger, isTopup, topupInfo } from './adLedger'
+import { SHEET_GROUPS, sheetGroupOf } from './costCategories'
 
 export const AD_CATS = ['Meta Ads', 'Promotions', 'Sponsorship']
 export const OPEN_KEY = 'bnj_opening_balance'
@@ -12,15 +14,20 @@ export const setOpening = v => { try { localStorage.setItem(OPEN_KEY, String(v))
 
 // Load everything the business reports need, in one shot.
 export async function loadBusinessData() {
-  const [o, p, e, po, l, lp] = await Promise.all([
+  const [o, p, e, po, l, lp, ac, am] = await Promise.all([
     supabase.from('orders').select('*'),
     supabase.from('products').select('id, name, category, cost_price, sell_price, stock_qty, discontinued'),
     supabase.from('expenses').select('*'),
     supabase.from('purchase_orders').select('*'),
     supabase.from('loans').select('*').order('taken_on', { ascending: false }),
     supabase.from('loan_payments').select('*'),
+    supabase.from('ad_campaigns').select('*'),
+    supabase.from('ad_campaign_months').select('*'),
   ])
-  return { orders: o.data || [], products: p.data || [], expenses: e.data || [], purchases: po.data || [], loans: l.data || [], loanPays: lp.data || [] }
+  return {
+    orders: o.data || [], products: p.data || [], expenses: e.data || [], purchases: po.data || [], loans: l.data || [], loanPays: lp.data || [],
+    campaigns: ac.data || [], campaignMonths: am.data || [],
+  }
 }
 
 // Pure computation from the raw data.
@@ -157,37 +164,93 @@ export function exportBusinessExcel(data, opening = getOpening()) {
 }
 
 // ── One-page "Business Summary" laid out like the owner's spreadsheet ─────────────
-const DELIVERY_CATS = ['Delivery', 'Shipping']
-const PERSONAL_CATS = ['Personal use', 'Personal', 'Owner draw']
+// Columns of a month that hold money, in the order they show: Cost of sales +
+// delivery, Advertise, then a column per kind of cost that has been used, Other,
+// Loan and Personal use.
+export const FIXED_BEFORE = [['cos', 'Cost of sales + delivery'], ['ad', 'Advertise']]
+export const FIXED_AFTER = [['other', 'Other costs'], ['loan', 'Loan'], ['personal', 'Personal use']]
+const EXP_KEYS = ['cos', 'ad', ...SHEET_GROUPS.map(g => g.key), 'other', 'loan', 'personal']
+const zeroRow = () => Object.fromEntries(EXP_KEYS.map(k => [k, 0]))
 
 // Pure computation behind both the on-screen Business Sheet and the Excel export, so
-// the two can never drift apart. Splits each month's spending the way the owner's
-// own spreadsheet does: Cost of Sales + Delivery, Advertise, Loan, Personal use, Other.
-export function computeSummary(data, opening = getOpening()) {
-  const { orders, products, expenses, purchases, loanPays } = data
+// the two can never drift apart.
+//
+// Advertising counts in the month a campaign spent it (Ads & Campaigns), at the
+// rate of the top-up that paid for it. A top-up is only money moved into the ad
+// account, changed to dollars: until a campaign uses it, it is not a cost. A
+// top-up that doesn't say how many dollars it bought can't be matched to a
+// campaign, so it counts in the month it was paid.
+//
+// @param rate the owner's dollar rate (MVR per USD), used for "paid above your rate"
+export function computeSummary(data, opening = getOpening(), rate = 15.42) {
+  const { orders, products, expenses, purchases, loanPays, campaigns = [], campaignMonths = [] } = data
   const costOf = {}; products.forEach(p => { costOf[p.id] = num(p.cost_price) })
   const liveOrders = orders.filter(o => o.status !== 'cancelled')
+
+  const ledger = buildLedger({ expenses, campaigns, months: campaignMonths })
+  const campName = Object.fromEntries(campaigns.map(c => [c.id, c.name]))
+  const adByMonth = {}
+  ledger.pieces.forEach(p => { adByMonth[p.month] = (adByMonth[p.month] || 0) + p.mvr })
+
+  // Every cost, tagged with the column it adds into, so a figure can be opened up
+  const entries = expenses.map(e => {
+    let col = sheetGroupOf(e.category)
+    if (col === 'topup') col = topupInfo(e).usd == null ? 'ad' : null   // known-dollar top-ups count through campaigns
+    return { ...e, col, m: (e.expense_date || '').slice(0, 7) }
+  })
 
   const keys = new Set()
   liveOrders.forEach(o => o.order_date && keys.add(o.order_date.slice(0, 7)))
   expenses.forEach(e => e.expense_date && keys.add(e.expense_date.slice(0, 7)))
   loanPays.forEach(lp => lp.paid_on && keys.add(lp.paid_on.slice(0, 7)))
+  Object.keys(adByMonth).forEach(m => keys.add(m))
   const months = [...keys].sort().map(m => {
     const mo = liveOrders.filter(o => (o.order_date || '').startsWith(m))
     const orderCount = new Set(mo.map(o => o.invoice_number || o.id)).size
     const revenue = mo.reduce((s, o) => s + netOf(o), 0)
     const cogs = mo.reduce((s, o) => s + costOfRow(o, costOf), 0)
-    const ex = expenses.filter(e => (e.expense_date || '').startsWith(m))
-    const delivery = ex.filter(e => DELIVERY_CATS.includes(e.category)).reduce((s, e) => s + num(e.amount), 0)
-    const ad = ex.filter(e => AD_CATS.includes(e.category)).reduce((s, e) => s + num(e.amount), 0)
-    const personal = ex.filter(e => PERSONAL_CATS.includes(e.category)).reduce((s, e) => s + num(e.amount), 0)
-    const other = ex.filter(e => ![...DELIVERY_CATS, ...AD_CATS, ...PERSONAL_CATS].includes(e.category)).reduce((s, e) => s + num(e.amount), 0)
-    const loan = loanPays.filter(lp => (lp.paid_on || '').startsWith(m)).reduce((s, lp) => s + num(lp.amount), 0)
-    const totalExp = cogs + delivery + other + ad + loan + personal
-    return { m, orderCount, revenue, cos: cogs + delivery, other, ad, loan, personal, totalExp, profit: revenue - totalExp }
+    const row = zeroRow()
+    row.cos = cogs
+    row.ad = adByMonth[m] || 0
+    entries.forEach(e => { if (e.col && e.m === m) row[e.col] += num(e.amount) })
+    row.loan = loanPays.filter(lp => (lp.paid_on || '').startsWith(m)).reduce((s, lp) => s + num(lp.amount), 0)
+    const totalExp = EXP_KEYS.reduce((s, k) => s + row[k], 0)
+    return { m, orderCount, revenue, ...row, totalExp, profit: revenue - totalExp }
   })
-  const T = months.reduce((t, r) => ({ orderCount: t.orderCount + r.orderCount, revenue: t.revenue + r.revenue, cos: t.cos + r.cos, other: t.other + r.other, ad: t.ad + r.ad, loan: t.loan + r.loan, personal: t.personal + r.personal, totalExp: t.totalExp + r.totalExp, profit: t.profit + r.profit }),
-    { orderCount: 0, revenue: 0, cos: 0, other: 0, ad: 0, loan: 0, personal: 0, totalExp: 0, profit: 0 })
+  const T = months.reduce((t, r) => {
+    const out = { orderCount: t.orderCount + r.orderCount, revenue: t.revenue + r.revenue, totalExp: t.totalExp + r.totalExp, profit: t.profit + r.profit }
+    EXP_KEYS.forEach(k => { out[k] = t[k] + r[k] })
+    return out
+  }, { orderCount: 0, revenue: 0, totalExp: 0, profit: 0, ...zeroRow() })
+  // The kinds of cost that have anything in them get a column of their own
+  const groups = SHEET_GROUPS.filter(g => months.some(r => Math.abs(r[g.key]) > 0.004)).map(g => [g.key, g.label])
+  const columns = [...FIXED_BEFORE, ...groups, ...FIXED_AFTER]
+
+  // Campaign spend per month, for opening up the Advertise figure
+  const adPieces = ledger.pieces.map(p => ({ ...p, name: campName[p.campaign_id] || 'Campaign' }))
+
+  // ── Money changed to dollars ──
+  // What went into the ad accounts, what campaigns have used, what is still
+  // there, and what the dollars cost above the owner's own rate. MVR that sits in
+  // an ad account has left the bank but isn't a cost yet.
+  const known = ledger.topups.filter(t => t.usd != null)
+  const covered = ledger.pieces.filter(p => p.topup_id)
+  const uncovered = ledger.pieces.filter(p => !p.topup_id)
+  const usdCosts = expenses.filter(e => !isTopup(e) && e.currency === 'USD' && num(e.usd_amount) > 0)
+  const sum = (a, f) => a.reduce((s, x) => s + num(f(x)), 0)
+  const dollars = {
+    rate,
+    topupMvr: sum(known, t => t.mvrPaid), topupUsd: sum(known, t => t.usd), topupCount: known.length,
+    usedUsd: sum(covered, p => p.usd), usedMvr: sum(covered, p => p.mvr),
+    heldUsd: sum(known, t => t.usdLeft), heldMvr: sum(known, t => t.mvrLeft),
+    uncoveredUsd: sum(uncovered, p => p.usd), uncoveredMvr: sum(uncovered, p => p.mvr), fallbackRate: ledger.fallbackRate,
+    noUsdCount: ledger.topups.length - known.length, noUsdMvr: sum(ledger.topups.filter(t => t.usd == null), t => t.mvrPaid),
+    costUsd: sum(usdCosts, e => e.usd_amount), costMvr: sum(usdCosts, e => e.amount), costCount: usdCosts.length,
+  }
+  dollars.extra = (dollars.topupMvr + dollars.costMvr) - (dollars.topupUsd + dollars.costUsd) * rate
+  // Ad money paid out of the bank but not yet a cost (or, when negative,
+  // campaign spend with no top-up recorded behind it)
+  dollars.adTiming = dollars.topupMvr - sum(ledger.pieces, p => p.mvr)
 
   // Advertising, split by sales channel — orders and revenue come straight from the
   // orders; ad spend can't be attributed per channel, so it sits only in the total.
@@ -213,28 +276,30 @@ export function computeSummary(data, opening = getOpening()) {
   const avg = (openingInv + closing) / 2
   const turn = avg > 0 ? cogsTotal / avg : 0
   const days = turn > 0 ? 365 / turn : 0
-  const closingBank = opening + T.revenue - T.totalExp
+  // Top-ups left the bank when paid, whatever month a campaign used them in
+  const closingBank = opening + T.revenue - T.totalExp - dollars.adTiming
 
   return {
-    months, T, channels, opening, closingBank,
+    months, T, columns, entries, adPieces, dollars, channels, opening, closingBank,
     inventory: { soldQty, cogsTotal, closing, closingQty, purchasesVal, purchasedQty, openingInv, turn, days },
   }
 }
 
-export async function exportBusinessSummary(data, opening = getOpening()) {
+export async function exportBusinessSummary(data, opening = getOpening(), rate = 15.42) {
   if (!data) data = await loadBusinessData()
   const r2 = n => Math.round(num(n) * 100) / 100
-  const s = computeSummary(data, opening)
-  const { months, T, channels } = s
+  const s = computeSummary(data, opening, rate)
+  const { months, T, channels, columns, dollars: d } = s
   const { soldQty, cogsTotal, closing, closingQty, purchasesVal, purchasedQty, openingInv, turn, days } = s.inventory
   const closingBank = s.closingBank
 
   const B = '' // blank cell
   const rows = []
   rows.push(['Last Year Performance'])
-  rows.push(['Month', 'No. of Orders', 'Revenue', 'Cost of Sales + Delivery', 'Other costs', 'Advertise', 'Loan', 'Personal use', 'Total Exp', 'Profit'])
-  months.forEach(r => rows.push([monthLabel(r.m), r.orderCount, r2(r.revenue), r2(r.cos), r2(r.other), r2(r.ad), r2(r.loan), r2(r.personal), r2(r.totalExp), r2(r.profit)]))
-  rows.push(['Total', T.orderCount, r2(T.revenue), r2(T.cos), r2(T.other), r2(T.ad), r2(T.loan), r2(T.personal), r2(T.totalExp), r2(T.profit)])
+  rows.push(['Month', 'No. of Orders', 'Revenue', ...columns.map(([, l]) => l), 'Total Exp', 'Profit'])
+  months.forEach(r => rows.push([monthLabel(r.m), r.orderCount, r2(r.revenue), ...columns.map(([k]) => r2(r[k])), r2(r.totalExp), r2(r.profit)]))
+  rows.push(['Total', T.orderCount, r2(T.revenue), ...columns.map(([k]) => r2(T[k])), r2(T.totalExp), r2(T.profit)])
+  rows.push(['Advertise is counted in the month a campaign ran, at the rate of the top-up that paid for it.'])
   rows.push([])
   rows.push(['Advertising platforms spent', 'order', 'spent for Adv', 'Revenue'])
   if (channels.length) channels.forEach(ch => rows.push([ch.channel, ch.orders, B, r2(ch.revenue)]))
@@ -245,7 +310,15 @@ export async function exportBusinessSummary(data, opening = getOpening()) {
   rows.push(['Opening Balance at Bank', r2(opening)])
   rows.push(['Total Revenue (Cash Received)', r2(T.revenue)])
   rows.push(['Total Expenses (Cash Out)', r2(T.totalExp)])
+  if (Math.abs(d.adTiming) > 0.004) rows.push([d.adTiming > 0 ? 'Changed to USD, still in ad accounts' : 'Campaign spend with no top-up recorded', r2(-d.adTiming)])
   rows.push(['Closing Balance at Bank', r2(closingBank)])
+  rows.push([])
+  rows.push(['Money changed to dollars', 'USD', 'MVR'])
+  rows.push(['Topped up into ad accounts', r2(d.topupUsd), r2(d.topupMvr)])
+  rows.push(['Used by campaigns', r2(d.usedUsd), r2(d.usedMvr)])
+  rows.push(['Still in ad accounts', r2(d.heldUsd), r2(d.heldMvr)])
+  if (d.costCount) rows.push(['Other costs paid in dollars', r2(d.costUsd), r2(d.costMvr)])
+  rows.push([`Paid ${d.extra >= 0 ? 'above' : 'below'} your rate (${rate} MVR/$)`, B, r2(Math.abs(d.extra))])
   rows.push([])
   rows.push(['Inventory', 'qty', 'Value'])
   rows.push(['Opening Inventory Value', B, r2(openingInv)])

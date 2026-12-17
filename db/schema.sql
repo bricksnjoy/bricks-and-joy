@@ -646,6 +646,12 @@ alter table expenses add column if not exists ad_payment_method text;
 alter table expenses add column if not exists usd_credited numeric(12,2);
 alter table expenses add column if not exists ad_rate numeric(12,4);
 
+-- A cost paid in dollars: amount stays the MVR that left the bank; these keep
+-- the dollars and the rate the bank actually charged, so the Business Sheet can
+-- show what changing money to USD cost above the owner's own rate.
+alter table expenses add column if not exists usd_amount numeric(12,2);
+alter table expenses add column if not exists fx_rate numeric(12,4);
+
 -- A campaign is billed in USD, month by month; its MVR cost comes from the
 -- top-ups that paid for it (oldest first), worked out in the back office.
 alter table ad_campaigns add column if not exists ad_account text;

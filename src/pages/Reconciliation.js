@@ -8,6 +8,8 @@ import { netOf } from '../lib/money'
 import { getLock, setLock } from '../lib/periodLock'
 import { loadBooksStart, saveBooksStart as persistBooksStart, loadSettled, addSettled, removeSettled, readLocalStart, readLocalSettled } from '../lib/reconStore'
 import { parseNum as sharedParseNum } from '../lib/parseNum'
+import { COST_CATEGORY_NAMES } from '../lib/costCategories'
+import { AD_CATS as AD_TOPUP_CATS } from '../lib/adLedger'
 
 // Trading that happened before the shop started keeping records here has no
 // counterpart to match and never will. It is explained, not missing.
@@ -295,7 +297,8 @@ export default function Reconciliation() {
   // Categories already in use, so a new expense lands under a familiar heading
   const expenseCategories = useMemo(() => {
     const used = [...new Set(expenses.map(e => e.category).filter(Boolean))].sort()
-    const base = ['Bank charges', 'Utilities', 'Rent', 'Salaries', 'Transport', 'Marketing', 'Supplies', 'Other']
+    // The same names Cost Management files under, so the Business Sheet puts them in the right column
+    const base = COST_CATEGORY_NAMES.filter(c => !AD_TOPUP_CATS.includes(c))
     return [...new Set([...used, ...base])]
   }, [expenses])
 

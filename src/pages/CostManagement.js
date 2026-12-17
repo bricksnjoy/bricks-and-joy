@@ -6,18 +6,17 @@ import { localToday } from '../lib/dates'
 import { logAudit } from '../lib/audit'
 import { blockedByLock } from '../lib/periodLock'
 import { PageHeader, Card, Button, Input, Select, Table, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
-import { Plus, Trash2, Edit2, Gift, FlaskConical, Megaphone, Instagram, Users, Package, Truck, User, Store, Lightbulb, Undo2, FileText, ArrowLeftRight, Tag, PieChart, Filter, Paperclip, X, Laptop, ScrollText } from 'lucide-react'
+import { Plus, Trash2, Edit2, Gift, FlaskConical, Megaphone, Instagram, Users, Package, Truck, User, Store, Lightbulb, Undo2, FileText, ArrowLeftRight, Tag, PieChart, Filter, Paperclip, X, Laptop, ScrollText, Home, Zap, Briefcase, Car, Landmark, Wrench, ShoppingBag, Wallet } from 'lucide-react'
 import { adjustStock, announceStock } from '../lib/stock'
 import { cleanSplit } from '../lib/stockLocations'
 import { AD_CATS, PLATFORMS, PAY_METHODS, topupInfo, rateText } from '../lib/adLedger'
+import { useUsdRate, validRate } from '../lib/fx'
 
 // Open Ads & Campaigns on one top-up
 function viewInAds(id) {
   try { sessionStorage.setItem('bnj.ads.focus', id) } catch {}
   window.dispatchEvent(new CustomEvent('bnj-navigate', { detail: 'ads' }))
 }
-
-const MVR_RATE = 15.42
 
 const COST_CATEGORIES = [
   { value: 'Meta Ads', label: 'Meta Ads', icon: Megaphone },
@@ -26,11 +25,20 @@ const COST_CATEGORIES = [
   { value: 'Giveaway', label: 'Giveaway', icon: Gift },
   { value: 'Sample Testing', label: 'Sample Testing', icon: FlaskConical },
   { value: 'Packaging', label: 'Packaging', icon: Package },
+  { value: 'Supplies', label: 'Supplies', icon: ShoppingBag },
   { value: 'Shipping', label: 'Shipping', icon: Truck },
   { value: 'Delivery', label: 'Delivery', icon: User },
   { value: 'Returns / Refunds', label: 'Returns / Refunds', icon: Undo2 },
+  { value: 'Rent', label: 'Rent', icon: Home },
+  { value: 'Utilities', label: 'Utilities (power, water, phone, internet)', icon: Zap },
+  { value: 'Salaries', label: 'Salaries & wages', icon: Briefcase },
+  { value: 'Transport', label: 'Transport (fuel, taxi, ferry)', icon: Car },
+  { value: 'Bank charges', label: 'Bank & card charges', icon: Landmark },
+  { value: 'Currency exchange', label: 'Currency exchange', icon: ArrowLeftRight },
+  { value: 'Equipment', label: 'Equipment & display', icon: Wrench },
   { value: 'Software', label: 'Software', icon: Laptop },
   { value: 'Document', label: 'Document', icon: ScrollText },
+  { value: 'Personal use', label: 'Personal use', icon: Wallet },
   { value: 'Other', label: 'Other', icon: FileText },
 ]
 
@@ -51,16 +59,20 @@ const CAT_COLORS = {
   'Giveaway': 'purple', 'Sample Testing': 'blue', 'Packaging': 'green',
   'Shipping': 'blue', 'Delivery': 'amber',
   'Returns / Refunds': 'red', 'Software': 'blue', 'Document': 'purple', 'Other': 'gray',
+  'Supplies': 'green', 'Rent': 'amber', 'Utilities': 'blue', 'Salaries': 'purple', 'Transport': 'amber',
+  'Bank charges': 'gray', 'Currency exchange': 'red', 'Equipment': 'green', 'Personal use': 'gray',
 }
 
 const isImageSlip = x => !!x?.url && !/pdf/i.test(x.type || '') && !/\.pdf(\?|$)/i.test(x.url) && ((x.type || '').startsWith('image/') || /^https?:|^data:image/.test(x.url))
-const EMPTY = { description: '', category: 'Meta Ads', amount: '', currency: 'MVR', expense_date: localToday(), reference: '', slips: [], paid_from: 'bank', ad_platform: 'Meta', ad_account: '', ad_payment_method: '', usd_credited: '', ad_rate: '' }
+const EMPTY = { description: '', category: 'Meta Ads', amount: '', currency: 'MVR', expense_date: localToday(), reference: '', slips: [], paid_from: 'bank', ad_platform: 'Meta', ad_account: '', ad_payment_method: '', usd_credited: '', ad_rate: '', fx_rate: '', fx_mvr: '' }
 
 // Categories that make sense for handing out physical products
 const GIVEAWAY_CATEGORIES = ['Giveaway', 'Sample Testing', 'Sponsorship', 'Promotions']
 const EMPTY_GA_ROW = { product_id: '', qty: 1, unit_cost: '', place: '' }
 
 export default function CostManagement() {
+  // Your dollar rate (set on Financial Reports): the starting rate for a cost paid in dollars
+  const [MVR_RATE] = useUsdRate()
   const [costs, setCosts] = useState([])
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(false)
@@ -97,7 +109,8 @@ export default function CostManagement() {
   function openAdd() { slip.clear(); setForm(EMPTY); setEditItem(null); setModal(true) }
   function openEdit(item) {
     slip.clear()
-    setForm({ ...item, currency: 'MVR', amount: item.amount, reference: item.reference || '', slips: Array.isArray(item.slips) ? item.slips : [], paid_from: item.paid_from || 'bank',
+    const wasUsd = item.currency === 'USD' && Number(item.usd_amount) > 0
+    setForm({ ...item, currency: wasUsd ? 'USD' : 'MVR', amount: wasUsd ? item.usd_amount : item.amount, fx_rate: wasUsd ? (item.fx_rate ?? '') : '', fx_mvr: '', reference: item.reference || '', slips: Array.isArray(item.slips) ? item.slips : [], paid_from: item.paid_from || 'bank',
       ad_platform: item.ad_platform || 'Meta', ad_account: item.ad_account || '', ad_payment_method: item.ad_payment_method || '', usd_credited: item.usd_credited ?? '', ad_rate: item.ad_rate ?? '' })
     setEditItem(item)
     setModal(true)
@@ -143,8 +156,12 @@ export default function CostManagement() {
     if (!form.description || !form.amount) return
     if (await blockedByLock(form.expense_date, { action: 'save this cost' })) return
     setSaving(true)
-    const amountMVR = form.currency === 'USD' ? parseFloat(form.amount) * MVR_RATE : parseFloat(form.amount)
-    const payload = { description: form.description, category: form.category, amount: parseFloat(amountMVR.toFixed(2)), expense_date: form.expense_date, reference: form.reference || null, slips: form.slips || [], paid_from: form.paid_from || 'bank' }
+    // A cost paid in dollars is kept at the MVR the bank actually took: dollars × the rate charged
+    const inUsd = form.currency === 'USD'
+    const fx = inUsd ? (validRate(form.fx_rate) || MVR_RATE) : null
+    const amountMVR = inUsd ? parseFloat(form.amount) * fx : parseFloat(form.amount)
+    const payload = { description: form.description, category: form.category, amount: parseFloat(amountMVR.toFixed(2)), expense_date: form.expense_date, reference: form.reference || null, slips: form.slips || [], paid_from: form.paid_from || 'bank',
+      currency: inUsd ? 'USD' : 'MVR', usd_amount: inUsd ? parseFloat(parseFloat(form.amount).toFixed(2)) : null, fx_rate: inUsd ? parseFloat(fx.toFixed(4)) : null }
     // An advertising cost is a top-up of the ad account: what it bought is kept on the same row
     const isAd = AD_CATS.includes(form.category)
     if (isAd && form.usd_credited !== '' && !(parseFloat(form.usd_credited) > 0)) { setSaving(false); toast.error('USD credited must be above zero, or empty'); return }
@@ -168,6 +185,7 @@ export default function CostManagement() {
     if (error) { toast.error('Failed to save'); return }
     logAudit(editItem ? 'update' : 'create', 'expense', `${payload.category} · ${payload.description}`,
       { amount: payload.amount, expense_date: payload.expense_date, paid_from: payload.paid_from, reference: payload.reference,
+        ...(inUsd ? { usd_amount: payload.usd_amount, fx_rate: payload.fx_rate } : {}),
         ...(isAd ? { ad_platform: payload.ad_platform, ad_account: payload.ad_account, ad_payment_method: payload.ad_payment_method, usd_credited: payload.usd_credited, ad_rate: payload.ad_rate } : {}) })
     toast.success(editItem ? 'Cost updated!' : 'Cost added!')
     setModal(false); load()
@@ -311,7 +329,8 @@ export default function CostManagement() {
   costs.forEach(c => { byCat[c.category] = (byCat[c.category] || 0) + Number(c.amount || 0) })
   const topCat = Object.entries(byCat).sort((a, b) => b[1] - a[1])[0]
 
-  const previewMVR = form.currency === 'USD' ? (parseFloat(form.amount || 0) * MVR_RATE).toFixed(2) : parseFloat(form.amount || 0).toFixed(2)
+  const formRate = form.currency === 'USD' ? (validRate(form.fx_rate) || MVR_RATE) : MVR_RATE
+  const previewMVR = form.currency === 'USD' ? (parseFloat(form.amount || 0) * formRate).toFixed(2) : parseFloat(form.amount || 0).toFixed(2)
   const previewUSD = form.currency === 'MVR' ? (parseFloat(form.amount || 0) / MVR_RATE).toFixed(2) : parseFloat(form.amount || 0).toFixed(2)
 
   const columns = [
@@ -331,7 +350,12 @@ export default function CostManagement() {
       </span>
     ) },
     { key: 'category', label: 'Category', render: r => <Badge color={CAT_COLORS[r.category] || 'gray'}><CatLabel value={r.category} size={11} /></Badge> },
-    { key: 'amount', label: 'Amount (MVR)', render: r => <span style={{ fontWeight: 600, color: '#E24B4A' }}>MVR {Number(r.amount).toFixed(2)}</span> },
+    { key: 'amount', label: 'Amount (MVR)', render: r => (
+      <span style={{ fontWeight: 600, color: '#E24B4A' }}>
+        MVR {Number(r.amount).toFixed(2)}
+        {r.currency === 'USD' && Number(r.usd_amount) > 0 && <span style={{ display: 'block', fontSize: 11, fontWeight: 500, color: '#a9a094' }}>${Number(r.usd_amount).toFixed(2)} at {Number(r.fx_rate || (r.amount / r.usd_amount)).toFixed(2)}</span>}
+      </span>
+    ) },
     { key: 'amount_usd', label: 'Approx USD', render: r => <span style={{ color: '#aaa', fontSize: 12 }}>≈ ${(Number(r.amount) / MVR_RATE).toFixed(2)}</span> },
     { key: 'actions', label: '', render: r => (
       <div style={{ display: 'flex', gap: 6 }}>
@@ -477,9 +501,32 @@ export default function CostManagement() {
                 style={{ padding: '9px 16px', border: 'none', borderRight: '1px solid #ddd', cursor: 'pointer', fontWeight: 700, fontSize: 13, fontFamily: 'inherit', background: form.currency === 'MVR' ? '#FFA500' : '#f8f8f8', color: form.currency === 'MVR' ? '#fff' : '#666', transition: 'all 0.15s' }}>MVR</button>
               <button onClick={() => setForm(p => ({ ...p, currency: 'USD' }))}
                 style={{ padding: '9px 16px', border: 'none', borderRight: '1px solid #ddd', cursor: 'pointer', fontWeight: 700, fontSize: 13, fontFamily: 'inherit', background: form.currency === 'USD' ? '#FFA500' : '#f8f8f8', color: form.currency === 'USD' ? '#fff' : '#666', transition: 'all 0.15s' }}>USD</button>
-              <input type="number" step="0.01" min="0" value={form.amount} onChange={f('amount')} placeholder="0.00"
+              <input type="number" step="0.01" min="0" value={form.amount} placeholder="0.00"
+                onChange={e => { const v = e.target.value; setForm(p => {
+                  const u = parseFloat(v), m = parseFloat(p.fx_mvr)
+                  return { ...p, amount: v, ...(p.currency === 'USD' && m > 0 && u > 0 ? { fx_rate: String(+(m / u).toFixed(4)) } : {}) }
+                }) }}
                 style={{ flex: 1, padding: '9px 12px', border: 'none', fontSize: 16, fontFamily: 'inherit', outline: 'none' }} />
             </div>
+            {form.currency === 'USD' && (() => {
+              const usdAmt = parseFloat(form.amount) || 0
+              const box = { width: '100%', boxSizing: 'border-box', padding: '8px 10px', border: '1px solid #ddd', borderRadius: 8, fontSize: 14, fontFamily: 'inherit' }
+              const lab = { fontSize: 11, color: '#888', display: 'block', marginBottom: 4 }
+              return (
+                <div style={{ marginTop: 10, background: '#f8f7f4', borderRadius: 10, padding: '10px 12px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <label><span style={lab}>Rate the bank charged (MVR per $)</span>
+                      <input type="number" step="0.0001" min="0" value={form.fx_rate} placeholder={String(MVR_RATE)} style={box}
+                        onChange={e => setForm(p => ({ ...p, fx_rate: e.target.value, fx_mvr: '' }))} /></label>
+                    <label><span style={lab}>…or the MVR that left the bank</span>
+                      <input type="number" step="0.01" min="0" placeholder={(usdAmt * formRate).toFixed(2)} style={box}
+                        value={form.fx_mvr ? form.fx_mvr : (form.fx_rate !== '' && usdAmt > 0 ? (usdAmt * (parseFloat(form.fx_rate) || 0)).toFixed(2) : '')}
+                        onChange={e => { const t = e.target.value; const m = parseFloat(t); setForm(p => ({ ...p, fx_mvr: t, fx_rate: usdAmt > 0 && m > 0 ? String(+(m / usdAmt).toFixed(4)) : '' })) }} /></label>
+                  </div>
+                  <div style={{ fontSize: 11, color: '#999', marginTop: 6 }}>Use your statement, so the books show what really came out. Left empty, your rate of {MVR_RATE} is used.</div>
+                </div>
+              )
+            })()}
           </div>
 
           {/* Which pot it came out of — cash costs reduce the drawer, not the bank */}
@@ -546,7 +593,7 @@ export default function CostManagement() {
 
           {/* An advertising cost is a top-up of the ad account */}
           {AD_CATS.includes(form.category) && (() => {
-            const amt = form.currency === 'USD' ? parseFloat(form.amount || 0) * MVR_RATE : parseFloat(form.amount || 0)
+            const amt = form.currency === 'USD' ? parseFloat(form.amount || 0) * formRate : parseFloat(form.amount || 0)
             const t = topupInfo({ amount: amt, usd_credited: form.usd_credited, ad_rate: form.usd_credited === '' ? form.ad_rate : '' })
             return (
               <div style={{ background: '#fffdf6', border: '1px solid #f4e7cd', borderRadius: 11, padding: '12px 14px 2px', marginBottom: 16 }}>

@@ -10,11 +10,14 @@ import { toLocalISO } from '../lib/dates'
 import { netOf, discountOf, isRevenue, costOfRow } from '../lib/money'
 import { buildBalanceSheet } from '../lib/balanceSheet'
 import { readLocalSettled } from '../lib/reconStore'
+import { useUsdRate, validRate } from '../lib/fx'
 
-const MVR_RATE = 15.42
 const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n }
 
 export default function Accounting() {
+  // The dollar rate typed next to the MVR/USD switch, shared by every report
+  const [MVR_RATE, setUsdRate] = useUsdRate()
+  const [rateText, setRateText] = useState('')
   const [orders, setOrders] = useState([])
   const [products, setProducts] = useState([])
   const [expenses, setExpenses] = useState([])
@@ -544,6 +547,15 @@ export default function Accounting() {
               <button className="currency-btn" onClick={() => setCurrency('MVR')} style={{ background: currency === 'MVR' ? '#fff' : 'transparent', color: currency === 'MVR' ? '#0d1b2a' : '#888', boxShadow: currency === 'MVR' ? '0 1px 4px rgba(0,0,0,0.1)' : 'none' }}>MVR</button>
               <button className="currency-btn" onClick={() => setCurrency('USD')} style={{ background: currency === 'USD' ? '#fff' : 'transparent', color: currency === 'USD' ? '#0d1b2a' : '#888', boxShadow: currency === 'USD' ? '0 1px 4px rgba(0,0,0,0.1)' : 'none' }}>USD</button>
             </div>
+            <label title="Your dollar rate: MVR for 1 USD. Used for the USD figures and for what dollars cost you above it." style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#888', whiteSpace: 'nowrap' }}>
+              1 USD =
+              <input type="number" min="0" step="0.01" inputMode="decimal"
+                value={rateText !== '' ? rateText : String(MVR_RATE)}
+                onChange={e => { setRateText(e.target.value); if (validRate(e.target.value)) setUsdRate(e.target.value) }}
+                onBlur={() => setRateText('')}
+                style={{ width: 74, padding: '7px 8px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', textAlign: 'right' }} />
+              MVR
+            </label>
           </div>
         }
       />
@@ -1159,7 +1171,7 @@ export default function Accounting() {
           </div>
           <div className="dl-grid">
             {[
-              { title: 'Business Summary', desc: 'One-page sheet: performance, cashflow, inventory, shipment & forecast', icon: '📊', action: () => exportBusinessSummary(), label: 'Download Excel' },
+              { title: 'Business Summary', desc: 'One-page sheet: performance, cashflow, inventory, shipment & forecast', icon: '📊', action: () => exportBusinessSummary(undefined, undefined, MVR_RATE), label: 'Download Excel' },
               { title: 'MIRA Schedule 2 — Financial Position', desc: 'The official MIRA balance-sheet form, auto-filled with your inventory, cash, receivables, payables, loans & equity. Review & add your TIN before filing.', icon: '🏛️', action: downloadFinancialPosition, label: 'Download PDF' },
               { title: 'Income Statement', desc: 'Revenue, costs, gross & net profit', icon: '📄', action: downloadIncomeStatementCSV, label: 'Download CSV', secondary: printIncomeStatement, secondaryLabel: 'Print / PDF' },
               { title: 'Monthly Cost Report', desc: 'Costs broken down by category per month', icon: '📅', action: downloadMonthlyCostsCSV, label: 'Download CSV' },
@@ -1199,7 +1211,7 @@ export default function Accounting() {
           </div>
         </>
       )}
-      {activeTab === 'sheet' && <FinancialBusiness />}
+      {activeTab === 'sheet' && <FinancialBusiness currency={currency} rate={MVR_RATE} />}
     </div>
   )
 }
