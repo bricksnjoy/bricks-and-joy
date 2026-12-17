@@ -274,6 +274,19 @@ export function preloadLarge(srcs) {
   else setTimeout(go, 400)
 }
 
+// The toy's cut-out made ahead of time (scripts/make-cutouts.py), as a picture
+// address, or null when there is none. For the 3D showroom, which stands the
+// toys on shelves and has too many at once to cut out in the browser.
+export function readyCutout(src, size = 'sm') {
+  const r = readyFor(src)
+  return r ? (size === 'lg' ? r.lg : r.sm) : null
+}
+
+// Its depth map (scripts/make-depth.py), white nearest, for the 3D showroom
+export function readyDepth(src) {
+  return readyFor(src)?.depth || null
+}
+
 export function useCutout(src, size = 'lg') {
   const ready = readyFor(src)
   // Large: the small picture stands in until the large one has arrived

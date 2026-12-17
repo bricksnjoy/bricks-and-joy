@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react'
+import React, { useEffect, useState, useCallback, useRef, Suspense, lazy } from 'react'
 import { supabase } from '../lib/supabase'
 import { ShoppingBag } from 'lucide-react'
 import {
@@ -9,6 +9,8 @@ import {
 import { Home, ByAge, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, UploadSlipPage, AccountPage, Wishlist, LISTS, PolicyPage } from './pages'
 import { POLICY_PAGES } from './policies'
 import { trackView, track, syncCart, measureSpeed, watchErrors } from '../lib/visits'
+// The 3D showroom and three.js load only when it is opened
+const Showroom = lazy(() => import('./Showroom'))
 
 const parseLoc = () => ({ path: (window.location.pathname.replace(/\/+$/, '') || '/'), search: window.location.search })
 
@@ -229,6 +231,20 @@ export default function Shop() {
         <div className="sh sh-authpage">
           <ShopStyles />
           {authReady ? <AccountPage /> : <div className="sh-spin" />}
+        </div>
+      </ShopContext.Provider>
+    )
+  }
+
+  // The 3D showroom fills the screen on its own
+  if (loc.path === '/showroom') {
+    return (
+      <ShopContext.Provider value={ctx}>
+        <div className="sh">
+          <ShopStyles />
+          <Suspense fallback={<div style={{ position: 'fixed', inset: 0, background: '#17110e', color: '#c9a77a', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontFamily: 'Poppins,sans-serif' }}>Opening the showroom…</div>}>
+            <Showroom />
+          </Suspense>
         </div>
       </ShopContext.Provider>
     )

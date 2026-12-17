@@ -2,221 +2,265 @@
  "https://bricksandjoy.com/api/storage/uploads/product-72a53711-0c2e-4477-aafb-293b5048274d.jpg": {
   "sm": "/cutouts/sm/db708087-eb1adce7.webp",
   "lg": "/cutouts/db708087-eb1adce7.webp",
-  "hue": 205
+  "hue": 205,
+  "depth": "/cutouts/depth/db708087-eb1adce7.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-b4815777-fbf3-40fd-aaae-bde400ddaa5f.webp": {
   "sm": "/cutouts/sm/2439083b-e519c8fc.webp",
   "lg": "/cutouts/2439083b-e519c8fc.webp",
-  "hue": 195
+  "hue": 195,
+  "depth": "/cutouts/depth/2439083b-e519c8fc.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-292ad214-c9b8-4333-b3e8-2a0a15fcee73.webp": {
   "sm": "/cutouts/sm/2d8d8856-71ea3510.webp",
   "lg": "/cutouts/2d8d8856-71ea3510.webp",
-  "hue": 35
+  "hue": 35,
+  "depth": "/cutouts/depth/2d8d8856-71ea3510.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-6095efd9-5fcd-44bd-bedf-8fea7fea7d15.jpg": {
   "sm": "/cutouts/sm/4770d1a9-2f367625.webp",
   "lg": "/cutouts/4770d1a9-2f367625.webp",
-  "hue": 15
+  "hue": 15,
+  "depth": "/cutouts/depth/4770d1a9-2f367625.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-ca282c5f-ae3e-49cd-9395-042a7771a9b3.webp": {
   "sm": "/cutouts/sm/6615c4df-5ee44394.webp",
   "lg": "/cutouts/6615c4df-5ee44394.webp",
-  "hue": 205
+  "hue": 205,
+  "depth": "/cutouts/depth/6615c4df-5ee44394.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-fea6b811-aae2-4ab2-b787-41e64a8102b7.jpg": {
   "sm": "/cutouts/sm/14ea01f4-72cd6de0.webp",
   "lg": "/cutouts/14ea01f4-72cd6de0.webp",
-  "hue": 5
+  "hue": 5,
+  "depth": "/cutouts/depth/14ea01f4-72cd6de0.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-9e80d1f6-322b-426a-96d2-dc46937b2903.webp": {
   "sm": "/cutouts/sm/ab9d6adb-57016ba0.webp",
   "lg": "/cutouts/ab9d6adb-57016ba0.webp",
-  "hue": 25
+  "hue": 25,
+  "depth": "/cutouts/depth/ab9d6adb-57016ba0.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-17b8899b-732f-4cbe-b8b0-7288c623c308.webp": {
   "sm": "/cutouts/sm/30fffcdc-170624b7.webp",
   "lg": "/cutouts/30fffcdc-170624b7.webp",
-  "hue": 35
+  "hue": 35,
+  "depth": "/cutouts/depth/30fffcdc-170624b7.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-926a8b8a-893d-464d-a03a-ad6e301b8d75.jpg": {
   "sm": "/cutouts/sm/9a968cd8-44db854c.webp",
   "lg": "/cutouts/9a968cd8-44db854c.webp",
-  "hue": 5
+  "hue": 5,
+  "depth": "/cutouts/depth/9a968cd8-44db854c.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-7a7a5e14-c205-4dff-a006-776945242878.jpg": {
   "sm": "/cutouts/sm/20766dc4-9dd5eeed.webp",
   "lg": "/cutouts/20766dc4-9dd5eeed.webp",
-  "hue": 5
+  "hue": 5,
+  "depth": "/cutouts/depth/20766dc4-9dd5eeed.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-f924a2a7-9799-415e-bf00-cb17ac963bf5.webp": {
   "sm": "/cutouts/sm/2b137892-f1e1af01.webp",
   "lg": "/cutouts/2b137892-f1e1af01.webp",
-  "hue": 25
+  "hue": 25,
+  "depth": "/cutouts/depth/2b137892-f1e1af01.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-50032d11-8c83-4ec9-8e97-74b2939ff09c.webp": {
   "sm": "/cutouts/sm/442b1ad0-b321a1f9.webp",
   "lg": "/cutouts/442b1ad0-b321a1f9.webp",
-  "hue": 205
+  "hue": 205,
+  "depth": "/cutouts/depth/442b1ad0-b321a1f9.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-ff873217-a215-46a0-9dd5-dc2ef0b9262d.webp": {
   "sm": "/cutouts/sm/19d9b1b0-9c9ff281.webp",
   "lg": "/cutouts/19d9b1b0-9c9ff281.webp",
-  "hue": 75
+  "hue": 75,
+  "depth": "/cutouts/depth/19d9b1b0-9c9ff281.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-2f04a09b-3252-4f6c-8923-df16ce9848a5.jpg": {
   "sm": "/cutouts/sm/f92eaffc-d57ea9ad.webp",
   "lg": "/cutouts/f92eaffc-d57ea9ad.webp",
-  "hue": 45
+  "hue": 45,
+  "depth": "/cutouts/depth/f92eaffc-d57ea9ad.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-41b59c41-3c00-46c5-be9b-5db8ecb6cd0e.jpg": {
   "sm": "/cutouts/sm/54b20da7-f67e1060.webp",
   "lg": "/cutouts/54b20da7-f67e1060.webp",
-  "hue": 335
+  "hue": 335,
+  "depth": "/cutouts/depth/54b20da7-f67e1060.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-7a241615-38f1-4f3b-9d30-d2b54e7533c8.webp": {
   "sm": "/cutouts/sm/b98125b0-73412adc.webp",
   "lg": "/cutouts/b98125b0-73412adc.webp",
-  "hue": 5
+  "hue": 5,
+  "depth": "/cutouts/depth/b98125b0-73412adc.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-af1f5441-1a11-4156-bce3-565dc20f3996.webp": {
   "sm": "/cutouts/sm/3d461517-a70f2333.webp",
   "lg": "/cutouts/3d461517-a70f2333.webp",
-  "hue": 205
+  "hue": 205,
+  "depth": "/cutouts/depth/3d461517-a70f2333.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-1734e803-0be9-4549-b3f7-6a2a961face3.webp": {
   "sm": "/cutouts/sm/e3d78619-d5a3e962.webp",
   "lg": "/cutouts/e3d78619-d5a3e962.webp",
-  "hue": 25
+  "hue": 25,
+  "depth": "/cutouts/depth/e3d78619-d5a3e962.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-cc77f044-072f-48b8-91ac-ffa448ad8263.webp": {
   "sm": "/cutouts/sm/d682bbe0-1337ee7a.webp",
   "lg": "/cutouts/d682bbe0-1337ee7a.webp",
-  "hue": 5
+  "hue": 5,
+  "depth": "/cutouts/depth/d682bbe0-1337ee7a.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-6946e875-a923-4dbd-96bf-6e8b3959661e.webp": {
   "sm": "/cutouts/sm/c1effc55-c42bb5e7.webp",
   "lg": "/cutouts/c1effc55-c42bb5e7.webp",
-  "hue": 15
+  "hue": 15,
+  "depth": "/cutouts/depth/c1effc55-c42bb5e7.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-c27d0e8a-2651-4013-bc1e-bfa37e4a93de.webp": {
   "sm": "/cutouts/sm/cdb0f3aa-12a2fbba.webp",
   "lg": "/cutouts/cdb0f3aa-12a2fbba.webp",
-  "hue": 15
+  "hue": 15,
+  "depth": "/cutouts/depth/cdb0f3aa-12a2fbba.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-d0aa7bae-ed36-469d-a56f-41a8bedcf16f.webp": {
   "sm": "/cutouts/sm/f3959165-0e921ffd.webp",
   "lg": "/cutouts/f3959165-0e921ffd.webp",
-  "hue": 35
+  "hue": 35,
+  "depth": "/cutouts/depth/f3959165-0e921ffd.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-80f2cc24-f445-4c58-a896-dfebe71564ad.webp": {
   "sm": "/cutouts/sm/decdb700-561ae1ff.webp",
   "lg": "/cutouts/decdb700-561ae1ff.webp",
-  "hue": 5
+  "hue": 5,
+  "depth": "/cutouts/depth/decdb700-561ae1ff.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-8e00a524-15e6-41aa-ae6d-044cb81e0021.webp": {
   "sm": "/cutouts/sm/58e319bf-3b1951d5.webp",
   "lg": "/cutouts/58e319bf-3b1951d5.webp",
-  "hue": 205
+  "hue": 205,
+  "depth": "/cutouts/depth/58e319bf-3b1951d5.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-ee71e7e1-1090-40a3-84d2-82b14374b7d3.jpg": {
   "sm": "/cutouts/sm/014ff047-a576ff07.webp",
   "lg": "/cutouts/014ff047-a576ff07.webp",
-  "hue": 345
+  "hue": 345,
+  "depth": "/cutouts/depth/014ff047-a576ff07.webp"
  },
  "https://www.lego.com/cdn/cs/set/assets/blt2d0b04908f20c4fb/42171.png?format=webply&fit=bounds&quality=75&width=800&height=800&dpr=1": {
   "sm": "/cutouts/sm/94a720a3-f739c73c.webp",
   "lg": "/cutouts/94a720a3-f739c73c.webp",
-  "hue": 175
+  "hue": 175,
+  "depth": "/cutouts/depth/94a720a3-f739c73c.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-01284733-7bb7-468d-bd7e-75a6715ad4eb.webp": {
   "sm": "/cutouts/sm/d2f1531b-f7c5852b.webp",
   "lg": "/cutouts/d2f1531b-f7c5852b.webp",
-  "hue": 35
+  "hue": 35,
+  "depth": "/cutouts/depth/d2f1531b-f7c5852b.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-b477d3a1-c7ec-4516-a9d8-7201e8a59668.jpg": {
   "sm": "/cutouts/sm/dd92731c-567ed2a8.webp",
   "lg": "/cutouts/dd92731c-567ed2a8.webp",
-  "hue": 45
+  "hue": 45,
+  "depth": "/cutouts/depth/dd92731c-567ed2a8.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-d89b9a64-333e-4c60-ac8d-736769e86ea4.webp": {
   "sm": "/cutouts/sm/84689884-41264812.webp",
   "lg": "/cutouts/84689884-41264812.webp",
-  "hue": 5
+  "hue": 5,
+  "depth": "/cutouts/depth/84689884-41264812.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-1dc7b3fb-af9c-4988-bff9-a9c2d31d0833.webp": {
   "sm": "/cutouts/sm/3c2bbb22-cd3492f2.webp",
   "lg": "/cutouts/3c2bbb22-cd3492f2.webp",
-  "hue": 205
+  "hue": 205,
+  "depth": "/cutouts/depth/3c2bbb22-cd3492f2.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-d4d0c7f1-9385-4e80-9e15-211968ed62d2.webp": {
   "sm": "/cutouts/sm/7087a109-2f04ea72.webp",
   "lg": "/cutouts/7087a109-2f04ea72.webp",
-  "hue": 25
+  "hue": 25,
+  "depth": "/cutouts/depth/7087a109-2f04ea72.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-fa7e3858-2192-4ab6-ad87-10a987fc76bc.webp": {
   "sm": "/cutouts/sm/26dbe12a-4b21c268.webp",
   "lg": "/cutouts/26dbe12a-4b21c268.webp",
-  "hue": 125
+  "hue": 125,
+  "depth": "/cutouts/depth/26dbe12a-4b21c268.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-fb065df6-36aa-4275-bf2a-91cf24b0b28a.jpg": {
   "sm": "/cutouts/sm/8c50913b-49ba4f4a.webp",
   "lg": "/cutouts/8c50913b-49ba4f4a.webp",
-  "hue": 25
+  "hue": 25,
+  "depth": "/cutouts/depth/8c50913b-49ba4f4a.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-13f9bd88-f34b-4bf1-aa0e-ccb810ccd052.jpg": {
   "sm": "/cutouts/sm/924ae304-eefcbafb.webp",
   "lg": "/cutouts/924ae304-eefcbafb.webp",
-  "hue": 135
+  "hue": 135,
+  "depth": "/cutouts/depth/924ae304-eefcbafb.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-d0c34ad0-6733-49a1-87f5-faf1f607f283.webp": {
   "sm": "/cutouts/sm/b7e02d87-adf86348.webp",
   "lg": "/cutouts/b7e02d87-adf86348.webp",
-  "hue": 5
+  "hue": 5,
+  "depth": "/cutouts/depth/b7e02d87-adf86348.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-bef07705-724f-4464-a5c1-30ad2f2be334.webp": {
   "sm": "/cutouts/sm/ff1c84be-b74e6e50.webp",
   "lg": "/cutouts/ff1c84be-b74e6e50.webp",
-  "hue": 5
+  "hue": 5,
+  "depth": "/cutouts/depth/ff1c84be-b74e6e50.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-1782348199280.webp": {
   "sm": "/cutouts/sm/b04f181f-e1696b39.webp",
   "lg": "/cutouts/b04f181f-e1696b39.webp",
-  "hue": 325
+  "hue": 325,
+  "depth": "/cutouts/depth/b04f181f-e1696b39.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-75473294-78f9-4b4d-be31-cc2c88514b0e.webp": {
   "sm": "/cutouts/sm/d1520c18-b25288fc.webp",
   "lg": "/cutouts/d1520c18-b25288fc.webp",
-  "hue": 25
+  "hue": 25,
+  "depth": "/cutouts/depth/d1520c18-b25288fc.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-8c274069-bd3d-456e-b29e-72cac45d8d9a.jpg": {
   "sm": "/cutouts/sm/c397ca3b-496ddcf2.webp",
   "lg": "/cutouts/c397ca3b-496ddcf2.webp",
-  "hue": 145
+  "hue": 145,
+  "depth": "/cutouts/depth/c397ca3b-496ddcf2.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-ce59cf7f-82e7-4d0f-8521-d322809ca422.webp": {
   "sm": "/cutouts/sm/3d8b37d8-513cd15f.webp",
   "lg": "/cutouts/3d8b37d8-513cd15f.webp",
-  "hue": 15
+  "hue": 15,
+  "depth": "/cutouts/depth/3d8b37d8-513cd15f.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-183970b3-7e7b-4813-989c-e4d57a20883d.jpg": {
   "sm": "/cutouts/sm/196aafb2-8a00af32.webp",
   "lg": "/cutouts/196aafb2-8a00af32.webp",
-  "hue": 35
+  "hue": 35,
+  "depth": "/cutouts/depth/196aafb2-8a00af32.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-acf13b41-b003-4a7c-81e6-1eb4b7466b0d.webp": {
   "sm": "/cutouts/sm/a1fbd0a0-fe44b988.webp",
   "lg": "/cutouts/a1fbd0a0-fe44b988.webp",
-  "hue": 205
+  "hue": 205,
+  "depth": "/cutouts/depth/a1fbd0a0-fe44b988.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-b399ac64-8aa7-4954-aae4-d3364c45672d.jpg": {
   "sm": "/cutouts/sm/2ab83e47-8e20bce1.webp",
   "lg": "/cutouts/2ab83e47-8e20bce1.webp",
-  "hue": 335
+  "hue": 335,
+  "depth": "/cutouts/depth/2ab83e47-8e20bce1.webp"
  },
  "https://bricksandjoy.com/api/storage/uploads/product-c2c74311-e0a6-4f49-85c3-fc4828574143.jpg": {
   "sm": "/cutouts/sm/154b1fc3-f19c2b95.webp",
   "lg": "/cutouts/154b1fc3-f19c2b95.webp",
-  "hue": 135
+  "hue": 135,
+  "depth": "/cutouts/depth/154b1fc3-f19c2b95.webp"
  }
 }

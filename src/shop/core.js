@@ -534,6 +534,7 @@ export function Footer() {
           <a href="/new-arrivals" onClick={go('/new-arrivals')}>New arrivals</a>
           <a href="/best-sellers" onClick={go('/best-sellers')}>Best sellers</a>
           <a href="/shop-by-age" onClick={go('/shop-by-age')}>Shop by age</a>
+          <a href="/showroom" onClick={go('/showroom')}>3D showroom</a>
         </div>
         <div>
           <div className="sh-fh">Policies</div>
@@ -663,6 +664,14 @@ export function ShopStyles() {
     .sh { font-family:'Poppins',sans-serif; background:#FAF6EE; min-height:100vh; color:#0d1b2a; display:flex; flex-direction:column; }
     .sh button { font-family:inherit; }
     .sh a { color:inherit; }
+    /* The invitation into the 3D showroom on the home page */
+    .sr-invite{ display:grid; gap:6px; justify-items:start; text-align:left; width:min(1160px, calc(100% - 32px)); margin:28px auto 8px; padding:30px 28px; border:none; border-radius:24px; cursor:pointer; color:#f3e6cf;
+      background:radial-gradient(120% 140% at 85% 10%, rgba(255,200,120,.35), transparent 55%), linear-gradient(135deg,#2a1d16,#17110e); box-shadow:0 18px 40px rgba(40,24,10,.18); transition:transform .25s ease, box-shadow .25s ease; }
+    .sr-invite:hover{ transform:translateY(-3px); box-shadow:0 24px 50px rgba(40,24,10,.25); }
+    .sr-invite-k{ font-size:11px; font-weight:700; letter-spacing:1.6px; text-transform:uppercase; color:#ffb547; }
+    .sr-invite-h{ font-size:clamp(22px, 3.4vw, 32px); font-weight:800; line-height:1.15; color:#fff7ea; }
+    .sr-invite-p{ font-size:14px; color:#d9c8ab; max-width:520px; line-height:1.5; }
+    .sr-invite-b{ margin-top:10px; font-size:14px; font-weight:700; padding:11px 18px; border-radius:12px; background:linear-gradient(135deg,#FFA500,#ff7a00); color:#fff; }
     @keyframes shSpin{to{transform:rotate(360deg)}}
     @keyframes shFade{from{opacity:0}to{opacity:1}}
     @keyframes shSlide{from{transform:translateX(100%)}to{transform:translateX(0)}}

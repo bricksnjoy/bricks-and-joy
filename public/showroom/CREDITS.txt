@@ -1,0 +1,11 @@
+3D showroom — credits for the furniture and textures
+
+Sofa — "Glam Velvet Sofa" by Eric Chadwick, © 2021 Wayfair LLC.
+  CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  From the Khronos glTF Sample Assets. Compressed for the web.
+Plant — "Diffuse Transmission Plant" by Eric Chadwick, © 2024 Darmstadt Graphics
+  Group GmbH, from a Poly Haven model. CC BY 4.0. From the Khronos glTF Sample
+  Assets. Compressed for the web.
+Chair — "Sheen Chair" by Eric Chadwick, © 2020 Wayfair LLC. CC0 1.0.
+Vases — "Glass Vase Flowers" by Eric Chadwick. CC0 1.0.
+Wood floor — "hardwood2" texture from the three.js examples (MIT licence).
