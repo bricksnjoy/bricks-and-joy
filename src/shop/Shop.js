@@ -30,6 +30,8 @@ export default function Shop() {
   const [lastOrder, setLastOrder] = useState(null)
   const [settings, setSettings] = useState(DEFAULT_SETTINGS)
   const [settingsLoaded, setSettingsLoaded] = useState(false)
+  const firstProducts = useRef(null)
+  const productsQuery = () => supabase.from('shop_products').select('*').order('created_at', { ascending: false })
   const [authReady, setAuthReady] = useState(false)
   const preview = previewAllowed()
   const gated = !settings.live && !preview
@@ -60,8 +62,11 @@ export default function Shop() {
     return () => window.removeEventListener('popstate', on)
   }, [])
 
-  // load editable site settings first (decides live vs. coming-soon)
+  // load editable site settings first (decides live vs. coming-soon). The
+  // products are asked for at the same moment rather than after, which saved a
+  // whole round trip to the server on a phone's first visit.
   useEffect(() => {
+    if (!firstProducts.current) firstProducts.current = Promise.resolve(productsQuery())
     supabase.from('site_settings').select('data').eq('id', 1).single()
       .then(({ data }) => setSettings(mergeSettings(data?.data)))
       .catch(() => {})
@@ -102,7 +107,8 @@ export default function Shop() {
     setLoading(true)
     // Sold-out toys are loaded too and shown as sold out (retired ones are
     // left out by the view); they sit after the toys that are on the shelf.
-    const { data, error } = await supabase.from('shop_products').select('*').order('created_at', { ascending: false })
+    const early = firstProducts.current; firstProducts.current = 'used'
+    const { data, error } = await (early && early !== 'used' ? early : productsQuery())
     if (error) {
       if (/relation|does not exist|schema cache|permission/i.test(error.message)) setNeedsSetup(true)
       setProducts([])
