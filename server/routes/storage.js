@@ -130,14 +130,59 @@ router.post('/:bucket/upload', anonLimit, pickUpload, async (req, res) => {
 // Serving the files ourselves. Only used until a public bucket domain is
 // connected in Cloudflare — after that R2_PUBLIC_BASE is set and browsers go
 // straight to Cloudflare, which is both faster and free.
+// Smaller copies of a photo, for the shop's rows of cards. A phone was fetching
+// 2000-pixel, 300KB photos for 200-pixel tiles and drawing each one half-done
+// while it arrived. ?w=640 gives a WebP no wider or taller than 640, made the
+// first time it is asked for and kept in the bucket beside the original, so it
+// is only ever made once. Only these widths, so the bucket can't be filled with
+// copies at every size, and only of pictures that already exist.
+const THUMB_WIDTHS = new Set([320, 640, 960])
+let sharpLib
+function loadSharp() {
+  if (sharpLib === undefined) {
+    try { sharpLib = require('sharp') } catch (e) { sharpLib = null; console.error('[storage] sharp not available:', e.message) }
+  }
+  return sharpLib
+}
+const making = new Map() // thumb key -> promise, so ten shoppers at once make it once
+async function thumbOf(key, w) {
+  if (/^w\d+-/.test(key)) return null   // never a copy of a copy
+  const tkey = `w${w}-${key.replace(/\.[A-Za-z0-9]+$/, '')}.webp`
+  if (!r2.isSafeKey(tkey)) return null
+  if (await r2.exists(tkey).catch(() => false)) return tkey
+  if (!making.has(tkey)) {
+    making.set(tkey, (async () => {
+      const sharp = loadSharp()
+      if (!sharp) return null
+      const obj = await r2.get(key)
+      if (!/^image\//.test(obj.ContentType || '')) return null
+      const chunks = []
+      for await (const c of obj.Body) chunks.push(c)
+      const out = await sharp(Buffer.concat(chunks), { failOn: 'none' }).rotate()
+        .resize({ width: w, height: w, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 82 }).toBuffer()
+      await r2.put(tkey, out, 'image/webp')
+      return tkey
+    })().catch(e => { console.error('[storage] thumbnail failed:', key, e.message); return null })
+      .finally(() => setTimeout(() => making.delete(tkey), 1000)))
+  }
+  return making.get(tkey)
+}
+
 router.get('/:bucket/:key', async (req, res) => {
   if (!r2.configured()) return res.status(503).end()
   if (req.params.bucket !== r2.BUCKET()) return res.status(404).end()
 
-  const key = decodeURIComponent(req.params.key)
+  let key = decodeURIComponent(req.params.key)
   if (!r2.isSafeKey(key)) return res.status(400).end()
 
   try {
+    const w = Number(req.query.w)
+    if (THUMB_WIDTHS.has(w)) {
+      // Anything that can't be made smaller is served as it is.
+      const tkey = await thumbOf(key, w)
+      if (tkey) key = tkey
+    }
     const obj = await r2.get(key)
     res.set('Content-Type', obj.ContentType || 'application/octet-stream')
     res.set('Cache-Control', 'public, max-age=31536000, immutable')

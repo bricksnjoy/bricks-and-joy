@@ -241,9 +241,27 @@ function useTrimmed(src, on) {
   return trimmedCache.get(src)?.url || src
 }
 
-export function ProductImage({ src: given, name, style, className, trim = false, eager = false }) {
-  const src = useTrimmed(given, trim)
+// A photo in our own storage can be asked for smaller: the server makes a
+// copy no bigger than `w` pixels once and keeps it. Rows of cards use 640 — a
+// two-column phone tile is about 200 points wide, so 640 is sharp at 3x —
+// instead of the 2000-pixel original a phone was drawing half-loaded.
+export function sizedPhoto(src, w = 640) {
+  const s = String(src || '')
+  if (!w || !/\/api\/storage\/uploads\/[^?/]+$/.test(s)) return s
+  return `${s}?w=${w}`
+}
+
+export function ProductImage({ src: given, name, style, className, trim = false, eager = false, size = 640 }) {
+  const trimmed = useTrimmed(given, trim)
+  // The product page's own pictures (trim) stay full size; everything else
+  // gets the smaller copy, falling back to the original if that fails.
+  const [useOriginal, setUseOriginal] = useState(false)
+  const src = trim || useOriginal ? trimmed : sizedPhoto(trimmed, size)
   const [failed, setFailed] = useState(false)
+  // Shown only once the whole picture is in, so a slow connection never shows
+  // half a photo; until then the white tile sits there on its own.
+  const [loadedSrc, setLoadedSrc] = useState(null)
+  const ready = loadedSrc === src
   if (!src || failed) {
     return (
       <div className={className} style={{ ...style, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg,#fff4e0,#ffe9c7)' }}>
@@ -258,9 +276,12 @@ export function ProductImage({ src: given, name, style, className, trim = false,
   // for every photo at once, and the ones in view queue behind the ones far
   // below. `eager` is for the product page's main picture.
   return (
-    <img className={className} src={src} alt={name} onError={() => setFailed(true)}
+    <img className={className} src={src} alt={name}
+      onError={() => { if (!useOriginal && !trim && src !== trimmed) setUseOriginal(true); else setFailed(true) }}
+      onLoad={() => setLoadedSrc(src)}
+      ref={el => { if (el && el.complete && el.naturalWidth > 0 && loadedSrc !== src) setLoadedSrc(src) }}
       loading={eager ? 'eager' : 'lazy'} decoding="async"
-      style={{ objectFit: 'contain', background: '#fff', padding: 5, boxSizing: 'border-box', ...style }} />
+      style={{ objectFit: 'contain', background: '#fff', padding: 5, boxSizing: 'border-box', ...style, opacity: ready ? 1 : 0, transition: 'opacity .25s ease' }} />
   )
 }
 
