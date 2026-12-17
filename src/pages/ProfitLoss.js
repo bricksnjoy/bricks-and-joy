@@ -1,13 +1,14 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { printHtml } from '../lib/printWindow'
 import { PageHeader, Card, Spinner } from '../components/UI'
 import { FinancialBusiness } from '../components/BusinessSections'
 import { exportBusinessSummary } from '../lib/business'
 import { downloadMiraSchedule2, getMiraTin } from '../lib/miraSchedule2'
-import { FileText, BookOpen, Calendar, Download, TrendingUp, TrendingDown, Receipt, CheckCircle, AlertTriangle, Info, Table2 } from 'lucide-react'
+import { FileText, BookOpen, Calendar, Download, TrendingUp, Receipt, CheckCircle, AlertTriangle, Info, Table2 } from 'lucide-react'
 import { toLocalISO } from '../lib/dates'
 import { netOf, discountOf, isRevenue, costOfRow } from '../lib/money'
+import { buildStatements, priorMonth, CASH_LINES } from '../lib/statements'
 import { buildBalanceSheet } from '../lib/balanceSheet'
 import { readLocalSettled } from '../lib/reconStore'
 import { useUsdRate, validRate } from '../lib/fx'
@@ -32,6 +33,9 @@ export default function Accounting() {
   const [cashMoves, setCashMoves] = useState([])
   const [recons, setRecons] = useState([])
   const [settledIds, setSettledIds] = useState([])
+  // Ad campaigns, so advertising counts in the month a campaign ran
+  const [campaigns, setCampaigns] = useState([])
+  const [campaignMonths, setCampaignMonths] = useState([])
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('income')
   const [gstSettings, setGstSettings] = useState(() => {
@@ -45,7 +49,7 @@ export default function Accounting() {
 
   async function load() {
     setLoading(true)
-    const [o, p, e, po, c, s, l, lp, sp, cm, rc, st] = await Promise.all([
+    const [o, p, e, po, c, s, l, lp, sp, cm, rc, st, ac, am] = await Promise.all([
       supabase.from('orders').select('*').order('order_date'),
       supabase.from('products').select('id, name, category, sku, cost_price, sell_price, stock_qty, low_stock_threshold, discontinued'),
       supabase.from('expenses').select('*').order('expense_date', { ascending: false }),
@@ -59,6 +63,8 @@ export default function Accounting() {
       // Not the statement lines — only what's needed to start from the last balance
       supabase.from('reconciliations').select('id, account, period_end, closing_balance, cleared, created_at'),
       supabase.from('settled_entries').select('book_id'),
+      supabase.from('ad_campaigns').select('*'),
+      supabase.from('ad_campaign_months').select('*'),
     ])
     setOrders(o.data || [])
     setProducts(p.data || [])
@@ -71,58 +77,93 @@ export default function Accounting() {
     setSupplierPayments(sp.data || [])
     setCashMoves(cm.data || [])
     setRecons(rc.data || [])
+    setCampaigns(ac.data || [])
+    setCampaignMonths(am.data || [])
     // Settled entries live in Supabase, with a device copy from before they synced
     setSettledIds([...new Set([...(st.data || []).map(r => r.book_id), ...Object.keys(readLocalSettled())])])
     setLoading(false)
   }
 
-  const fmt = v => currency === 'MVR' ? `MVR ${Number(v).toFixed(2)}` : `USD ${(Number(v) / MVR_RATE).toFixed(2)}`
+  const money2 = n => (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const fmt = v => currency === 'MVR' ? `MVR ${money2(v)}` : `USD ${money2(Number(v) / MVR_RATE)}`
   const supName = po => { const s = suppliers.find(x => x.id === po.supplier_id); return s?.contact_name || s?.name || po.supplier_name || 'Supplier' }
 
   const allMonths = [...new Set([
     ...orders.map(o => o.order_date?.slice(0, 7)),
     ...expenses.map(e => e.expense_date?.slice(0, 7)),
+    ...campaignMonths.filter(m => num(m.usd_spent) > 0).map(m => m.month),
   ].filter(Boolean))].sort().reverse()
 
   const inPeriod = date => periodFilter === 'all' || (date && date.startsWith(periodFilter))
 
-  // Calculations — revenue counts paid orders even if not yet delivered
-  // The rule now lives in lib/money.js, shared with the Business Sheet below —
-  // the two tabs used to answer this differently.
-  const revOrders = orders.filter(o => isRevenue(o) && inPeriod(o.order_date))
-  const delivered = orders.filter(o => o.status === 'delivered' && inPeriod(o.order_date))
-  const revenue = revOrders.reduce((s, o) => s + netOf(o), 0)
-  // What those sales actually cost, from the cost recorded on each line when it
-  // was sold — not the supplier's price today, which would rewrite history every
-  // time a cost changed.
-  const costById = {}; products.forEach(p => { costById[p.id] = Number(p.cost_price) || 0 })
-  const cogs = delivered.reduce((s, o) => s + costOfRow(o, costById), 0)
-  const grossProfit = revenue - cogs
+  // ── The three statements ──────────────────────────────────────────────────
+  // Income Statement, Cash Flow and Balance Sheet come from one set of rules in
+  // lib/statements.js, so they agree with each other and with the Business Sheet.
+  const st = useMemo(() => buildStatements({
+    orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays,
+    cashMoves, reconciliations: recons, settledIds, campaigns, campaignMonths,
+  }, periodFilter), [orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, recons, settledIds, campaigns, campaignMonths, periodFilter])
+  const inc = st.income
+  const prev = st.prior
   const periodExp = expenses.filter(e => inPeriod(e.expense_date))
-  const expByCat = {}
-  periodExp.forEach(e => { expByCat[e.category] = (expByCat[e.category] || 0) + Number(e.amount) })
-  const totalOpEx = Object.values(expByCat).reduce((s, v) => s + v, 0)
+  const pctText = v => (v == null || !isFinite(v) ? '—' : `${v.toFixed(1)}%`)
 
-  // ── Loans ───────────────────────────────────────────────────────────────────
-  // Money borrowed is cash in (financing), never income. A repayment is cash out,
-  // but only its profit/interest half is a cost — the rest just pays the debt down.
-  const loanPaysInPeriod = loanPays.filter(p => inPeriod(p.paid_on))
-  const loanRepaid = loanPaysInPeriod.reduce((s, p) => s + num(p.amount), 0)
-  const financeCost = loanPaysInPeriod.reduce((s, p) => {
-    if (p.profit != null) return s + num(p.profit)
-    // Older payments with no split recorded — fall back to the loan's own ratio
-    const l = loans.find(x => x.id === p.loan_id)
-    const payable = num(l?.total_payable) || num(l?.amount)
-    const profitShare = payable > 0 ? Math.max(0, payable - num(l?.amount)) / payable : 0
-    return s + num(p.amount) * profitShare
-  }, 0)
-  const loanPrincipalRepaid = Math.max(0, loanRepaid - financeCost)
-  const loanReceived = loans
-    .filter(l => inPeriod(l.received_date || l.taken_on))
-    .reduce((s, l) => s + num(l.amount), 0)
-  const netIncome = grossProfit - totalOpEx - financeCost
-  const grossMargin = revenue > 0 ? (grossProfit / revenue * 100).toFixed(1) : '0.0'
-  const netMargin = revenue > 0 ? (netIncome / revenue * 100).toFixed(1) : '0.0'
+  // A cost shows in brackets, as statements do
+  const amt = (v, cost) => { const x = cost ? -v : v; return x < -0.004 ? `(${fmt(-x)})` : fmt(x) }
+  const minus = v => (v < -0.004 ? `−${fmt(-v)}` : fmt(v))
+  const signed = v => (Math.abs(v) < 0.005 ? '—' : `${v > 0 ? '+' : '−'}${fmt(Math.abs(v))}`)
+  // A change from nothing is 'new'; across a swing from profit to loss a
+  // percentage means nothing, so it says so ('n/m')
+  const changePct = r => (r.pct != null ? `${r.pct > 0 ? '+' : ''}${r.pct.toFixed(1)}%`
+    : Math.abs(r.prev || 0) < 0.005 ? (Math.abs(r.cur) > 0.005 ? 'new' : '—') : 'n/m')
+
+  // What a running-cost line is made of, in a few words
+  const opexNote = l => {
+    const parts = []
+    if (l.key === 'ad' && inc.ad.campaignMvr > 0) {
+      parts.push(`Campaigns as they ran: $${money2(inc.ad.campaignUsd)}`)
+      if (inc.ad.unmatchedMvr > 0.005) parts.push(`${fmt(inc.ad.unmatchedMvr)} with no top-up recorded`)
+    }
+    const cats = Object.keys(l.cats)
+    if (cats.length) parts.push((l.key === 'ad' ? 'plus ' : '') + cats.join(', '))
+    return parts.join(' · ')
+  }
+
+  // The statement, one row at a time — the screen, the PDF and the CSV all read it
+  const incomeRows = (() => {
+    const r = []
+    const has = (a, b) => Math.abs(a || 0) > 0.004 || Math.abs(b || 0) > 0.004
+    const row = (kind, key, label, cur, before, opts = {}) => r.push({ kind, key, label, cur, prev: before, ...opts })
+    r.push({ kind: 'head', label: 'Revenue' })
+    row('line', 'sales', 'Sales', inc.sales, prev?.sales, { note: `${inc.invoices} ${inc.invoices === 1 ? 'order' : 'orders'}${inc.invoices ? ` · average ${fmt(inc.avgOrder)}` : ''} · after discounts` })
+    if (has(inc.returns, prev?.returns)) row('line', 'returns', 'Less returns & refunds', inc.returns, prev?.returns, { cost: true, note: inc.returnedCount ? `${inc.returnedCount} returned ${inc.returnedCount === 1 ? 'item' : 'items'} sold this period, and refunds given` : 'Refunds given' })
+    row('sub', 'netSales', 'Net sales', inc.netSales, prev?.netSales)
+    r.push({ kind: 'head', label: 'Cost of sales' })
+    row('line', 'goods', 'Cost of goods sold', inc.goods, prev?.goods, { cost: true, note: 'What the items sold cost you' })
+    if (has(inc.delivery, prev?.delivery)) row('line', 'delivery', 'Delivery & shipping', inc.delivery, prev?.delivery, { cost: true })
+    row('sub', 'costOfSales', 'Total cost of sales', inc.costOfSales, prev?.costOfSales, { cost: true })
+    row('total', 'grossProfit', 'Gross profit', inc.grossProfit, prev?.grossProfit, { margin: inc.margins.gross })
+    r.push({ kind: 'head', label: 'Running costs' })
+    inc.opex.forEach((l, i) => { if (has(l.amount, prev?.opex[i].amount)) row('line', l.key, l.label, l.amount, prev?.opex[i].amount, { cost: true, note: opexNote(l) }) })
+    if (!inc.opex.some((l, i) => has(l.amount, prev?.opex[i].amount))) r.push({ kind: 'empty', label: 'No running costs recorded' })
+    row('sub', 'totalOpex', 'Total running costs', inc.totalOpex, prev?.totalOpex, { cost: true })
+    row('total', 'operatingProfit', 'Operating profit', inc.operatingProfit, prev?.operatingProfit, { margin: inc.margins.operating })
+    if (has(inc.finance, prev?.finance) || has(inc.cashDiff, prev?.cashDiff)) {
+      r.push({ kind: 'head', label: 'Other' })
+      if (has(inc.finance, prev?.finance)) row('line', 'finance', 'Loan profit paid', inc.finance, prev?.finance, { cost: true, note: 'The profit part of loan repayments; the rest pays the loan down' })
+      if (has(inc.cashDiff, prev?.cashDiff)) row('line', 'cashDiff', 'Cash count differences', inc.cashDiff, prev?.cashDiff, { note: 'More (or less) in the drawer than the records said' })
+    }
+    row('grand', 'netProfit', 'Net profit', inc.netProfit, prev?.netProfit, { margin: inc.margins.net })
+    if (has(inc.personal, prev?.personal)) row('memo', 'personal', 'Taken out for personal use', inc.personal, prev?.personal, { note: 'Not a cost of the shop, so not in profit — it shows on the Balance Sheet' })
+    return r.map(x => {
+      if (x.cur == null) return x
+      const before = x.prev || 0
+      const change = x.cur - before
+      const pct = Math.abs(before) > 0.005 && Math.sign(x.cur) !== -Math.sign(before) ? (change / Math.abs(before)) * 100 : null
+      const good = x.kind === 'memo' ? null : x.cost ? change <= 0 : change >= 0
+      return { ...x, change, pct, good }
+    })
+  })()
 
   // Monthly data
   const last6 = allMonths.slice(0, 6).reverse()
@@ -187,6 +228,10 @@ export default function Accounting() {
 
   const mLabel = m => new Date(m + '-01').toLocaleDateString('en', { month: 'short', year: '2-digit' })
   const periodLabel = periodFilter === 'all' ? 'All time' : new Date(periodFilter + '-01').toLocaleDateString('en', { month: 'long', year: 'numeric' })
+  // The month compared against, when a month is picked
+  const priorOf = periodFilter === 'all' ? null : priorMonth(periodFilter)
+  const priorLabel = priorOf ? new Date(priorOf + '-01').toLocaleDateString('en', { month: 'long', year: 'numeric' }) : ''
+  const shortPeriod = m => (m ? new Date(m + '-01').toLocaleDateString('en', { month: 'short', year: 'numeric' }) : '')
   const companyName = "Brick's & Joy"
 
   // ── DOWNLOAD HELPERS ──────────────────────────────────────────────────────
@@ -197,19 +242,26 @@ export default function Accounting() {
   }
 
   function downloadIncomeStatementCSV() {
-    downloadCSV(`income-statement-${periodFilter}.csv`,
-      ['Item', 'Amount (MVR)', 'Amount (USD)'],
-      [
-        ['Gross Revenue', revenue.toFixed(2), (revenue / MVR_RATE).toFixed(2)],
-        ['Cost of Goods Sold', (-cogs).toFixed(2), (-cogs / MVR_RATE).toFixed(2)],
-        ['Gross Profit', grossProfit.toFixed(2), (grossProfit / MVR_RATE).toFixed(2)],
-        ['Gross Margin %', grossMargin + '%', grossMargin + '%'],
-        ...Object.entries(expByCat).map(([cat, amt]) => [cat + ' Expense', (-amt).toFixed(2), (-amt / MVR_RATE).toFixed(2)]),
-        ['Total Operating Expenses', (-totalOpEx).toFixed(2), (-totalOpEx / MVR_RATE).toFixed(2)],
-        ['Net Income', netIncome.toFixed(2), (netIncome / MVR_RATE).toFixed(2)],
-        ['Net Margin %', netMargin + '%', netMargin + '%'],
-      ]
-    )
+    // Costs are negative, so each column adds up down the page
+    const val = (x, v) => (v == null ? '' : (x.cost ? -v : v).toFixed(2))
+    const usd = (x, v) => (v == null ? '' : ((x.cost ? -v : v) / MVR_RATE).toFixed(2))
+    const lines = incomeRows.filter(x => x.cur != null)
+    const marginRows = [['Gross margin', inc.margins.gross, prev?.margins.gross], ['Operating margin', inc.margins.operating, prev?.margins.operating], ['Net margin', inc.margins.net, prev?.margins.net]]
+    if (prev) {
+      downloadCSV(`income-statement-${periodFilter}.csv`,
+        ['Item', `${periodLabel} (MVR)`, `${priorLabel} (MVR)`, 'Change (MVR)', 'Change %', `${periodLabel} (USD)`],
+        [
+          ...lines.map(x => [x.label + (x.kind === 'memo' ? ' (not a cost)' : ''), val(x, x.cur), val(x, x.prev), (x.cost ? -x.change : x.change).toFixed(2), x.pct == null ? '' : x.pct.toFixed(1) + '%', usd(x, x.cur)]),
+          ...marginRows.map(([l, a, b]) => [l, pctText(a), pctText(b), a != null && b != null ? `${(a - b).toFixed(1)} pts` : '', '', '']),
+        ])
+    } else {
+      downloadCSV(`income-statement-${periodFilter}.csv`,
+        ['Item', 'Amount (MVR)', 'Amount (USD)', '% of net sales'],
+        [
+          ...lines.map(x => [x.label + (x.kind === 'memo' ? ' (not a cost)' : ''), val(x, x.cur), usd(x, x.cur), inc.netSales > 0 ? (x.cur / inc.netSales * 100).toFixed(1) + '%' : '']),
+          ...marginRows.map(([l, a]) => [l, pctText(a), '', '']),
+        ])
+    }
   }
 
   function downloadJournalCSV() {
@@ -412,13 +464,27 @@ export default function Accounting() {
 
   function printIncomeStatement() {
     const logoUrl = window.location.origin + '/logo-full.png'
+    const esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    const cols = prev ? 4 : 2
+    const body = incomeRows.map(x => {
+      if (x.kind === 'head') return `<tr class="head"><td colspan="${cols + 1}">${esc(x.label)}</td></tr>`
+      if (x.kind === 'empty') return `<tr class="line"><td colspan="${cols + 1}" style="color:#bbb">${esc(x.label)}</td></tr>`
+      const cls = { line: 'line', memo: 'line memo', sub: 'sub', total: 'total', grand: 'grand' }[x.kind]
+      const label = esc(x.label) + (x.margin != null ? ` <span class="m">${pctText(x.margin)} margin</span>` : '')
+        + (x.note && x.kind !== 'grand' ? `<div class="note">${esc(x.note)}</div>` : '')
+      const tone = x.good == null || Math.abs(x.change) < 0.005 ? '' : x.good ? 'green' : 'red'
+      return `<tr class="${cls}"><td>${label}</td><td>${amt(x.cur, x.cost)}</td>`
+        + (prev ? `<td class="muted">${amt(x.prev || 0, x.cost)}</td><td class="${tone}">${signed(x.change)}</td><td class="${tone}">${changePct(x)}</td>` : `<td class="muted">${inc.netSales > 0 && x.kind !== 'memo' ? pctText(x.cur / inc.netSales * 100) : ''}</td>`)
+        + '</tr>'
+    }).join('')
+    const metrics = st.compare ? st.compare.metrics.map(m => `<tr><td>${esc(m.label)}</td><td>${pctText(m.cur)}</td><td class="muted">${m.prev == null ? '' : pctText(m.prev)}</td><td>${m.change == null ? '' : `${m.change > 0 ? '+' : ''}${m.change.toFixed(1)} pts`}</td></tr>`).join('') : ''
     printHtml(`
       <html><head><title>Income Statement — ${companyName}</title>
       <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
       <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'Poppins', Arial, sans-serif; color: #0d1b2a; padding: 40px; max-width: 640px; margin: 0 auto; }
-        .doc-header { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 20px; border-bottom: 3px solid #FFA500; margin-bottom: 28px; }
+        body { font-family: 'Poppins', Arial, sans-serif; color: #0d1b2a; padding: 40px; max-width: 820px; margin: 0 auto; }
+        .doc-header { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 20px; border-bottom: 3px solid #FFA500; margin-bottom: 24px; }
         .brand { display: flex; align-items: center; gap: 12px; }
         .brand img { height: 56px; width: auto; max-width: 220px; object-fit: contain; }
         .brand-name { font-size: 20px; font-weight: 800; color: #0d1b2a; letter-spacing: -0.3px; }
@@ -427,22 +493,24 @@ export default function Accounting() {
         .doc-type { font-size: 11px; font-weight: 700; color: #FFA500; text-transform: uppercase; letter-spacing: 1.5px; }
         .doc-title { font-size: 18px; font-weight: 900; color: #0d1b2a; margin-top: 4px; }
         .doc-period { font-size: 11px; color: #aaa; margin-top: 3px; }
-        .kpi-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 28px; }
-        .kpi { background: #f8f7f4; border-radius: 10px; padding: 14px 16px; border-left: 3px solid var(--kc); }
-        .kpi-label { font-size: 10px; color: #aaa; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 5px; font-weight: 600; }
-        .kpi-value { font-size: 16px; font-weight: 800; color: var(--kc); letter-spacing: -0.3px; }
-        .section-head { font-size: 10px; font-weight: 800; color: #FFA500; text-transform: uppercase; letter-spacing: 1.5px; margin: 20px 0 8px; padding-bottom: 6px; border-bottom: 1px solid #f0f0f0; }
-        table { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
-        td { padding: 9px 4px; border-bottom: 1px solid #f5f5f5; font-size: 13px; }
-        td:last-child { text-align: right; font-weight: 600; }
-        .row-indent td:first-child { padding-left: 18px; color: #555; font-weight: 400; }
-        .row-total td { font-weight: 800; font-size: 13px; border-top: 1px solid #ddd; border-bottom: none; padding-top: 10px; }
-        .net-block { margin-top: 24px; display: flex; justify-content: space-between; align-items: center; padding: 18px 22px; background: #0d1b2a; border-radius: 12px; }
-        .net-left { font-size: 13px; font-weight: 700; color: #fff; }
-        .net-margin { font-size: 11px; color: rgba(255,255,255,0.35); margin-top: 3px; }
-        .net-value { font-size: 26px; font-weight: 900; letter-spacing: -0.8px; }
+        table { width: 100%; border-collapse: collapse; }
+        th { font-size: 10px; color: #999; text-transform: uppercase; letter-spacing: 0.6px; text-align: right; padding: 6px 6px; border-bottom: 2px solid #0d1b2a; font-weight: 700; }
+        th:first-child { text-align: left; }
+        td { padding: 7px 6px; font-size: 12.5px; text-align: right; white-space: nowrap; vertical-align: top; }
+        td:first-child { text-align: left; white-space: normal; }
+        tr.head td { font-size: 10px; font-weight: 800; color: #FFA500; text-transform: uppercase; letter-spacing: 1.4px; padding-top: 18px; border-bottom: 1px solid #f0f0f0; }
+        tr.line td:first-child { padding-left: 16px; }
+        tr.line td { border-bottom: 1px solid #f7f7f7; }
+        tr.memo td { color: #888; font-style: italic; }
+        tr.sub td { font-weight: 700; border-top: 1px solid #ddd; }
+        tr.total td { font-weight: 800; border-top: 2px solid #0d1b2a; padding-top: 9px; }
+        tr.grand td { font-weight: 900; font-size: 14px; border-top: 3px double #0d1b2a; padding-top: 11px; }
+        .note { font-size: 10px; color: #aaa; font-weight: 400; margin-top: 1px; font-style: normal; }
+        .m { font-size: 10px; color: #aaa; font-weight: 400; }
+        .muted { color: #999; }
         .red { color: #E24B4A; } .green { color: #1D9E75; }
-        .doc-footer { margin-top: 36px; padding-top: 14px; border-top: 1px solid #f0f0f0; display: flex; justify-content: space-between; font-size: 10px; color: #ccc; }
+        h3 { font-size: 10px; font-weight: 800; color: #FFA500; text-transform: uppercase; letter-spacing: 1.4px; margin: 26px 0 8px; }
+        .doc-footer { margin-top: 30px; padding-top: 14px; border-top: 1px solid #f0f0f0; display: flex; justify-content: space-between; font-size: 10px; color: #bbb; }
         .footer-brand { font-weight: 700; color: #0d1b2a; }
         @media print { body { padding: 24px; } }
       </style></head>
@@ -458,55 +526,17 @@ export default function Accounting() {
           <div class="doc-meta">
             <div class="doc-type">Financial Document</div>
             <div class="doc-title">Income Statement</div>
-            <div class="doc-period">${periodLabel} · Generated ${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</div>
+            <div class="doc-period">${esc(periodLabel)}${prev ? ` · compared with ${esc(priorLabel)}` : ''} · Generated ${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</div>
           </div>
         </div>
-
-        <div class="kpi-row">
-          <div class="kpi" style="--kc:#1D9E75">
-            <div class="kpi-label">Total Revenue</div>
-            <div class="kpi-value">MVR ${revenue.toFixed(2)}</div>
-          </div>
-          <div class="kpi" style="--kc:${grossProfit >= 0 ? '#1D9E75' : '#E24B4A'}">
-            <div class="kpi-label">Gross Profit</div>
-            <div class="kpi-value">MVR ${grossProfit.toFixed(2)}</div>
-          </div>
-          <div class="kpi" style="--kc:#FFA500">
-            <div class="kpi-label">Gross Margin</div>
-            <div class="kpi-value">${grossMargin}%</div>
-          </div>
-        </div>
-
-        <div class="section-head">Revenue</div>
         <table>
-          <tr class="row-indent"><td>Sales Revenue</td><td>MVR ${revenue.toFixed(2)}</td></tr>
-          <tr class="row-total"><td>Total Revenue</td><td>MVR ${revenue.toFixed(2)}</td></tr>
+          <thead><tr><th></th><th>${prev ? esc(shortPeriod(periodFilter)) : 'Amount'}</th>${prev ? `<th>${esc(shortPeriod(priorOf))}</th><th>Change</th><th>%</th>` : '<th>% of sales</th>'}</tr></thead>
+          <tbody>${body}</tbody>
         </table>
-
-        <div class="section-head">Cost of Goods Sold</div>
-        <table>
-          <tr class="row-indent"><td>Cost of Goods Sold</td><td class="red">(MVR ${cogs.toFixed(2)})</td></tr>
-          <tr class="row-total"><td>Gross Profit <span style="font-size:11px;font-weight:400;color:#aaa">(${grossMargin}% margin)</span></td><td class="${grossProfit >= 0 ? 'green' : 'red'}">MVR ${grossProfit.toFixed(2)}</td></tr>
-        </table>
-
-        <div class="section-head">Operating Expenses</div>
-        <table>
-          ${Object.entries(expByCat).map(([cat, amt]) => `<tr class="row-indent"><td>${cat}</td><td class="red">(MVR ${amt.toFixed(2)})</td></tr>`).join('')}
-          ${Object.keys(expByCat).length === 0 ? '<tr class="row-indent"><td style="color:#ccc">No expenses recorded</td><td>—</td></tr>' : ''}
-          <tr class="row-total"><td>Total Operating Expenses</td><td class="red">(MVR ${totalOpEx.toFixed(2)})</td></tr>
-        </table>
-
-        <div class="net-block">
-          <div>
-            <div class="net-left">Net Income</div>
-            <div class="net-margin">${netMargin}% net margin</div>
-          </div>
-          <div class="net-value ${netIncome >= 0 ? 'green' : 'red'}">MVR ${netIncome.toFixed(2)}</div>
-        </div>
-
+        ${metrics ? `<h3>Key figures</h3><table><thead><tr><th></th><th>${esc(shortPeriod(periodFilter))}</th><th>${esc(shortPeriod(priorOf))}</th><th>Change</th></tr></thead><tbody>${metrics}</tbody></table>` : ''}
         <div class="doc-footer">
           <div class="footer-brand">Brick's &amp; Joy</div>
-          <div>Rate: 1 USD = ${MVR_RATE} MVR &nbsp;·&nbsp; Revenue recognized on paid & delivered orders</div>
+          <div>${currency === 'USD' ? `1 USD = ${MVR_RATE} MVR · ` : ''}Sales counted when paid or delivered · advertising in the month a campaign ran</div>
         </div>
       </body></html>`, { closeAfter: false })   // stays open, as it did before
   }
@@ -523,6 +553,7 @@ export default function Accounting() {
         .dl-card:hover { border-color: #FFA500; box-shadow: 0 2px 12px rgba(255,165,0,0.12); }
         .is-table { width: 100%; border-collapse: collapse; font-size: 13px; }
         .is-table td { padding: 9px 12px; }
+        .is-compare td { padding: 9px 8px; }
         .matrix-table { width: 100%; border-collapse: collapse; font-size: 12px; }
         .matrix-table th { padding: 8px 10px; text-align: right; font-size: 11px; color: #999; border-bottom: 2px solid #eee; font-weight: 600; white-space: nowrap; }
         .matrix-table th:first-child { text-align: left; }
@@ -711,90 +742,171 @@ export default function Accounting() {
       })()}
 
       {/* ── INCOME STATEMENT ── */}
-      {activeTab === 'income' && (
-        <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-          <Card style={{ maxWidth: '100%' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20, paddingBottom: 16, borderBottom: '2px solid #0d1b2a' }}>
-              <div>
-                <div style={{ fontSize: 17, fontWeight: 800, color: '#0d1b2a' }}>{companyName}</div>
-                <div style={{ fontSize: 13, color: '#555', marginTop: 2 }}>Income Statement</div>
-                <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>{periodLabel}</div>
-              </div>
-              <button onClick={printIncomeStatement} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 14px', background: '#0d1b2a', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', fontWeight: 600 }}>
-                <Download size={13} /> Print / PDF
-              </button>
-            </div>
-            <table className="is-table">
-              <tbody>
-                <tr><td style={{ fontWeight: 700, color: '#0d1b2a' }}>REVENUE</td><td></td></tr>
-                <tr><td style={{ paddingLeft: 24 }}>Sales Revenue</td><td style={{ textAlign: 'right', fontWeight: 500 }}>{fmt(revenue)}</td></tr>
-                <tr style={{ borderTop: '1px solid #eee' }}><td style={{ fontWeight: 600 }}>Total Revenue</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{fmt(revenue)}</td></tr>
-                <tr><td style={{ fontWeight: 700, color: '#0d1b2a', paddingTop: 16 }}>COST OF GOODS SOLD</td><td></td></tr>
-                <tr><td style={{ paddingLeft: 24 }}>Cost of Goods Sold</td><td style={{ textAlign: 'right', color: '#c62828' }}>({fmt(cogs)})</td></tr>
-                <tr style={{ borderTop: '1px solid #eee' }}>
-                  <td style={{ fontWeight: 700 }}>GROSS PROFIT <span style={{ fontWeight: 400, fontSize: 11, color: '#999' }}>({grossMargin}%)</span></td>
-                  <td style={{ textAlign: 'right', fontWeight: 700, color: grossProfit >= 0 ? '#1D9E75' : '#c62828' }}>{fmt(grossProfit)}</td>
-                </tr>
-                <tr><td style={{ fontWeight: 700, color: '#0d1b2a', paddingTop: 16 }}>OPERATING EXPENSES</td><td></td></tr>
-                {Object.entries(expByCat).sort((a, b) => b[1] - a[1]).map(([cat, amt]) => (
-                  <tr key={cat}><td style={{ paddingLeft: 24 }}>{cat}</td><td style={{ textAlign: 'right', color: '#c62828' }}>({fmt(amt)})</td></tr>
-                ))}
-                {Object.keys(expByCat).length === 0 && <tr><td style={{ paddingLeft: 24, color: '#aaa' }}>No expenses</td><td style={{ textAlign: 'right', color: '#aaa' }}>—</td></tr>}
-                <tr style={{ borderTop: '1px solid #eee' }}>
-                  <td style={{ fontWeight: 600 }}>Total Operating Expenses</td>
-                  <td style={{ textAlign: 'right', fontWeight: 700, color: '#c62828' }}>({fmt(totalOpEx)})</td>
-                </tr>
-                {financeCost > 0 && (
-                  <>
-                    <tr><td style={{ fontWeight: 700, color: '#0d1b2a', paddingTop: 16 }}>FINANCE COSTS</td><td></td></tr>
-                    <tr>
-                      <td style={{ paddingLeft: 24 }}>Loan profit / interest paid</td>
-                      <td style={{ textAlign: 'right', color: '#c62828' }}>({fmt(financeCost)})</td>
-                    </tr>
-                  </>
-                )}
-                <tr style={{ borderTop: '3px double #0d1b2a' }}>
-                  <td style={{ fontWeight: 800, fontSize: 15, paddingTop: 14 }}>NET INCOME <span style={{ fontWeight: 400, fontSize: 11, color: '#999' }}>({netMargin}%)</span></td>
-                  <td style={{ textAlign: 'right', fontWeight: 800, fontSize: 16, paddingTop: 14, color: netIncome >= 0 ? '#1D9E75' : '#c62828' }}>{fmt(netIncome)}</td>
-                </tr>
-              </tbody>
-            </table>
-            <div style={{ marginTop: 16, padding: '8px 12px', background: '#f8f7f4', borderRadius: 8, fontSize: 11, color: '#999', textAlign: 'center' }}>
-              Rate: 1 USD = {MVR_RATE} MVR · Revenue recognized on delivered orders
-            </div>
-          </Card>
-
-          {/* Summary metrics */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {[
-              { label: 'Revenue', val: revenue, color: '#0d1b2a', icon: TrendingUp },
-              { label: 'Gross profit', val: grossProfit, color: grossProfit >= 0 ? '#1D9E75' : '#c62828', icon: TrendingUp, sub: `${grossMargin}% margin` },
-              { label: 'Operating costs', val: -totalOpEx, color: '#c62828', icon: TrendingDown },
-              { label: 'Net income', val: netIncome, color: netIncome >= 0 ? '#1D9E75' : '#c62828', icon: netIncome >= 0 ? TrendingUp : TrendingDown, sub: `${netMargin}% net margin` },
-            ].map((m, i) => (
-              <div key={i} style={{ background: '#fff', borderRadius: 12, padding: '16px 20px', border: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      {activeTab === 'income' && (() => {
+        const red = '#c62828', green = '#1D9E75'
+        const cmp = st.compare
+        const tone = x => (x.good == null || Math.abs(x.change) < 0.005 ? '#bbb' : x.good ? green : red)
+        const numCell = { textAlign: 'right', whiteSpace: 'nowrap', verticalAlign: 'top' }
+        const rowStyle = {
+          line: {}, memo: { color: '#888', fontStyle: 'italic' },
+          sub: { borderTop: '1px solid #ddd', fontWeight: 700 },
+          total: { borderTop: '2px solid #0d1b2a', fontWeight: 800 },
+          grand: { borderTop: '3px double #0d1b2a', fontWeight: 800, fontSize: 15 },
+        }
+        // Why a figure moved, in a few words
+        const why = r => {
+          if ((r.key === 'sales') && cmp?.salesWhy) {
+            const { volume, price } = cmp.salesWhy
+            const d = inc.invoices - (prev?.invoices || 0)
+            return `${d === 0 ? 'Same number of orders' : `${Math.abs(d)} ${d > 0 ? 'more' : 'fewer'} ${Math.abs(d) === 1 ? 'order' : 'orders'}`} (${signed(volume)}), average order ${fmt(prev?.avgOrder || 0)} → ${fmt(inc.avgOrder)} (${signed(price)})`
+          }
+          if (r.key === 'goods') return `Cost was ${pctText(inc.netSales > 0 ? inc.goods / inc.netSales * 100 : null)} of sales, against ${pctText(prev?.netSales > 0 ? prev.goods / prev.netSales * 100 : null)}`
+          const l = inc.opex.find(o => o.key === r.key)
+          if (l) return opexNote(l) || null
+          return null
+        }
+        return (
+          <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2.1fr) minmax(0, 1fr)', gap: 20, alignItems: 'start' }}>
+            <Card style={{ maxWidth: '100%' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16, paddingBottom: 16, borderBottom: '2px solid #0d1b2a', gap: 12 }}>
                 <div>
-                  <div style={{ fontSize: 11, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 4 }}>{m.label}</div>
-                  <div style={{ fontSize: 22, fontWeight: 800, color: m.color }}>{fmt(Math.abs(m.val))}</div>
-                  {m.sub && <div style={{ fontSize: 11, color: '#aaa', marginTop: 2 }}>{m.sub}</div>}
+                  <div style={{ fontSize: 17, fontWeight: 800, color: '#0d1b2a' }}>{companyName}</div>
+                  <div style={{ fontSize: 13, color: '#555', marginTop: 2 }}>Income Statement</div>
+                  <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>{periodLabel}{prev ? ` · compared with ${priorLabel}` : ' · pick a month above to compare it with the one before'}</div>
                 </div>
-                <div style={{ background: '#f8f7f4', borderRadius: 10, padding: 10 }}><m.icon size={18} color={m.color} /></div>
+                <button onClick={printIncomeStatement} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 14px', background: '#0d1b2a', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', fontWeight: 600, flexShrink: 0 }}>
+                  <Download size={13} /> Print / PDF
+                </button>
               </div>
-            ))}
+              <div style={{ overflowX: 'auto' }}>
+                <table className="is-table is-compare" style={{ minWidth: prev ? 600 : 0 }}>
+                  <thead>
+                    <tr style={{ fontSize: 10.5, color: '#999', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                      <th style={{ minWidth: 170 }}></th>
+                      <th style={{ ...numCell, padding: '0 12px 8px', fontWeight: 700 }}>{prev ? shortPeriod(periodFilter) : 'Amount'}</th>
+                      {prev ? (<>
+                        <th style={{ ...numCell, padding: '0 12px 8px', fontWeight: 600 }}>{shortPeriod(priorOf)}</th>
+                        <th style={{ ...numCell, padding: '0 12px 8px', fontWeight: 600 }}>Change</th>
+                        <th style={{ ...numCell, padding: '0 12px 8px', fontWeight: 600 }}>%</th>
+                      </>) : <th style={{ ...numCell, padding: '0 12px 8px', fontWeight: 600 }}>% of sales</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {incomeRows.map((x, i) => {
+                      if (x.kind === 'head') return <tr key={i}><td colSpan={prev ? 5 : 3} style={{ fontWeight: 700, color: '#0d1b2a', paddingTop: i ? 18 : 4, fontSize: 12, letterSpacing: '0.6px', textTransform: 'uppercase' }}>{x.label}</td></tr>
+                      if (x.kind === 'empty') return <tr key={i}><td colSpan={prev ? 5 : 3} style={{ paddingLeft: 24, color: '#aaa' }}>{x.label}</td></tr>
+                      const isLine = x.kind === 'line' || x.kind === 'memo'
+                      const color = x.kind === 'grand' || x.kind === 'total' ? (x.cur >= 0 ? green : red) : x.cost && isLine && Math.abs(x.cur) > 0.004 ? red : undefined
+                      return (
+                        <tr key={i} style={rowStyle[x.kind]}>
+                          <td style={{ paddingLeft: isLine ? 24 : 12, paddingTop: x.kind === 'grand' ? 14 : undefined }}>
+                            {x.label}
+                            {x.margin != null && <span style={{ fontWeight: 400, fontSize: 11, color: '#999' }}> ({pctText(x.margin)})</span>}
+                            {x.note && <div style={{ fontSize: 11, color: '#999', fontWeight: 400, fontStyle: 'normal', marginTop: 2, lineHeight: 1.4 }}>{x.note}</div>}
+                          </td>
+                          <td style={{ ...numCell, color, paddingTop: x.kind === 'grand' ? 14 : undefined }}>{amt(x.cur, x.cost)}</td>
+                          {prev ? (<>
+                            <td style={{ ...numCell, color: '#999', fontWeight: 400, paddingTop: x.kind === 'grand' ? 14 : undefined }}>{amt(x.prev || 0, x.cost)}</td>
+                            <td style={{ ...numCell, color: tone(x), fontWeight: 500, paddingTop: x.kind === 'grand' ? 14 : undefined }}>{signed(x.change)}</td>
+                            <td style={{ ...numCell, color: tone(x), fontWeight: 500, paddingTop: x.kind === 'grand' ? 14 : undefined }}>{changePct(x)}</td>
+                          </>) : (
+                            <td style={{ ...numCell, color: '#999', fontWeight: 400, paddingTop: x.kind === 'grand' ? 14 : undefined }}>{inc.netSales > 0 && x.kind !== 'memo' ? pctText(x.cur / inc.netSales * 100) : ''}</td>
+                          )}
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <div style={{ marginTop: 16, padding: '8px 12px', background: '#f8f7f4', borderRadius: 8, fontSize: 11, color: '#999', textAlign: 'center', lineHeight: 1.5 }}>
+                Sales count when paid or delivered · advertising counts in the month a campaign ran, at the rate of the top-up that paid for it{currency === 'USD' ? ` · 1 USD = ${MVR_RATE} MVR` : ''}
+              </div>
+            </Card>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* Key figures */}
+              <div style={{ background: '#fff', borderRadius: 12, padding: '16px 20px', border: '1px solid #eee' }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a', marginBottom: 10 }}>Key figures</div>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+                  {cmp && (
+                    <thead><tr style={{ fontSize: 10.5, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                      <th></th><th style={{ textAlign: 'right', fontWeight: 600, padding: '0 0 6px 10px' }}>{shortPeriod(periodFilter)}</th><th style={{ textAlign: 'right', fontWeight: 600, padding: '0 0 6px 10px' }}>{shortPeriod(priorOf)}</th><th style={{ textAlign: 'right', fontWeight: 600, padding: '0 0 6px 10px' }}>Change</th>
+                    </tr></thead>
+                  )}
+                  <tbody>
+                    {(cmp ? cmp.metrics : [
+                      { label: 'Gross margin', cur: inc.margins.gross },
+                      { label: 'Operating margin', cur: inc.margins.operating },
+                      { label: 'Net margin', cur: inc.margins.net },
+                      { label: 'Running costs as % of sales', cur: inc.margins.opex },
+                    ]).map(m => {
+                      const better = m.change == null ? null : m.lowerIsBetter ? m.change <= 0 : m.change >= 0
+                      const growth = m.label === 'Sales growth' && m.cur != null
+                      return (
+                        <tr key={m.label} style={{ borderTop: '1px solid #f3f3f3' }}>
+                          <td style={{ padding: '7px 0', color: '#555' }}>{m.label}</td>
+                          <td style={{ padding: '7px 0 7px 10px', textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 700, color: growth ? (m.cur >= 0 ? green : red) : '#0d1b2a' }}>{growth && m.cur > 0 ? '+' : ''}{pctText(m.cur)}</td>
+                          {cmp && <td style={{ padding: '7px 0 7px 10px', textAlign: 'right', whiteSpace: 'nowrap', color: '#999' }}>{m.prev == null ? '' : pctText(m.prev)}</td>}
+                          {cmp && <td style={{ padding: '7px 0 7px 10px', textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 600, color: better == null ? '#bbb' : better ? green : red }}>{m.change == null ? '' : `${m.change > 0 ? '+' : ''}${m.change.toFixed(1)} pts`}</td>}
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* What moved */}
+              {cmp && (
+                <div style={{ background: '#fff', borderRadius: 12, padding: '16px 20px', border: '1px solid #eee' }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a', marginBottom: 4 }}>Changes worth a look</div>
+                  <div style={{ fontSize: 11, color: '#aaa', marginBottom: 10 }}>Lines that moved by at least {fmt(1000)} and 15% since {priorLabel}</div>
+                  {cmp.material.length === 0 && <div style={{ fontSize: 12.5, color: '#888' }}>Nothing moved that much — this month looks like the last one.</div>}
+                  {cmp.material.map(r => {
+                    const note = why(r)
+                    return (
+                      <div key={r.key} style={{ padding: '9px 0', borderTop: '1px solid #f3f3f3' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 13 }}>
+                          <span style={{ fontWeight: 600 }}>{r.label}</span>
+                          <span style={{ fontWeight: 700, color: r.good ? green : red, whiteSpace: 'nowrap' }}>{signed(r.change)} <span style={{ fontWeight: 500 }}>({changePct(r)})</span></span>
+                        </div>
+                        <div style={{ fontSize: 11.5, color: '#888', marginTop: 3, lineHeight: 1.45 }}>
+                          {r.good ? 'Better' : 'Worse'} for profit{note ? ` · ${note}` : ''}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              {/* Ads by campaign */}
+              {inc.ad.byCampaign.length > 0 && (
+                <div style={{ background: '#fff', borderRadius: 12, padding: '16px 20px', border: '1px solid #eee' }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a', marginBottom: 8 }}>Advertising by campaign</div>
+                  {inc.ad.byCampaign.slice(0, 6).map((c, i) => (
+                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 12.5, padding: '6px 0', borderTop: '1px solid #f3f3f3' }}>
+                      <span style={{ color: '#555', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
+                      <span style={{ whiteSpace: 'nowrap' }}><span style={{ color: '#aaa' }}>${money2(c.usd)} · </span><b>{fmt(c.mvr)}</b></span>
+                    </div>
+                  ))}
+                  {inc.ad.byCampaign.length > 6 && <div style={{ fontSize: 11, color: '#aaa', marginTop: 4 }}>and {inc.ad.byCampaign.length - 6} more — see the Business Sheet</div>}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
 
       {/* ── BALANCE SHEET ── */}
       {/* Where the shop stands today. A balance sheet is one day's position, so
           the month picker above doesn't apply — see lib/balanceSheet.js for where
           each line comes from. */}
       {activeTab === 'balance' && (() => {
+        const all = st.allTime
         const bs = buildBalanceSheet({
           orders, products, expenses, purchaseOrders, supplierPayments,
           loans, loanPays, cashMoves, reconciliations: recons, settledIds,
-        })
-        const { assets, liabilities, equity, detail } = bs
+        }, { profit: all.netProfit, personal: all.personal, adHeld: st.ad.held, adUnmatched: st.ad.unmatched, pl: all })
+        const { assets, liabilities, equity, ratios, detail } = bs
         const longDate = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
         const shortDate = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
         const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
@@ -808,18 +920,26 @@ export default function Accounting() {
               {label}
               {sub && <div style={{ fontSize: 11, color: '#999', marginTop: 2, lineHeight: 1.4 }}>{sub}</div>}
             </td>
-            <td style={{ textAlign: 'right', fontWeight: 500, verticalAlign: 'top', whiteSpace: 'nowrap', color: color || (val < 0 ? red : undefined) }}>{fmt(val)}</td>
+            <td style={{ textAlign: 'right', fontWeight: 500, verticalAlign: 'top', whiteSpace: 'nowrap', color: color || (val < 0 ? red : undefined) }}>{val < 0 ? `(${fmt(-val)})` : fmt(val)}</td>
           </tr>
         )
         const Heading = ({ children, first }) => <tr><td style={{ fontWeight: 700, color: '#0d1b2a', paddingTop: first ? 0 : 20 }}>{children}</td><td></td></tr>
+        const SubHeading = ({ children }) => <tr><td style={{ fontWeight: 600, color: '#888', fontSize: 11.5, paddingLeft: 12, paddingTop: 10, textTransform: 'uppercase', letterSpacing: '0.4px' }}>{children}</td><td></td></tr>
+        const Subtotal = ({ label, val }) => (
+          <tr style={{ borderTop: '1px solid #ddd' }}>
+            <td style={{ fontWeight: 700, paddingLeft: 12 }}>{label}</td>
+            <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{fmt(val)}</td>
+          </tr>
+        )
         const Total = ({ label, val, color, last }) => (
           <tr style={{ borderTop: last ? '3px double #0d1b2a' : '2px solid #0d1b2a' }}>
             <td style={{ fontWeight: 800, fontSize: last ? 15 : 14, paddingTop: last ? 14 : 10 }}>{label}</td>
-            <td style={{ textAlign: 'right', fontWeight: 800, fontSize: last ? 16 : 14, paddingTop: last ? 14 : 10, whiteSpace: 'nowrap', color }}>{fmt(val)}</td>
+            <td style={{ textAlign: 'right', fontWeight: 800, fontSize: last ? 16 : 14, paddingTop: last ? 14 : 10, whiteSpace: 'nowrap', color }}>{val < 0 ? `(${fmt(-val)})` : fmt(val)}</td>
           </tr>
         )
+        const ratio = v => (v == null ? '—' : `${v.toFixed(2)} : 1`)
         return (
-          <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+          <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, alignItems: 'start' }}>
             <Card>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20, paddingBottom: 16, borderBottom: '2px solid #0d1b2a' }}>
                 <div>
@@ -830,38 +950,57 @@ export default function Accounting() {
               </div>
               <table className="is-table"><tbody>
                 <Heading first>ASSETS</Heading>
+                <SubHeading>Current assets</SubHeading>
                 <Line label="Bank" sub={bankSub} val={assets.bank} />
                 <Line label="Cash in hand" sub="What the Cash page expects in the drawer" val={assets.cash} />
                 <Line label="Owed by customers" sub={assets.receivable > 0 ? `${plural(detail.owedCount, 'delivered order line', 'delivered order lines')} not paid yet` : 'Every delivered order is paid'} val={assets.receivable} />
-                {assets.prepaid > 0.005 && <Line label="Paid to suppliers, goods not in yet" sub={`${plural(detail.prepaidCount, 'order', 'orders')} paid for that haven't arrived, or paid over the bill`} val={assets.prepaid} />}
+                {assets.adHeld > 0.005 && <Line label="Money in ad accounts, not spent yet" sub={`Top-ups no campaign has used yet${st.ad.heldUsd > 0.005 ? ` ($${money2(st.ad.heldUsd)})` : ''} — it becomes a cost as campaigns run`} val={assets.adHeld} />}
+                {assets.prepaid > 0.005 && <Line label="Paid to suppliers, goods not in yet" sub={`${plural(detail.prepaidCount, 'order', 'orders')} paid for that ${detail.prepaidCount === 1 ? "hasn't" : "haven't"} arrived, or paid over the bill`} val={assets.prepaid} />}
                 <Line label="Stock (at cost)" sub={`${plural(detail.stockedCount, 'product', 'products')} in stock × cost price`} val={assets.inventory} />
+                <Subtotal label="Total current assets" val={assets.current} />
+                <SubHeading>Long-term assets</SubHeading>
+                <tr><td style={{ paddingLeft: 24, color: '#aaa', fontSize: 12 }}>None — equipment is counted as a cost when it's bought</td><td style={{ textAlign: 'right', color: '#aaa' }}>—</td></tr>
                 <Total label="TOTAL ASSETS" val={assets.total} color={green} />
 
                 <Heading>LIABILITIES</Heading>
+                <SubHeading>Due within a year</SubHeading>
                 <Line label="Owed to suppliers" sub={liabilities.payable > 0.005 ? `${plural(detail.payableCount, 'received order', 'received orders')} not fully paid` : 'Every received order is paid'} val={liabilities.payable} color={liabilities.payable > 0.005 ? red : undefined} />
-                <Line label="Loans still to repay" sub={detail.loanRows.length ? `${detail.loanRows.map(l => l.lender).join(', ')} · the amount borrowed, not future profit` : 'No loans owing'} val={liabilities.loans} color={liabilities.loans > 0.005 ? red : undefined} />
+                {liabilities.loans > 0.005 && <Line label="Loans — next 12 months" sub={`${detail.loanRows.map(l => l.lender).join(', ')} · what the next twelve instalments pay off, without their profit`} val={liabilities.loansCurrent} color={red} />}
+                {liabilities.adUnmatched > 0.005 && <Line label="Ad spend not matched to a top-up" sub="Campaigns spent more than the top-ups recorded — add the missing top-up in Ads & Campaigns" val={liabilities.adUnmatched} color={red} />}
+                <Subtotal label="Total due within a year" val={liabilities.current} />
+                <SubHeading>Long-term</SubHeading>
+                {liabilities.loansLong > 0.005
+                  ? <Line label="Loans — after 12 months" sub="The rest of the amount borrowed, not future profit" val={liabilities.loansLong} color={red} />
+                  : <tr><td style={{ paddingLeft: 24, color: '#aaa', fontSize: 12 }}>{liabilities.loans > 0.005 ? 'None — the loans are paid off within the year' : 'No loans owing'}</td><td style={{ textAlign: 'right', color: '#aaa' }}>—</td></tr>}
                 <Total label="TOTAL LIABILITIES" val={liabilities.total} color={red} />
 
                 <Heading>EQUITY</Heading>
-                <Line label="Profit kept" sub="All profit to date, from the Income Statement (All time)" val={equity.profit} />
-                <Line label="Owner's money & earlier trading" sub="Not recorded anywhere, so it's what's left: money you put in and trading from before the system, less anything taken out" val={equity.owner} />
+                <Line label="Owner's money & earlier trading" sub="Not recorded anywhere, so it's what's left: money you put in and trading from before the system" val={equity.owner} />
+                <Line label="Profit kept" sub="Net profit to date, from the Income Statement (All time)" val={equity.profit} />
+                {equity.personal > 0.005 && <Line label="Less taken out for personal use" sub="Personal use costs, all time" val={-equity.personal} />}
                 <Total label="TOTAL EQUITY" val={equity.total} color={equity.total >= 0 ? green : red} last />
               </tbody></table>
               <div style={{ marginTop: 16, padding: '8px 12px', background: '#f8f7f4', borderRadius: 8, fontSize: 11, color: '#999', textAlign: 'center' }}>
-                Assets {fmt(assets.total)} − Liabilities {fmt(liabilities.total)} = Equity {fmt(equity.total)}
+                Assets {amt(assets.total)} − Liabilities {amt(liabilities.total)} = Equity {amt(equity.total)}
               </div>
             </Card>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {[
-                { label: 'Total Assets', val: assets.total, color: green },
-                { label: 'Total Liabilities', val: liabilities.total, color: red },
-                { label: 'Net Worth', val: equity.total, color: equity.total >= 0 ? green : red },
-              ].map((m, i) => (
-                <div key={i} style={{ background: '#fff', borderRadius: 12, padding: '16px 20px', border: '1px solid #eee' }}>
-                  <div style={{ fontSize: 11, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 4 }}>{m.label}</div>
-                  <div style={{ fontSize: 22, fontWeight: 800, color: m.color }}>{fmt(m.val)}</div>
-                </div>
-              ))}
+              <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                {[
+                  { label: 'Total Assets', val: minus(assets.total), color: green },
+                  { label: 'Total Liabilities', val: minus(liabilities.total), color: red },
+                  { label: 'Net Worth', val: minus(equity.total), color: equity.total >= 0 ? green : red },
+                  { label: 'Working capital', val: minus(ratios.workingCapital), color: ratios.workingCapital >= 0 ? green : red, sub: 'Current assets − what\'s due within a year' },
+                  { label: 'Current ratio', val: ratio(ratios.current), color: ratios.current == null || ratios.current >= 1 ? '#0d1b2a' : red, sub: 'Above 1 : 1 means you can cover the year\'s bills' },
+                  { label: 'Quick ratio', val: ratio(ratios.quick), color: ratios.quick == null || ratios.quick >= 1 ? '#0d1b2a' : '#b26a00', sub: 'The same without stock — money you can reach fast' },
+                ].map((m, i) => (
+                  <div key={i} style={{ background: '#fff', borderRadius: 12, padding: '14px 18px', border: '1px solid #eee' }}>
+                    <div style={{ fontSize: 11, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 4 }}>{m.label}</div>
+                    <div style={{ fontSize: 19, fontWeight: 800, color: m.color, whiteSpace: 'nowrap' }}>{m.val}</div>
+                    {m.sub && <div style={{ fontSize: 11, color: '#aaa', marginTop: 3, lineHeight: 1.4 }}>{m.sub}</div>}
+                  </div>
+                ))}
+              </div>
               {assets.bank < 0 && (
                 <div style={{ background: '#FFF8E1', borderRadius: 12, padding: '14px 18px', border: '1px solid #FFE082', fontSize: 12, color: '#7a5a00', lineHeight: 1.5, display: 'flex', gap: 10 }}>
                   <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
@@ -871,8 +1010,10 @@ export default function Accounting() {
               <div style={{ background: '#fff', borderRadius: 12, padding: '16px 20px', border: '1px solid #eee', fontSize: 12, color: '#555', lineHeight: 1.55 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: '#0d1b2a', marginBottom: 8 }}><Info size={14} /> How it's worked out</div>
                 <div style={{ marginBottom: 6 }}><b>Bank</b> — {detail.anchor ? 'the closing balance of your last saved bank reconciliation, then everything since that isn\'t ticked off yet: paid orders, loans and cash banked in; costs, supplier payments and loan repayments out.' : 'paid orders, loans and cash banked in; costs, supplier payments and loan repayments out.'} Counted the same way as on the Reconciliation page.</div>
+                <div style={{ marginBottom: 6 }}><b>Ad accounts</b> — dollars bought with a top-up sit in the ad account until a campaign spends them, so they're still yours until then.</div>
                 <div style={{ marginBottom: 6 }}><b>Suppliers</b> — each batch order (with its freight and fees) against what you've paid on it. Unpaid orders still on their way aren't owed yet.</div>
-                <div style={{ marginBottom: 6 }}><b>Profit kept</b> — sales less what they cost, your expenses and loan profit, since the start ({fmt(detail.pl.revenue)} − {fmt(detail.pl.cogs)} − {fmt(detail.pl.costs)} − {fmt(detail.pl.finance)}).</div>
+                <div style={{ marginBottom: 6 }}><b>Loans</b> — split by the monthly instalment: what the next twelve pay off is due within a year, the rest is long-term.</div>
+                <div style={{ marginBottom: 6 }}><b>Profit kept</b> — net sales less what they cost, running costs and loan profit, since the start ({fmt(all.netSales)} − {fmt(all.costOfSales)} − {fmt(all.totalOpex)} − {fmt(all.finance)}{Math.abs(all.cashDiff) > 0.005 ? ` ${all.cashDiff >= 0 ? '+' : '−'} ${fmt(Math.abs(all.cashDiff))} cash counts` : ''}).</div>
                 <div><b>Owner's money</b> — the one figure nothing records, so it's whatever makes the sheet balance. If it looks wrong, something above is missing from the records.</div>
                 {periodFilter !== 'all' && <div style={{ marginTop: 10, color: '#999' }}>A balance sheet shows one day, so this is today's position whichever month is picked above.</div>}
               </div>
@@ -883,72 +1024,119 @@ export default function Accounting() {
 
       {/* ── CASH FLOW ── */}
       {activeTab === 'cashflow' && (() => {
-        const cashIn = delivered.reduce((s, o) => s + netOf(o), 0)
-        const cashOutExpenses = expenses.filter(e => inPeriod(e.expense_date)).reduce((s, e) => s + Number(e.amount || 0), 0)
-        const receivedPOs = purchaseOrders.filter(po => po.status === 'received' && inPeriod(po.order_date))
-        const cashOutPurchases = receivedPOs.filter(po => po.cost_type !== 'extra').reduce((s, po) => s + Number(po.total_cost || 0), 0)
-        const cashOutImportCosts = receivedPOs.filter(po => po.cost_type === 'extra').reduce((s, po) => s + Number(po.total_cost || 0), 0)
-        // Finance costs are cash out too, but they sit under financing rather than
-        // operating so the day-to-day trading picture stays clean.
-        const operatingCashFlow = cashIn - cashOutExpenses - cashOutImportCosts
-        const investingCashFlow = -cashOutPurchases
-        const financingCashFlow = loanReceived - loanRepaid
-        const netCashFlow = operatingCashFlow + investingCashFlow + financingCashFlow
-
-        const monthlyFlow = {}
-        delivered.forEach(o => { const m = o.order_date?.slice(0,7); if(m) { if(!monthlyFlow[m]) monthlyFlow[m]={in:0,out:0}; monthlyFlow[m].in += netOf(o) } })
-        expenses.forEach(e => { const m = e.expense_date?.slice(0,7); if(m) { if(!monthlyFlow[m]) monthlyFlow[m]={in:0,out:0}; monthlyFlow[m].out += Number(e.amount||0) } })
-        purchaseOrders.filter(po=>po.status==='received').forEach(po => { const m = po.order_date?.slice(0,7); if(m) { if(!monthlyFlow[m]) monthlyFlow[m]={in:0,out:0}; monthlyFlow[m].out += Number(po.total_cost||0) } })
-        loans.forEach(l => { const m = (l.received_date || l.taken_on || '').slice(0,7); if(m) { if(!monthlyFlow[m]) monthlyFlow[m]={in:0,out:0}; monthlyFlow[m].in += num(l.amount) } })
-        loanPays.forEach(p => { const m = (p.paid_on || '').slice(0,7); if(m) { if(!monthlyFlow[m]) monthlyFlow[m]={in:0,out:0}; monthlyFlow[m].out += num(p.amount) } })
-
+        const cf = st.cash
+        const red = '#c62828', green = '#1D9E75'
+        const startLabel = periodFilter === 'all' ? 'the start' : `1 ${new Date(periodFilter + '-01').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}`
+        const notes = {
+          customers: 'Paid orders, into the bank or the drawer, on the day they were paid',
+          suppliers: 'Payments on supplier orders — buying stock is part of trading',
+          ads: 'Top-ups into ad accounts when paid, whatever month a campaign spends them',
+          running: 'Every other cost, equipment included',
+          interest: 'The profit part of loan repayments',
+          principal: 'The part of repayments that pays the loan down',
+        }
+        const Line = ({ k }) => {
+          const v = cf.lines[k]
+          if (Math.abs(v) < 0.005 && !['customers', 'suppliers', 'running'].includes(k)) return null
+          return (
+            <tr>
+              <td style={{ paddingLeft: 24 }}>
+                {CASH_LINES[k].label}
+                {notes[k] && <div style={{ fontSize: 11, color: '#999', marginTop: 2, lineHeight: 1.4 }}>{notes[k]}</div>}
+              </td>
+              <td style={{ textAlign: 'right', verticalAlign: 'top', whiteSpace: 'nowrap', fontWeight: 500, color: v > 0.004 ? green : v < -0.004 ? red : '#999' }}>{v < -0.004 ? `(${fmt(-v)})` : fmt(v)}</td>
+            </tr>
+          )
+        }
+        const Sub = ({ label, v }) => (
+          <tr style={{ borderTop: '1px solid #eee' }}>
+            <td style={{ fontWeight: 700 }}>{label}</td>
+            <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap', color: v >= 0 ? green : red }}>{v < 0 ? `(${fmt(-v)})` : fmt(v)}</td>
+          </tr>
+        )
+        const Head = ({ children }) => <tr><td style={{ fontWeight: 700, color: '#0d1b2a', paddingTop: 20 }}>{children}</td><td></td></tr>
+        const opKeys = Object.keys(CASH_LINES).filter(k => CASH_LINES[k].section === 'operating')
+        const finKeys = Object.keys(CASH_LINES).filter(k => CASH_LINES[k].section === 'financing')
+        // Today's bank and cash on the Balance Sheet, to tie the two together
+        const showsToday = periodFilter === 'all' || periodFilter >= toLocalISO(new Date()).slice(0, 7)
+        let tie = null
+        if (showsToday) {
+          const bs = buildBalanceSheet({ orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, reconciliations: recons, settledIds })
+          tie = { onSheet: bs.assets.bank + bs.assets.cash, gap: bs.assets.bank + bs.assets.cash - cf.close.total }
+        }
         return (
-          <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+          <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, alignItems: 'start' }}>
             <Card>
-              <div style={{ marginBottom: 20, paddingBottom: 16, borderBottom: '2px solid #0d1b2a' }}>
+              <div style={{ marginBottom: 12, paddingBottom: 16, borderBottom: '2px solid #0d1b2a' }}>
                 <div style={{ fontSize: 17, fontWeight: 800, color: '#0d1b2a' }}>{companyName}</div>
                 <div style={{ fontSize: 13, color: '#555', marginTop: 2 }}>Cash Flow Statement</div>
-                <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>{periodLabel}</div>
+                <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>{periodLabel} · money that actually moved, in the bank and the drawer</div>
               </div>
               <table className="is-table"><tbody>
-                <tr><td style={{ fontWeight: 700, color: '#0d1b2a' }}>OPERATING ACTIVITIES</td><td></td></tr>
-                <tr><td style={{ paddingLeft: 24 }}>Cash received from customers</td><td style={{ textAlign: 'right', color: '#1D9E75', fontWeight: 500 }}>{fmt(cashIn)}</td></tr>
-                <tr><td style={{ paddingLeft: 24 }}>Cash paid for expenses</td><td style={{ textAlign: 'right', color: '#c62828', fontWeight: 500 }}>({fmt(cashOutExpenses)})</td></tr>
-                {cashOutImportCosts > 0 && <tr><td style={{ paddingLeft: 24 }}>Import &amp; handling costs</td><td style={{ textAlign: 'right', color: '#c62828', fontWeight: 500 }}>({fmt(cashOutImportCosts)})</td></tr>}
-                <tr style={{ borderTop: '1px solid #eee' }}><td style={{ fontWeight: 700 }}>Net Operating Cash Flow</td><td style={{ textAlign: 'right', fontWeight: 700, color: operatingCashFlow >= 0 ? '#1D9E75' : '#c62828' }}>{fmt(operatingCashFlow)}</td></tr>
-                <tr><td style={{ fontWeight: 700, color: '#0d1b2a', paddingTop: 20 }}>INVESTING ACTIVITIES</td><td></td></tr>
-                <tr><td style={{ paddingLeft: 24 }}>Purchase of inventory</td><td style={{ textAlign: 'right', color: '#c62828', fontWeight: 500 }}>({fmt(cashOutPurchases)})</td></tr>
-                <tr style={{ borderTop: '1px solid #eee' }}><td style={{ fontWeight: 700 }}>Net Investing Cash Flow</td><td style={{ textAlign: 'right', fontWeight: 700, color: '#c62828' }}>{fmt(Math.abs(investingCashFlow))}</td></tr>
-                {(loanReceived > 0 || loanRepaid > 0) && (
-                  <>
-                    <tr><td style={{ fontWeight: 700, color: '#0d1b2a', paddingTop: 20 }}>FINANCING ACTIVITIES</td><td></td></tr>
-                    {loanReceived > 0 && <tr><td style={{ paddingLeft: 24 }}>Loans received</td><td style={{ textAlign: 'right', color: '#1D9E75', fontWeight: 500 }}>{fmt(loanReceived)}</td></tr>}
-                    {loanPrincipalRepaid > 0 && <tr><td style={{ paddingLeft: 24 }}>Loan principal repaid</td><td style={{ textAlign: 'right', color: '#c62828', fontWeight: 500 }}>({fmt(loanPrincipalRepaid)})</td></tr>}
-                    {financeCost > 0 && <tr><td style={{ paddingLeft: 24 }}>Loan profit / interest paid</td><td style={{ textAlign: 'right', color: '#c62828', fontWeight: 500 }}>({fmt(financeCost)})</td></tr>}
-                    <tr style={{ borderTop: '1px solid #eee' }}><td style={{ fontWeight: 700 }}>Net Financing Cash Flow</td><td style={{ textAlign: 'right', fontWeight: 700, color: financingCashFlow >= 0 ? '#1D9E75' : '#c62828' }}>{fmt(financingCashFlow)}</td></tr>
-                  </>
-                )}
-                <tr style={{ borderTop: '3px double #0d1b2a' }}><td style={{ fontWeight: 800, fontSize: 15, paddingTop: 14 }}>NET CASH FLOW</td><td style={{ textAlign: 'right', fontWeight: 800, fontSize: 16, paddingTop: 14, color: netCashFlow >= 0 ? '#1D9E75' : '#c62828' }}>{fmt(netCashFlow)}</td></tr>
+                <tr><td style={{ fontWeight: 700, color: '#0d1b2a' }}>TRADING (OPERATING)</td><td></td></tr>
+                {opKeys.map(k => <Line key={k} k={k} />)}
+                <Sub label="Net cash from trading" v={cf.operating} />
+                <Head>INVESTING</Head>
+                <tr><td style={{ paddingLeft: 24, color: '#aaa', fontSize: 12 }}>None — equipment is counted as a running cost</td><td style={{ textAlign: 'right', color: '#aaa' }}>—</td></tr>
+                <Head>FINANCING</Head>
+                {finKeys.map(k => <Line key={k} k={k} />)}
+                {finKeys.every(k => Math.abs(cf.lines[k]) < 0.005) && <tr><td style={{ paddingLeft: 24, color: '#aaa', fontSize: 12 }}>No loans or money taken out</td><td style={{ textAlign: 'right', color: '#aaa' }}>—</td></tr>}
+                <Sub label="Net cash from financing" v={cf.financing} />
+                <tr style={{ borderTop: '3px double #0d1b2a' }}>
+                  <td style={{ fontWeight: 800, fontSize: 15, paddingTop: 14 }}>NET CHANGE IN CASH</td>
+                  <td style={{ textAlign: 'right', fontWeight: 800, fontSize: 16, paddingTop: 14, whiteSpace: 'nowrap', color: cf.net >= 0 ? green : red }}>{cf.net < 0 ? `(${fmt(-cf.net)})` : fmt(cf.net)}</td>
+                </tr>
+                <tr><td style={{ paddingLeft: 12, color: '#555' }}>Bank + cash at {startLabel}</td><td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: '#555' }}>{amt(cf.open.total)}</td></tr>
+                <tr style={{ borderTop: '1px solid #ddd' }}>
+                  <td style={{ fontWeight: 700, paddingLeft: 12 }}>
+                    Bank + cash at the end
+                    <div style={{ fontSize: 11, color: '#999', fontWeight: 400, marginTop: 2 }}>Bank {amt(cf.close.bank)} · drawer {amt(cf.close.cash)}</div>
+                  </td>
+                  <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap', verticalAlign: 'top', color: cf.close.total < 0 ? red : undefined }}>{amt(cf.close.total)}</td>
+                </tr>
               </tbody></table>
+              {tie && Math.abs(tie.gap) > 0.5 && (
+                <div style={{ marginTop: 14, padding: '10px 12px', background: '#f8f7f4', borderRadius: 8, fontSize: 11.5, color: '#777', lineHeight: 1.5 }}>
+                  The Balance Sheet shows {amt(tie.onSheet)} in the bank and drawer today, {fmt(Math.abs(tie.gap))} {tie.gap > 0 ? 'more' : 'less'} than your records add up to. It starts from your last saved bank statement, so the gap is money the records don't show — usually money you put in yourself or trading from before the system.
+                </div>
+              )}
             </Card>
             <div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
+                {[
+                  { label: 'From trading', v: cf.operating },
+                  { label: 'Net change', v: cf.net },
+                ].map(m => (
+                  <div key={m.label} style={{ background: '#fff', borderRadius: 12, padding: '14px 18px', border: '1px solid #eee' }}>
+                    <div style={{ fontSize: 11, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 4 }}>{m.label}</div>
+                    <div style={{ fontSize: 19, fontWeight: 800, color: m.v >= 0 ? green : red, whiteSpace: 'nowrap' }}>{m.v < 0 ? '−' : ''}{fmt(Math.abs(m.v))}</div>
+                  </div>
+                ))}
+              </div>
+              {inc.netProfit !== 0 && (
+                <div style={{ background: '#fff', borderRadius: 12, padding: '14px 18px', border: '1px solid #eee', fontSize: 12, color: '#555', lineHeight: 1.55, marginBottom: 16 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, color: '#0d1b2a', marginBottom: 6 }}><Info size={14} /> Profit isn't cash</div>
+                  Net profit for {periodFilter === 'all' ? 'all time' : periodLabel} is <b style={{ color: inc.netProfit >= 0 ? green : red }}>{amt(inc.netProfit)}</b>; trading {cf.operating >= 0 ? 'brought in' : 'used'} <b style={{ color: cf.operating >= 0 ? green : red }}>{fmt(Math.abs(cf.operating))}</b>.
+                  The gap is timing: stock bought before it sells, orders paid before or after delivery, and ad money paid in before campaigns spend it.
+                </div>
+              )}
               <h3 style={{ fontSize: 14, fontWeight: 700, color: '#0d1b2a', marginBottom: 14 }}>Monthly cash flow</h3>
-              {Object.entries(monthlyFlow).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,6).map(([m, flow]) => {
+              {cf.monthly.slice(0, 6).map(([m, flow]) => {
                 const net = flow.in - flow.out
                 return (
                   <div key={m} style={{ background: '#fff', borderRadius: 10, border: '1px solid #eee', padding: '12px 16px', marginBottom: 10 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                      <span style={{ fontWeight: 600, fontSize: 13 }}>{new Date(m+'-01').toLocaleDateString('en',{month:'long',year:'numeric'})}</span>
-                      <span style={{ fontWeight: 700, color: net >= 0 ? '#1D9E75' : '#c62828' }}>{net >= 0 ? '+' : ''}{fmt(net)}</span>
+                      <span style={{ fontWeight: 600, fontSize: 13 }}>{new Date(m + '-01').toLocaleDateString('en', { month: 'long', year: 'numeric' })}</span>
+                      <span style={{ fontWeight: 700, color: net >= 0 ? green : red }}>{net >= 0 ? '+' : '−'}{fmt(Math.abs(net))}</span>
                     </div>
                     <div style={{ display: 'flex', gap: 16, fontSize: 12 }}>
-                      <span style={{ color: '#1D9E75' }}>▲ {fmt(flow.in)}</span>
-                      <span style={{ color: '#c62828' }}>▼ {fmt(flow.out)}</span>
+                      <span style={{ color: green }}>▲ {fmt(flow.in)}</span>
+                      <span style={{ color: red }}>▼ {fmt(flow.out)}</span>
                     </div>
                   </div>
                 )
               })}
-              {Object.keys(monthlyFlow).length === 0 && <p style={{ color: '#aaa', fontSize: 13 }}>No cash flow data yet.</p>}
+              {cf.monthly.length === 0 && <p style={{ color: '#aaa', fontSize: 13 }}>No cash flow data yet.</p>}
             </div>
           </div>
         )
@@ -1173,7 +1361,7 @@ export default function Accounting() {
             {[
               { title: 'Business Summary', desc: 'One-page sheet: performance, cashflow, inventory, shipment & forecast', icon: '📊', action: () => exportBusinessSummary(undefined, undefined, MVR_RATE), label: 'Download Excel' },
               { title: 'MIRA Schedule 2 — Financial Position', desc: 'The official MIRA balance-sheet form, auto-filled with your inventory, cash, receivables, payables, loans & equity. Review & add your TIN before filing.', icon: '🏛️', action: downloadFinancialPosition, label: 'Download PDF' },
-              { title: 'Income Statement', desc: 'Revenue, costs, gross & net profit', icon: '📄', action: downloadIncomeStatementCSV, label: 'Download CSV', secondary: printIncomeStatement, secondaryLabel: 'Print / PDF' },
+              { title: 'Income Statement', desc: 'Sales, cost of sales, running costs & profit — a month is compared with the one before', icon: '📄', action: downloadIncomeStatementCSV, label: 'Download CSV', secondary: printIncomeStatement, secondaryLabel: 'Print / PDF' },
               { title: 'Monthly Cost Report', desc: 'Costs broken down by category per month', icon: '📅', action: downloadMonthlyCostsCSV, label: 'Download CSV' },
               { title: 'General Journal', desc: 'All double-entry accounting records', icon: '📖', action: downloadJournalCSV, label: 'Download CSV' },
               { title: 'Orders Report', desc: 'All sales orders with details', icon: '🛒', action: downloadOrdersCSV, label: 'Download CSV' },

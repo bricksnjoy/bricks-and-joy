@@ -13,26 +13,34 @@
 //   Stock          — what's on the shelf, at cost
 //   Suppliers      — each order's value against what's been paid on it
 //   Loans          — the amount borrowed still to repay
-//   Profit kept    — the Income Statement, all time
+//   Ad accounts    — dollars bought for ads that no campaign has spent yet
+//   Profit kept    — the Income Statement, all time (lib/statements.js)
+//   Personal use   — money taken out, which is not a cost of the shop
 //
 // Owner's money is the one figure nothing records, so it is what's left over —
 // shown as its own line, said plainly, rather than hidden inside profit.
+//
+// Assets and liabilities are split into what turns into cash (or falls due)
+// within a year and what doesn't. Equipment is counted as a cost when bought, so
+// there are no long-term assets; a loan is split by its instalments.
 
-import { netOf, isRevenue, costOfRow } from './money'
+import { netOf } from './money'
 
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 // A plain date stays as it is; a timestamp becomes the local calendar day,
 // the same way Reconciliation reads it.
-const dayOf = v => {
+export const dayOf = v => {
   if (!v) return ''
   const s = String(v)
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
   const d = new Date(s)
   return isNaN(d) ? '' : isoOf(d)
 }
-const isPaid = o => o.payment_status === 'paid' || o.payment_status === 'partial'
-const isCashMethod = o => /cash/i.test(o.payment_method || '')
+export const isPaid = o => o.payment_status === 'paid' || o.payment_status === 'partial'
+export const isCashMethod = o => /cash/i.test(o.payment_method || '')
+// A returned order still took the money in; its refund is a cost of its own
+const tookMoney = o => o.status !== 'cancelled' || num(o.refund_amount) > 0
 
 /**
  * The profit (interest) part of one loan repayment. Payments recorded before
@@ -44,6 +52,29 @@ export function financeCostOf(p, loans = []) {
   const payable = num(l?.total_payable) || num(l?.amount)
   const share = payable > 0 ? Math.max(0, payable - num(l?.amount)) / payable : 0
   return num(p.amount) * share
+}
+
+/**
+ * How much of a loan's amount the next twelve instalments pay off. A loan with
+ * no instalment or term set is all due within the year; months still in the
+ * grace period pay nothing.
+ */
+function dueWithinYear(l, today) {
+  const amount = num(l.amount)
+  const payable = num(l.total_payable) || amount
+  let perMonth = null
+  if (num(l.monthly_payment) > 0) perMonth = num(l.monthly_payment) * (payable > 0 ? amount / payable : 1)
+  else if (num(l.tenure_months) > 0) perMonth = amount / num(l.tenure_months)
+  if (perMonth == null) return Infinity
+  let months = 12
+  const from = dayOf(l.received_date || l.taken_on)
+  if (from && num(l.grace_months) > 0) {
+    const d = new Date(from + 'T00:00:00')
+    const graceEnd = new Date(d.getFullYear(), d.getMonth() + num(l.grace_months), d.getDate())
+    const left = (graceEnd.getFullYear() - today.getFullYear()) * 12 + (graceEnd.getMonth() - today.getMonth())
+    months = Math.max(0, Math.min(12, 12 - Math.max(0, left)))
+  }
+  return perMonth * months
 }
 
 /** The part of a repayment that pays the debt down. */
@@ -74,22 +105,11 @@ export function bankEntries({ orders = [], expenses = [], supplierPayments = [],
 
 /** What the Cash page expects in the drawer. */
 export function cashInHand({ orders = [], expenses = [], cashMoves = [] }) {
-  const sales = orders.filter(o => isCashMethod(o) && isPaid(o) && o.status !== 'cancelled').reduce((s, o) => s + netOf(o), 0)
+  const sales = orders.filter(o => isCashMethod(o) && isPaid(o) && tookMoney(o)).reduce((s, o) => s + netOf(o), 0)
   const costs = expenses.filter(e => (e.paid_from || 'bank') === 'cash').reduce((s, e) => s + num(e.amount), 0)
   const banked = cashMoves.filter(m => m.kind === 'banked').reduce((s, m) => s + num(m.amount), 0)
   const adjust = cashMoves.filter(m => m.kind === 'adjustment').reduce((s, m) => s + num(m.amount), 0)
   return sales - costs - banked + adjust
-}
-
-/** Profit to date, the way the Income Statement works it out over all time. */
-export function profitToDate({ orders = [], products = [], expenses = [], loans = [], loanPays = [] }) {
-  const costById = {}
-  products.forEach(p => { costById[p.id] = num(p.cost_price) })
-  const revenue = orders.filter(isRevenue).reduce((s, o) => s + netOf(o), 0)
-  const cogs = orders.filter(o => o.status === 'delivered').reduce((s, o) => s + costOfRow(o, costById), 0)
-  const costs = expenses.reduce((s, e) => s + num(e.amount), 0)
-  const finance = loanPays.reduce((s, p) => s + financeCostOf(p, loans), 0)
-  return { revenue, cogs, costs, finance, profit: revenue - cogs - costs - finance }
 }
 
 /**
@@ -97,8 +117,11 @@ export function profitToDate({ orders = [], products = [], expenses = [], loans 
  *                loans, loanPays, cashMoves, reconciliations, settledIds }
  *              settledIds: book ids settled in Reconciliation as never reaching
  *              this bank (paid personally, from another account, given away…)
+ * @param books { profit, personal, adHeld, adUnmatched, pl } from the Income
+ *              Statement and ad ledger (lib/statements.js)
+ * @param today the day the sheet is drawn up for, for splitting loans
  */
-export function buildBalanceSheet(data) {
+export function buildBalanceSheet(data, books = {}, today = new Date()) {
   const {
     orders = [], products = [], purchaseOrders = [], supplierPayments = [],
     loans = [], loanPays = [], reconciliations = [], settledIds = [],
@@ -167,23 +190,40 @@ export function buildBalanceSheet(data) {
   // ── Loans: what was borrowed and not yet paid back ───────────────────────
   // Future profit on a loan isn't owed until its instalment falls due, and it
   // reaches the books as a cost when it's paid — so only the amount borrowed
-  // counts here.
+  // counts here. The part the next twelve instalments pay off is due within the
+  // year; the rest is long-term.
   const loanRows = loans.map(l => {
     const repaid = loanPays.filter(p => p.loan_id === l.id).reduce((s, p) => s + principalOf(p, loans), 0)
-    return { lender: l.lender || 'Lender', owed: Math.max(0, num(l.amount) - repaid) }
+    const owed = Math.max(0, num(l.amount) - repaid)
+    return { lender: l.lender || 'Lender', owed, dueInYear: Math.min(owed, dueWithinYear(l, today)) }
   }).filter(l => l.owed > 0.005)
   const loansOwed = loanRows.reduce((s, l) => s + l.owed, 0)
+  const loansCurrent = loanRows.reduce((s, l) => s + l.dueInYear, 0)
+  const loansLong = loansOwed - loansCurrent
 
-  const totalAssets = bank + cash + receivable + prepaid + inventory
-  const totalLiabilities = payable + loansOwed
+  // ── Ad accounts ──────────────────────────────────────────────────────────
+  const adHeld = num(books.adHeld)
+  const adUnmatched = num(books.adUnmatched)
+
+  const currentAssets = bank + cash + receivable + adHeld + prepaid + inventory
+  const totalAssets = currentAssets
+  const currentLiabilities = payable + adUnmatched + loansCurrent
+  const totalLiabilities = currentLiabilities + loansLong
   const netWorth = totalAssets - totalLiabilities
-  const pl = profitToDate(data)
-  const ownerMoney = netWorth - pl.profit
+  const profit = num(books.profit)
+  const personal = num(books.personal)
+  // Owner's money + profit kept − taken out = what the shop is worth
+  const ownerMoney = netWorth - profit + personal
 
   return {
-    assets: { bank, cash, receivable, prepaid, inventory, total: totalAssets },
-    liabilities: { payable, loans: loansOwed, total: totalLiabilities },
-    equity: { profit: pl.profit, owner: ownerMoney, total: netWorth },
+    assets: { bank, cash, receivable, adHeld, prepaid, inventory, current: currentAssets, total: totalAssets },
+    liabilities: { payable, adUnmatched, loansCurrent, loansLong, loans: loansOwed, current: currentLiabilities, total: totalLiabilities },
+    equity: { owner: ownerMoney, profit, personal, total: netWorth },
+    ratios: {
+      workingCapital: currentAssets - currentLiabilities,
+      current: currentLiabilities > 0.005 ? currentAssets / currentLiabilities : null,
+      quick: currentLiabilities > 0.005 ? (currentAssets - inventory) / currentLiabilities : null,
+    },
     detail: {
       anchor: anchor ? { account: anchor.account || 'Bank', date: dayOf(anchor.period_end), closing: num(anchor.closing_balance) } : null,
       moneyIn, moneyOut,
@@ -191,7 +231,7 @@ export function buildBalanceSheet(data) {
       stockedCount: stocked.length,
       payableCount, prepaidCount,
       loanRows,
-      pl,
+      pl: books.pl || null,
     },
   }
 }

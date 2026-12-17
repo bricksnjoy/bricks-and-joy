@@ -10,11 +10,12 @@ const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n }
 const money = n => `MVR ${num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const money0 = n => `MVR ${Math.round(num(n)).toLocaleString('en-US')}`
 
-// What counts as cash coming in: a sale actually settled in cash.
+// What counts as cash coming in: a sale actually settled in cash. A sale later
+// returned still brought the cash in — the refund going out is its own cost.
 const isCashSale = o =>
   /cash/i.test(o.payment_method || '') &&
   (o.payment_status === 'paid' || o.payment_status === 'partial') &&
-  o.status !== 'cancelled'
+  (o.status !== 'cancelled' || (Number(o.refund_amount) || 0) > 0)
 
 export default function Cash() {
   const [orders, setOrders] = useState([])
