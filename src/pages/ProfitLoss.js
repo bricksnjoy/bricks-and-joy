@@ -5,13 +5,17 @@ import { PageHeader, Card, Spinner } from '../components/UI'
 import { FinancialBusiness } from '../components/BusinessSections'
 import { exportBusinessSummary } from '../lib/business'
 import { downloadMiraSchedule2, getMiraTin } from '../lib/miraSchedule2'
-import { FileText, BookOpen, Calendar, Download, TrendingUp, Receipt, CheckCircle, AlertTriangle, Info, Table2 } from 'lucide-react'
+import { FileText, BookOpen, Calendar, Download, TrendingUp, Receipt, CheckCircle, AlertTriangle, Info, Table2, ListChecks, ArrowRight, ChevronDown } from 'lucide-react'
 import { toLocalISO } from '../lib/dates'
 import { netOf, discountOf, isRevenue, costOfRow } from '../lib/money'
 import { buildStatements, priorMonth, CASH_LINES } from '../lib/statements'
 import { buildBalanceSheet } from '../lib/balanceSheet'
 import { readLocalSettled } from '../lib/reconStore'
 import { useUsdRate, validRate } from '../lib/fx'
+import { buildChecklist } from '../lib/booksChecklist'
+import { getLock, blockedByLock } from '../lib/periodLock'
+import { logAudit } from '../lib/audit'
+import { COST_CATEGORY_NAMES } from '../lib/costCategories'
 
 const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n }
 
@@ -36,6 +40,10 @@ export default function Accounting() {
   // Ad campaigns, so advertising counts in the month a campaign ran
   const [campaigns, setCampaigns] = useState([])
   const [campaignMonths, setCampaignMonths] = useState([])
+  // Closed-books date, for the checklist
+  const [lockInfo, setLockInfo] = useState({})
+  const [openChecks, setOpenChecks] = useState({})
+  const [refileErr, setRefileErr] = useState('')
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('income')
   const [gstSettings, setGstSettings] = useState(() => {
@@ -79,6 +87,7 @@ export default function Accounting() {
     setRecons(rc.data || [])
     setCampaigns(ac.data || [])
     setCampaignMonths(am.data || [])
+    getLock({ force: true }).then(l => setLockInfo(l || {})).catch(() => {})
     // Settled entries live in Supabase, with a device copy from before they synced
     setSettledIds([...new Set([...(st.data || []).map(r => r.book_id), ...Object.keys(readLocalSettled())])])
     setLoading(false)
@@ -105,6 +114,26 @@ export default function Accounting() {
   }, periodFilter), [orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, recons, settledIds, campaigns, campaignMonths, periodFilter])
   const inc = st.income
   const prev = st.prior
+
+  // ── Books checklist: gaps in the records that put the figures off ──
+  const checks = useMemo(() => buildChecklist({
+    orders, products, expenses, purchaseOrders, loans, loanPays, cashMoves,
+    reconciliations: recons, campaigns, campaignMonths,
+  }, st.ledger, lockInfo), [orders, products, expenses, purchaseOrders, loans, loanPays, cashMoves, recons, campaigns, campaignMonths, st.ledger, lockInfo])
+  const openChecksCount = checks.filter(c => !c.ok).length
+  const fixCount = checks.filter(c => !c.ok && c.level === 'fix').length
+  const goTo = page => window.dispatchEvent(new CustomEvent('bnj-navigate', { detail: page }))
+
+  // File a cost under the right kind, straight from the checklist
+  async function refile(e, category) {
+    if (!category || category === e.category) return
+    if (await blockedByLock(e.expense_date, { action: 'move this cost' })) return
+    setRefileErr('')
+    const { error } = await supabase.from('expenses').update({ category }).eq('id', e.id)
+    if (error) { setRefileErr(error.message); return }
+    logAudit('update', 'expense', `${category} · ${e.description}`, { category_from: e.category, category_to: category, amount: e.amount, expense_date: e.expense_date })
+    setExpenses(list => list.map(x => (x.id === e.id ? { ...x, category } : x)))
+  }
   const periodExp = expenses.filter(e => inPeriod(e.expense_date))
   const pctText = v => (v == null || !isFinite(v) ? '—' : `${v.toFixed(1)}%`)
 
@@ -591,12 +620,23 @@ export default function Accounting() {
         }
       />
 
+      {fixCount > 0 && activeTab !== 'checks' && (
+        <button onClick={() => setActiveTab('checks')} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', marginBottom: 14, background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 10, color: '#7a5a00', fontSize: 12.5, fontFamily: 'inherit', cursor: 'pointer', textAlign: 'left' }}>
+          <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+          <span style={{ flex: 1 }}><b>{fixCount} {fixCount === 1 ? 'gap' : 'gaps'} in your records</b> {fixCount === 1 ? 'puts' : 'put'} these figures off. See what's missing in the Books checklist.</span>
+          <ArrowRight size={15} style={{ flexShrink: 0 }} />
+        </button>
+      )}
+
       {/* Tabs */}
       <div className="acc-tabs">
-        {[['income', 'Income Statement', FileText], ['gst', 'GST / Tax', Receipt], ['balance', 'Balance Sheet', BookOpen], ['cashflow', 'Cash Flow', TrendingUp], ['sheet', 'Business Sheet', Table2], ['transactions', 'Transactions', Calendar], ['monthly', 'Monthly Reports', Calendar], ['journal', 'Journal', BookOpen], ['download', 'Download Documents', Download]].map(([id, label, Icon]) => (
+        {[['income', 'Income Statement', FileText], ['gst', 'GST / Tax', Receipt], ['balance', 'Balance Sheet', BookOpen], ['cashflow', 'Cash Flow', TrendingUp], ['sheet', 'Business Sheet', Table2], ['transactions', 'Transactions', Calendar], ['monthly', 'Monthly Reports', Calendar], ['journal', 'Journal', BookOpen], ['download', 'Download Documents', Download], ['checks', 'Books checklist', ListChecks]].map(([id, label, Icon]) => (
           <button key={id} className="acc-tab" onClick={() => setActiveTab(id)}
             style={{ background: activeTab === id ? '#fff' : 'transparent', color: activeTab === id ? '#0d1b2a' : '#888', boxShadow: activeTab === id ? '0 1px 4px rgba(0,0,0,0.1)' : 'none', fontWeight: activeTab === id ? 700 : 500 }}>
             <Icon size={14} /> {label}
+            {id === 'checks' && openChecksCount > 0 && (
+              <span style={{ minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, background: fixCount ? '#E24B4A' : '#FFA500', color: '#fff', fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{openChecksCount}</span>
+            )}
           </button>
         ))}
       </div>
@@ -1400,6 +1440,95 @@ export default function Accounting() {
         </>
       )}
       {activeTab === 'sheet' && <FinancialBusiness currency={currency} rate={MVR_RATE} />}
+
+      {/* ── BOOKS CHECKLIST ── */}
+      {activeTab === 'checks' && (() => {
+        const todo = checks.filter(c => !c.ok)
+        const done = checks.filter(c => c.ok)
+        const green = '#1D9E75', red = '#E24B4A', amber = '#E08A00'
+        const toggle = id => setOpenChecks(o => ({ ...o, [id]: !o[id] }))
+        const Row = ({ r, c }) => (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 0', borderTop: '1px solid #f3f3f3', fontSize: 12.5 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 600, color: '#0d1b2a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</div>
+              {r.sub && <div style={{ fontSize: 11.5, color: '#999', marginTop: 1 }}>{r.sub}</div>}
+            </div>
+            {r.amount != null && <div style={{ whiteSpace: 'nowrap', fontWeight: 600, color: '#555' }}>{fmt(r.amount)}</div>}
+            {c.refile && r.expense && (
+              <select aria-label={`Kind of cost for ${r.label}`} value="" onChange={ev => refile(r.expense, ev.target.value)}
+                style={{ padding: '6px 8px', border: '1px solid #ddd', borderRadius: 7, fontSize: 12, fontFamily: 'inherit', background: '#fff', maxWidth: 170 }}>
+                <option value="">Move to…</option>
+                {COST_CATEGORY_NAMES.filter(n => n !== 'Other').map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+            )}
+          </div>
+        )
+        const Item = ({ c }) => {
+          const open = !!openChecks[c.id]
+          const shown = open ? c.rows : c.rows.slice(0, c.refile ? 6 : 3)
+          const color = c.ok ? green : c.level === 'fix' ? red : amber
+          return (
+            <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #eee', borderLeft: `4px solid ${color}`, padding: '14px 18px' }}>
+              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                {c.ok ? <CheckCircle size={18} color={green} style={{ flexShrink: 0, marginTop: 1 }} /> : <AlertTriangle size={18} color={color} style={{ flexShrink: 0, marginTop: 1 }} />}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                    <div style={{ fontWeight: 700, fontSize: 14, color: '#0d1b2a' }}>
+                      {c.title}
+                      {!c.ok && <span style={{ marginLeft: 8, fontSize: 10.5, fontWeight: 700, color, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{c.level === 'fix' ? 'Figures off' : 'Tidy up'}</span>}
+                    </div>
+                    {!c.ok && c.amount != null && Math.abs(c.amount) > 0.005 && <div style={{ fontWeight: 700, fontSize: 13, color: '#555', whiteSpace: 'nowrap' }}>{c.amount < 0 ? `−${fmt(-c.amount)}` : fmt(c.amount)}</div>}
+                  </div>
+                  <div style={{ fontSize: 12.5, color: '#666', marginTop: 4, lineHeight: 1.5 }}>{c.detail}</div>
+                  {!c.ok && c.rows.length > 0 && (
+                    <div style={{ marginTop: 8 }}>
+                      {shown.map((r, i) => <Row key={r.id || i} r={r} c={c} />)}
+                      {c.rows.length > shown.length || open ? (
+                        <button onClick={() => toggle(c.id)} style={{ marginTop: 6, background: 'none', border: 'none', padding: 0, color: '#0d1b2a', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <ChevronDown size={13} style={{ transform: open ? 'rotate(180deg)' : 'none' }} /> {open ? 'Show fewer' : `Show all ${c.rows.length}`}
+                        </button>
+                      ) : null}
+                    </div>
+                  )}
+                  {!c.ok && (
+                    <button onClick={() => goTo(c.page)} style={{ marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', background: '#0d1b2a', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', fontWeight: 600 }}>
+                      Go to {c.pageLabel} <ArrowRight size={13} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )
+        }
+        return (
+          <div style={{ maxWidth: 860 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16, padding: '14px 18px', background: todo.length ? '#fff' : '#E8F5EF', border: '1px solid #eee', borderRadius: 12 }}>
+              <ListChecks size={22} color={todo.length ? '#0d1b2a' : green} style={{ flexShrink: 0 }} />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 800, fontSize: 15, color: '#0d1b2a' }}>
+                  {todo.length ? `${todo.length} ${todo.length === 1 ? 'thing' : 'things'} to sort out` : 'Your records are complete'}
+                  <span style={{ fontWeight: 500, fontSize: 12.5, color: '#999', marginLeft: 8 }}>{done.length} of {checks.length} checks passed</span>
+                </div>
+                <div style={{ fontSize: 12.5, color: '#777', marginTop: 3, lineHeight: 1.5 }}>
+                  The reports only add up what's recorded. Each check below looks for one kind of missing record, says what it does to the figures, and where to fix it. It updates as you fix things.
+                </div>
+              </div>
+            </div>
+            {refileErr && <div style={{ marginBottom: 12, padding: '10px 14px', background: '#FDECEA', borderRadius: 8, color: '#c62828', fontSize: 12.5 }}>Couldn't move that cost: {refileErr}</div>}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {todo.map(c => <Item key={c.id} c={c} />)}
+            </div>
+            {done.length > 0 && (
+              <>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#999', textTransform: 'uppercase', letterSpacing: '0.6px', margin: '22px 0 10px' }}>Done</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {done.map(c => <Item key={c.id} c={c} />)}
+                </div>
+              </>
+            )}
+          </div>
+        )
+      })()}
     </div>
   )
 }
