@@ -30,7 +30,7 @@
 // instead: hold it and feature it when its season comes.
 
 import { addDays, daysBetween, addMonths, isISODate } from './salesReport'
-import { forecastProducts, productKeyer, sumIndex } from './forecast'
+import { forecastProducts, productKeyer, sumIndex, monthlyHistory, learnSeason, finalSeason } from './forecast'
 import { netOf } from './money'
 
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
@@ -69,12 +69,13 @@ export const DEFAULT_PLAN = {
     { id: 'check', day: 1, kind: 'check', title: 'Check stock and sales', note: 'Count anything that looks wrong and correct it in Inventory, so the order starts from real numbers.' },
     { id: 'list', day: 3, kind: 'list', title: 'Settle the order list', note: 'Go through “What to order”, change any quantity, and send the list to suppliers for prices.' },
     { id: 'fx', day: 10, kind: 'fx', title: 'Convert MVR to dollars', note: 'Buy the dollars for suppliers who charge in USD.' },
-    { id: 'order', day: 12, kind: 'order', title: 'Pay and place the order', note: 'Pay the suppliers and create the batch order, so the stock shows as on its way.' },
+    { id: 'order', day: 12, kind: 'order', title: 'Pay and place the order', note: 'Check margins for each supplier, pay them and create the batch order, so the stock shows as on its way.' },
     { id: 'ship', day: 15, kind: 'plain', title: 'Book shipping', note: 'Confirm freight and put the expected arrival date on the batch order.' },
     { id: 'promo', day: 20, kind: 'promo', title: 'Promote slow stock', note: 'Toys not sold in 4 months: feature them, bundle them or mark them down.' },
   ],
   done: {},                // { 'YYYY-MM' cycle: { stepId: 'YYYY-MM-DD' } }
   snooze: {},              // { productId: 'YYYY-MM-DD' } promotion alerts put off until then
+  checks: {},              // { 'YYYY-MM' cycle: { supplierKey: order analysis id } } margin checks started
 }
 
 /** The saved plan, with anything missing or out of range put back to the default. */
@@ -103,7 +104,22 @@ export function cleanPlan(v) {
     })).sort((a, b) => a.day - b.day),
     done: p.done && typeof p.done === 'object' ? p.done : {},
     snooze: cleanSnooze(p.snooze),
+    checks: cleanChecks(p.checks),
   }
+}
+
+/** The margin check started for each supplier, kept for the last six cycles. */
+function cleanChecks(v) {
+  const out = {}
+  if (!v || typeof v !== 'object') return out
+  Object.keys(v).filter(k => /^\d{4}-\d{2}$/.test(k)).sort().slice(-6).forEach(k => {
+    const per = v[k]
+    if (!per || typeof per !== 'object') return
+    const keep = {}
+    Object.entries(per).slice(0, 100).forEach(([sk, id]) => { if (id && typeof id === 'string') keep[String(sk).slice(0, 120)] = id.slice(0, 64) })
+    if (Object.keys(keep).length) out[k] = keep
+  })
+  return out
 }
 
 /** Promotion alerts put off: product id → the day they come back. */
@@ -375,6 +391,17 @@ export function buildOrderList({ orders = [], products = [], purchaseOrders = []
   const rank = { out: 0, urgent: 1, order: 2, ok: 3 }
   list.sort((a, b) => (rank[a.status] - rank[b.status]) || (b.cost - a.cost) || a.name.localeCompare(b.name))
   return { list, cycle, lead }
+}
+
+/**
+ * The Restock Planner's order list from the raw records and the saved settings,
+ * so any page that suggests quantities (Order Analysis) gives the same numbers
+ * as the Planner: same season, same buffers, same learned lead times.
+ */
+export function plannerList({ orders = [], products = [], purchaseOrders = [], suppliers = [], catalog = [], planValue, seasonAdjust, today, rate }) {
+  const plan = cleanPlan(planValue)
+  const season = finalSeason(learnSeason(monthlyHistory(orders, products, today), today), seasonAdjust || {})
+  return { ...buildOrderList({ orders, products, purchaseOrders, suppliers, catalog, plan, season, today, rate }), plan }
 }
 
 /** What the order comes to, per supplier, in MVR and in dollars. */

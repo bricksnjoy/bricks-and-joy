@@ -5,6 +5,8 @@ import { localDaysAgo, localToday } from '../lib/dates'
 import { logAudit } from '../lib/audit'
 import { groupAdjacent, familyRuns, familyOf, sizeOf } from '../lib/variants'
 import { buildVelocity } from '../lib/velocity'
+import { plannerList } from '../lib/restock'
+import { insertStrip } from '../lib/insertStrip'
 import { PageHeader, Card, Button, Input, Select, Modal, Spinner, useToast, Toasts, Badge, ImageTile } from '../components/UI'
 import {
   Plus, Trash2, Calculator, Search, Package, BookOpen, TrendingUp, TrendingDown,
@@ -43,34 +45,11 @@ const ORDER_RESPONSIBILITY = [
 // over every piece in it, the same as Batch Orders.
 const COST_TYPES = ['Shipping / Freight', 'Customs / Duty', 'Transaction charge', 'Local delivery', 'Other']
 
-// How long stock takes to reach us, and how long the order should last after it
-// lands — matches the Stock Report so both pages suggest the same quantities.
-const LEAD_DAYS = 90
-const COVER_DAYS = 30
-
 const num = v => (v === '' || v == null || isNaN(Number(v)) ? 0 : Number(v))
 const mv = n => 'MVR ' + num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const mv0 = n => 'MVR ' + Math.round(num(n)).toLocaleString('en-US')
 const pct = n => (isFinite(n) ? `${n.toFixed(1)}%` : '—')
 const normName = s => (s || '').toLowerCase().trim()
-
-// Insert that quietly drops columns the database doesn't have yet, so an older
-// schema still saves what it can instead of failing outright.
-async function insertStrip(table, rows, select) {
-  let payload = Array.isArray(rows) ? rows.map(r => ({ ...r })) : { ...rows }
-  const run = () => (select ? supabase.from(table).insert(payload).select() : supabase.from(table).insert(payload))
-  let res = await run()
-  while (res.error && /column .* does not exist|could not find/i.test(res.error.message || '')) {
-    const col = (res.error.message.match(/'([a-z_]+)' column/i) || res.error.message.match(/column "?([a-z_]+)"?/i) || [])[1]
-    if (!col) break
-    const arr = Array.isArray(payload) ? payload : [payload]
-    let removed = false
-    arr.forEach(p => { if (col in p) { delete p[col]; removed = true } })
-    if (!removed) break
-    res = await run()
-  }
-  return res
-}
 
 // ── Per-product analysis maths ────────────────────────────────────────────────
 // One analysis can hold several orders — one per vendor. Extra costs are shared
@@ -203,10 +182,11 @@ const VERDICT = {
 // Most urgent first when listing what to reorder
 const URGENCY_RANK = { out: 0, now: 1, low: 2 }
 
+// The same three words the Restock Planner uses for the same toys
 const NEED = {
   out: { color: 'red',   label: 'Out of stock' },
   now: { color: 'amber', label: 'Order now' },
-  low: { color: 'blue',  label: 'Running low' },
+  low: { color: 'blue',  label: 'Order this cycle' },
 }
 
 const chipStyle = active => ({
@@ -225,6 +205,9 @@ export default function OrderAnalysis() {
   const [catalog, setCatalog] = useState([])
   const [products, setProducts] = useState([])
   const [orders, setOrders] = useState([])
+  // What the Restock Planner needs to work out the same quantities here
+  const [batches, setBatches] = useState([])
+  const [restockSettings, setRestockSettings] = useState({ plan: null, adjust: null })
   const [loading, setLoading] = useState(true)
   const [itemsLoading, setItemsLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -272,15 +255,20 @@ export default function OrderAnalysis() {
 
   async function load() {
     setLoading(true)
-    const [a, s, c, p, o, ai] = await Promise.all([
+    const [a, s, c, p, o, ai, po, rp, sa] = await Promise.all([
       supabase.from('order_analyses').select('*').order('created_at', { ascending: false }),
       supabase.from('suppliers').select('*').order('name'),
       supabase.from('supplier_products').select('*').order('product_name'),
       supabase.from('products').select('*').order('name'),
-      supabase.from('orders').select('product_id, product_name, qty, status, order_date'),
+      supabase.from('orders').select('id, product_id, product_name, qty, unit_price, total_price, discount, status, order_date').order('order_date'),
       // Every line already sitting in some analysis, so a product being thought
       // about isn't also being nagged about — see plannedIds
       supabase.from('order_analysis_items').select('analysis_id, product_id, product_name'),
+      // The Restock Planner's inputs: batches on their way and learned lead
+      // times, its saved routine, and the season adjustments
+      supabase.from('purchase_orders').select('*'),
+      supabase.from('app_settings').select('value').eq('key', 'restock_plan').maybeSingle(),
+      supabase.from('app_settings').select('value').eq('key', 'forecast_season_adjust').maybeSingle(),
     ])
     if (a.error) {
       toast.error('Analysis tables not found — run the SQL in supabase_schema.sql')
@@ -306,6 +294,8 @@ export default function OrderAnalysis() {
     setProducts(p.data || [])
     setOrders(o.data || [])
     setAllItems(ai.data || [])
+    setBatches(po.error ? [] : (po.data || []))
+    setRestockSettings({ plan: rp.error ? null : (rp.data?.value || null), adjust: sa.error ? null : (sa.data?.value || null) })
     setLoading(false)
   }
 
@@ -405,27 +395,29 @@ export default function OrderAnalysis() {
   )
 
   // ── What actually needs reordering ──────────────────────────────────────────
-  // Same lead-time maths as the Stock Report: order enough to cover the wait for
-  // the shipment plus a month after it lands. Anything out of stock, past its
-  // reorder point, or below its low-stock threshold gets surfaced.
+  // The Restock Planner decides: the same list, worked out the same way
+  // (lib/restock) — each supplier's learned lead time, a buffer sized by how
+  // evenly the toy sells, the season, and what is already on its way. A toy the
+  // Planner has nothing to order for is not suggested here either.
+  const planner = useMemo(() => plannerList({
+    orders, products, purchaseOrders: batches, suppliers, catalog,
+    planValue: restockSettings.plan, seasonAdjust: restockSettings.adjust,
+    today: localToday(), rate: num(getSettings().usdRate) || 15.42,
+  }), [orders, products, batches, suppliers, catalog, restockSettings])
   const reorderInfo = useMemo(() => {
     const m = new Map()
-    products.filter(p => !p.discontinued).forEach(p => {
-      const v = velocity({ product_id: p.id, product_name: p.name })
-      const stock = num(p.stock_qty)
-      const threshold = p.low_stock_threshold ?? 10
-      const perDay = v.perDay
-      const reorderPoint = Math.ceil(perDay * LEAD_DAYS * 1.2)     // lead-time demand + 20% buffer
-      let qty = perDay > 0 ? Math.max(0, Math.ceil(perDay * (LEAD_DAYS + COVER_DAYS) - stock)) : 0
-      // No recent sales but the shelf is empty/low — top up to about 2× the threshold
-      if (qty <= 0 && stock <= threshold) qty = Math.max(threshold * 2 - stock, threshold)
-      const urgency = stock <= 0 ? 'out'
-        : (perDay > 0 && stock <= reorderPoint) ? 'now'
-          : stock <= threshold ? 'low' : null
-      if (qty > 0 && urgency) m.set(p.id, { qty, urgency, stock, perMonth: v.perMonth, threshold })
+    const live = new Set(products.filter(p => !p.discontinued).map(p => p.id))
+    planner.list.forEach(r => {
+      if (!(r.qty > 0) || !live.has(r.id)) return
+      m.set(r.id, {
+        qty: r.qty,
+        urgency: r.status === 'out' ? 'out' : r.status === 'urgent' ? 'now' : 'low',
+        stock: r.stock, coming: r.coming, perMonth: (r.perWeek || 0) * 52 / 12,
+        supplierId: r.supplierId, supplier: r.supplier, coverTo: r.coverTo,
+      })
     })
     return m
-  }, [products, velocity])
+  }, [planner, products])
 
   // Products already being considered in a draft analysis. Once a restock is
   // being worked out there is nothing left to prompt about, so it drops off the
@@ -530,7 +522,8 @@ export default function OrderAnalysis() {
     setSaving(true)
     const { data, error } = await insertStrip('order_analyses', {
       name: `Restock — ${localToday()}`, status: 'draft', target_margin: 40, extra_costs: [],
-      notes: `Products that hit their reorder point — quantities cover the ${LEAD_DAYS}-day wait plus ${COVER_DAYS} days after arrival.`,
+      usd_rate: num(getSettings().usdRate) || 15.42,
+      notes: 'Quantities from the Restock Planner: enough to last until the order after this one arrives, with a buffer for each toy. Each supplier becomes its own batch order.',
     }, true)
     if (error || !data?.[0]) { setSaving(false); toast.error('Failed: ' + (error?.message || '')); return }
     const analysis = data[0]
@@ -538,8 +531,11 @@ export default function OrderAnalysis() {
       analysis_id: analysis.id, source: 'inventory', product_id: r.product.id,
       product_name: r.product.name, sku: r.product.sku || null, category: r.product.category || null,
       brand: r.product.brand || null, image_url: r.product.photo_url || null,
+      sizes: r.product.sizes || null,
       qty: r.qty, unit_cost: num(r.product.cost_price), sell_price: num(r.product.sell_price),
       current_stock: num(r.product.stock_qty), sort_order: n,
+      // the supplier the Planner orders this toy from
+      supplier_id: r.supplierId || null, supplier_name: r.supplierId ? null : (r.supplier || null),
     })))
     setSaving(false)
     if (itemErr) { toast.error('Failed: ' + itemErr.message); return }
@@ -1439,7 +1435,7 @@ export default function OrderAnalysis() {
                 const uColor = r.urgency === 'out' ? '#E24B4A' : r.urgency === 'now' ? '#e6940a' : '#e9b949'
                 return (
                 <button key={r.product.id} onClick={() => addProducts([r.product])} disabled={saving}
-                  title={`${r.urgency === 'out' ? 'Out of stock' : r.urgency === 'now' ? 'Order now' : 'Low'} · ${r.stock} in stock · sells ${r.perMonth.toFixed(1)}/month · suggest ordering ${r.qty}`}
+                  title={`${NEED[r.urgency].label} · ${r.stock} in stock${r.coming ? ` · ${r.coming} on the way` : ''} · sells ${r.perMonth.toFixed(1)}/month · the Restock Planner says order ${r.qty}`}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 9px 3px 4px', borderRadius: 99, border: '1px solid #f0e4cd', background: '#fff', cursor: 'pointer', fontFamily: 'inherit' }}>
                   <span style={{ width: 18, height: 18, borderRadius: '50%', overflow: 'hidden', background: '#f7f5f2', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, position: 'relative' }}>
                     {r.product.photo_url
@@ -1862,9 +1858,14 @@ export default function OrderAnalysis() {
                 {recommendations.length} product{recommendations.length > 1 ? 's need' : ' needs'} reordering
               </div>
               <div style={{ fontSize: 12, color: '#a9a094', marginTop: 3 }}>
-                {[['out', 'out of stock'], ['now', 'past the reorder point'], ['low', 'running low']]
+                {[['out', 'out of stock'], ['now', 'to order now'], ['low', 'to order this cycle']]
                   .map(([k, label]) => { const n = recommendations.filter(r => r.urgency === k).length; return n ? `${n} ${label}` : null })
                   .filter(Boolean).join(' · ')}
+                {' · '}quantities from the{' '}
+                <button onClick={() => window.dispatchEvent(new CustomEvent('bnj-navigate', { detail: 'restock-planner' }))}
+                  style={{ border: 'none', background: 'none', padding: 0, color: '#d98a00', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit', textDecoration: 'underline' }}>
+                  Restock Planner
+                </button>
               </div>
             </div>
           </div>

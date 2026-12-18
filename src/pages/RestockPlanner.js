@@ -17,7 +17,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import * as XLSX from 'xlsx'
 import {
   Download, Search, AlertTriangle, RefreshCw, Check, Settings2, ShoppingCart, DollarSign, Tag, Clock,
-  Package, X, Plus, Trash2, Info, Undo2, BellOff, Truck, ChevronRight, Layers,
+  Package, X, Plus, Trash2, Info, Undo2, BellOff, Truck, ChevronRight, Layers, Calculator,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { PageHeader, Spinner, Modal, Button, useToast, Toasts } from '../components/UI'
@@ -29,6 +29,7 @@ import { MON, monthlyHistory, learnSeason, finalSeason } from '../lib/forecast'
 import {
   STEP_KINDS, DEFAULT_PLAN, cleanPlan, buildOrderList, orderTotals, promotionAlerts, overstocked, bufferWhy,
 } from '../lib/restock'
+import { startMarginCheck, openAnalysis } from '../lib/marginCheck'
 
 const PLAN_KEY = 'restock_plan'
 const SEASON_KEY = 'forecast_season_adjust'
@@ -103,6 +104,8 @@ export default function RestockPlanner() {
   const [draft, setDraft] = useState(null)
   const [saving, setSaving] = useState(false)
   const [showSnoozed, setShowSnoozed] = useState(false)
+  const [analyses, setAnalyses] = useState([])      // Order Analysis drafts, to know which checks are started
+  const [checking, setChecking] = useState(null)    // the supplier whose margin check is being made
   const toast = useToast()
 
   const currency = getSettings().currency || 'MVR'
@@ -111,7 +114,7 @@ export default function RestockPlanner() {
   useEffect(() => { load() }, [])
   async function load() {
     setLoading(true); setLoadError('')
-    const [o, p, b, s, c, pl, adj] = await Promise.all([
+    const [o, p, b, s, c, pl, adj, oa] = await Promise.all([
       supabase.from('orders')
         .select('id, product_id, product_name, qty, unit_price, total_price, discount, status, order_date')
         .order('order_date'),
@@ -123,6 +126,7 @@ export default function RestockPlanner() {
       supabase.from('supplier_products').select('product_id, supplier_id, supplier_name, cost_usd, moq, is_favorite'),
       supabase.from('app_settings').select('value').eq('key', PLAN_KEY).maybeSingle(),
       supabase.from('app_settings').select('value').eq('key', SEASON_KEY).maybeSingle(),
+      supabase.from('order_analyses').select('id, name, status, batch_no, created_at'),
     ])
     const err = o.error || p.error
     if (err) setLoadError(err.message || 'Could not load sales and stock')
@@ -132,6 +136,7 @@ export default function RestockPlanner() {
     setSuppliers(s.error ? [] : (s.data || []))
     setCatalog(c.error ? [] : (c.data || []))
     setAdjust(adj.error ? {} : (adj.data?.value || {}))
+    setAnalyses(oa.error ? [] : (oa.data || []))
     const saved = cleanPlan(pl.error ? null : pl.data?.value)
     setPlan(saved)
     mirrorForDashboard(saved)
@@ -239,6 +244,39 @@ export default function RestockPlanner() {
     toast.success('Opening Batch Orders to check and save…')
     setTimeout(() => go('purchase-orders'), 400)
   }
+  // The margin check started for a supplier this cycle, if it is still there
+  function checkOf(groupKey) {
+    const id = plan.checks?.[cycle.key]?.[groupKey]
+    return id ? analyses.find(a => a.id === id) || null : null
+  }
+  // Send one supplier's list to Order Analysis: add freight, customs and bank
+  // charges there, see the profit on every toy, then make the batch order
+  async function checkMargins(groupKey) {
+    const started = checkOf(groupKey)
+    if (started) { openAnalysis(started.id); return }
+    const rows = list.filter(r => r.qty > 0 && (r.supplierKey || 'none') === groupKey)
+    if (!rows.length) { toast.info('Nothing to order from this supplier'); return }
+    const info = supplierInfo.get(groupKey)
+    setChecking(groupKey)
+    try {
+      const made = await startMarginCheck({
+        rows,
+        supplier: { id: info?.id || null, name: info?.name || '' },
+        rate, today, label: monthName(cycle.key),
+        overseas: rows.some(r => r.usdSupplier),
+      })
+      setAnalyses(a => [...a, { id: made.id, name: made.name, status: 'draft', created_at: new Date().toISOString() }])
+      const checks = { ...plan.checks, [cycle.key]: { ...(plan.checks?.[cycle.key] || {}), [groupKey]: made.id } }
+      await persist({ ...plan, checks })
+      toast.success(`Opening ${made.name} in Order Analysis…`)
+      setTimeout(() => openAnalysis(made.id), 400)
+    } catch (e) {
+      toast.error('Could not start the margin check: ' + (e?.message || e))
+    } finally {
+      setChecking(null)
+    }
+  }
+  const orderActions = { createBatch, checkMargins, checkOf, checking }
   function saveRate() {
     if (rateDraft == null) return
     const n = validRate(rateDraft)
@@ -336,7 +374,7 @@ export default function RestockPlanner() {
                   <StepBody
                     s={s} totals={totals} rate={rate} money={money} rateDraft={rateDraft} setRateDraft={setRateDraft} saveRate={saveRate}
                     outCount={outCount} urgentCount={urgentCount} promos={promos} promoTied={promoTied}
-                    supplierInfo={supplierInfo} createBatch={createBatch} openTab={openTab} today={today}
+                    supplierInfo={supplierInfo} actions={orderActions} openTab={openTab} today={today}
                   />
                 </div>
               </li>
@@ -403,7 +441,7 @@ export default function RestockPlanner() {
           </div>
 
           {totals.groups.length > 0 && (
-            <SupplierOrders totals={totals} supplierInfo={supplierInfo} createBatch={createBatch} money={money} today={today} compact />
+            <SupplierOrders totals={totals} supplierInfo={supplierInfo} actions={orderActions} money={money} today={today} compact />
           )}
 
           {shown.length === 0 ? (
@@ -604,7 +642,7 @@ function StepChip({ s, today }) {
   return <span className="rp-chip" style={{ color: '#5b6b7c', background: '#F1F4F7' }}>In {d} day{d === 1 ? '' : 's'}</span>
 }
 
-function StepBody({ s, totals, rate, money, rateDraft, setRateDraft, saveRate, outCount, urgentCount, promos, promoTied, supplierInfo, createBatch, openTab, today }) {
+function StepBody({ s, totals, rate, money, rateDraft, setRateDraft, saveRate, outCount, urgentCount, promos, promoTied, supplierInfo, actions, openTab, today }) {
   if (s.status === 'done' && s.kind !== 'fx') return null
   if (s.kind === 'check') {
     return (
@@ -661,7 +699,14 @@ function StepBody({ s, totals, rate, money, rateDraft, setRateDraft, saveRate, o
   }
   if (s.kind === 'order') {
     return totals.groups.length
-      ? <SupplierOrders totals={totals} supplierInfo={supplierInfo} createBatch={createBatch} money={money} today={today} />
+      ? (
+        <>
+          <SupplierOrders totals={totals} supplierInfo={supplierInfo} actions={actions} money={money} today={today} />
+          <div className="rp-how">
+            <Info size={12} /> <span><b>Check margins</b> sends the supplier’s list to Order Analysis. Fill in freight, customs and bank charges there, look at the profit on each toy, then press <b>Create batch order</b>.</span>
+          </div>
+        </>
+      )
       : <div className="rp-step-box"><span>Nothing needs ordering this cycle.</span></div>
   }
   if (s.kind === 'promo') {
@@ -675,11 +720,14 @@ function StepBody({ s, totals, rate, money, rateDraft, setRateDraft, saveRate, o
   return null
 }
 
-function SupplierOrders({ totals, supplierInfo, createBatch, money, today, compact }) {
+function SupplierOrders({ totals, supplierInfo, actions, money, today, compact }) {
+  const { createBatch, checkMargins, checkOf, checking } = actions
   return (
     <div className={`rp-sups${compact ? ' compact' : ''}`}>
       {totals.groups.map(g => {
         const info = supplierInfo.get(g.key)
+        const check = checkOf(g.key)
+        const busy = checking === g.key
         return (
           <div key={g.key} className="rp-sup">
             <div style={{ minWidth: 0, flex: 1 }}>
@@ -693,8 +741,26 @@ function SupplierOrders({ totals, supplierInfo, createBatch, money, today, compa
                   <span className="rp-dim"> · {info.leadDays} days{info.leadSource === 'received' ? `, learned from ${info.leadN} batch${info.leadN === 1 ? '' : 'es'}` : info.leadSource === 'expected' ? ', from expected dates' : ', your default'}</span>
                 </div>
               )}
+              {check && (
+                <div className="rp-sup-check">
+                  {check.status === 'converted'
+                    ? <><Check size={11} /> Batch order {check.batch_no || 'made'} from the margin check</>
+                    : <><Calculator size={11} /> Margin check started {short(String(check.created_at || today).slice(0, 10))} — change quantities there now</>}
+                </div>
+              )}
             </div>
-            <Button size="sm" onClick={() => createBatch(g.key)}><ShoppingCart size={13} /> Create batch order</Button>
+            <div className="rp-sup-acts">
+              <Button size="sm" onClick={() => checkMargins(g.key)} disabled={busy}
+                title={check ? 'Open it in Order Analysis' : 'Send this list to Order Analysis to add freight and customs and check the profit'}>
+                <Calculator size={13} /> {busy ? 'Starting…' : check ? 'Open margin check' : 'Check margins'}
+              </Button>
+              {!check && (
+                <Button size="sm" variant="ghost" onClick={() => createBatch(g.key)}
+                  title="Skip the margin check and open a batch order straight away">
+                  <ShoppingCart size={13} /> Order directly
+                </Button>
+              )}
+            </div>
           </div>
         )
       })}
@@ -1017,6 +1083,10 @@ const CSS = `
   .rp-sup { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #F7F9FB; border: 1px solid #EDF1F5; border-radius: 10px; padding: 9px 12px; }
   .rp-sup-name { font-size: 13.5px; font-weight: 700; color: var(--navy); }
   .rp-sup-sub { font-size: 12px; color: #5b6b7c; margin-top: 1px; }
+  .rp-sup-check { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 11.5px; font-weight: 600; color: #1D4ED8; background: #EAF1FE; border-radius: 99px; padding: 2px 9px; }
+  .rp-sup-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .rp-how { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; font-size: 12px; color: #5b6b7c; line-height: 1.5; }
+  .rp-how svg { flex-shrink: 0; margin-top: 3px; }
 
   .rp-arrival { display: flex; gap: 10px; align-items: flex-start; border-top: 1px solid #f2f4f7; padding: 12px 22px 14px; font-size: 12.5px; color: #3b4a5c; background: #FBFCFD; }
   .rp-arrival svg { flex-shrink: 0; margin-top: 2px; color: #5b6b7c; }

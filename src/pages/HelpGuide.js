@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import {
   X, Search, LifeBuoy, ShoppingCart, BookOpen, Truck, Lightbulb,
   Users, Package, Tag, Building2, MessageSquare, Sparkles, CalendarDays,
-  FileText, DollarSign, BarChart2, LayoutDashboard, Smartphone, ChevronRight, ArrowLeft, TrendingUp
+  FileText, DollarSign, BarChart2, LayoutDashboard, Smartphone, ChevronRight, ArrowLeft, TrendingUp, Calculator
 } from 'lucide-react'
 
 // ── Guide content ─────────────────────────────────────────────────────────────
@@ -275,12 +275,28 @@ const GUIDES = [
     desc: 'A routine for every month, how much of each toy to order, and which toys need a push.',
     steps: [
       { text: 'Open Restock Planner (under Inventory). The top card is this month\'s routine: check stock on the 1st, settle the list on the 3rd, convert MVR to dollars on the 10th, pay and place the order on the 12th, book shipping on the 15th, promote slow stock on the 20th.' },
-      { text: 'Each step shows what it needs that day. "Convert MVR to dollars" works out how many dollars to buy for suppliers who charge in USD, at the rate you type. "Pay and place the order" has a "Create batch order" button for each supplier, filled in with the quantities and the expected arrival.' },
+      { text: 'Each step shows what it needs that day. "Convert MVR to dollars" works out how many dollars to buy for suppliers who charge in USD, at the rate you type. "Pay and place the order" lists each supplier with a "Check margins" button (see below) and an "Order directly" button that skips the check.' },
       { text: 'Tap "Mark done" as you finish each step. Late steps turn red. "Edit routine" changes the days, the steps, how often you order (every 1, 2 or 3 months), and the numbers behind the plan. It is saved for everyone.' },
       { text: '"What to order" lists every toy with how much to order. The quantity covers the shelf until the order after this one arrives. You can type your own quantity; "suggested" shows what the plan worked out.' },
       { text: 'The buffer is worked out per toy, not a flat 20%. A toy that sells unevenly gets more, and best sellers (A) are covered more than slower ones (C). "Reorder at" is the level below which a new order can\'t arrive in time. Tap a toy to see its working.' },
       { text: 'Delivery times are learned per supplier: the days from a batch order to the day it is marked received. Until then your default (45 days) is used.' },
+      { text: 'When the list is settled, press "Check margins" next to a supplier. Order Analysis opens with a draft holding that supplier\'s toys and the same quantities. Add freight and customs there, check the profit, and create the batch order from it (see "Checking an order\'s margins").', tip: 'The Planner decides what to order and how many; Order Analysis checks whether the order makes money. Once the batch order exists, the Planner counts it as on its way and stops asking for those toys.' },
       { text: '"Promote" lists toys on the shelf that haven\'t sold in 4 months, with what to do: feature or bundle them at 4 months, 20% off at 6, clear them at 9 — never below cost. A toy that sold around this time last year is marked Seasonal instead. Snooze any alert for 30 days.', tip: 'The Dashboard shows the same alert, so slow stock never goes unnoticed.' },
+    ],
+  },
+  {
+    id: 'order-analysis',
+    icon: Calculator,
+    color: '#378ADD',
+    title: 'Checking an order\'s margins (Order Analysis)',
+    desc: 'Add freight and customs to an order and see the real profit on every toy before you buy.',
+    steps: [
+      { text: 'Start from the Restock Planner: on order day, press "Check margins" next to a supplier. Order Analysis opens a draft called "Restock <month> · <supplier>" with the Planner\'s toys and quantities already in it.' },
+      { text: 'Check each toy\'s unit cost (the supplier\'s price; dollar prices use the draft\'s rate) and its sell price. Change a quantity here if you need to — the draft is now the order.' },
+      { text: 'Fill in the extra costs: freight, customs and the bank\'s transaction charge for an overseas supplier, or local delivery. They are shared over every piece, so each toy shows its landed cost.' },
+      { text: 'Read the verdict on each toy: Good margin, Below target or Loses money (the target is 40% unless you change it). Raise the sell price, order fewer, or take the toy off.' },
+      { text: 'Press "Create batch order". It goes to Batch Orders as pending, and the Restock Planner counts it as on its way.', tip: 'Until the batch is received, a change made here also changes the batch order.' },
+      { text: 'You can also start an analysis yourself ("New analysis") to try new toys from a supplier catalog. The "needs reordering" suggestions on this page use the Planner\'s quantities, so both pages always agree.' },
     ],
   },
   {

@@ -812,6 +812,10 @@ alter table supplier_products add column if not exists cost_usd numeric;
 alter table supplier_products add column if not exists is_favorite boolean default false;
 alter table order_analyses    add column if not exists usd_rate numeric default 15.42;
 alter table order_analysis_items add column if not exists sizes text;
+-- the supplier a line is ordered from, when it is not the toy's usual one (a
+-- margin check sent from the Restock Planner names the supplier it chose)
+alter table order_analysis_items add column if not exists supplier_id uuid;
+alter table order_analysis_items add column if not exists supplier_name text;
 alter table supplier_payments add column if not exists slips jsonb default '[]'::jsonb;
 alter table supplier_payments add column if not exists payment_references jsonb default '[]'::jsonb;
 alter table suppliers         add column if not exists is_overseas boolean default false;
