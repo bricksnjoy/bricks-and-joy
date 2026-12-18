@@ -237,7 +237,7 @@ export default function Shop() {
   }
 
   // The 3D showroom fills the screen on its own
-  if (loc.path === '/showroom' || loc.path === '/showroom/') {
+  if (preview && (loc.path === '/showroom' || loc.path === '/showroom/')) {
     return (
       <ShopContext.Provider value={ctx}>
         <div className="sh">

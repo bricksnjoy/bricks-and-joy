@@ -534,7 +534,6 @@ export function Footer() {
           <a href="/new-arrivals" onClick={go('/new-arrivals')}>New arrivals</a>
           <a href="/best-sellers" onClick={go('/best-sellers')}>Best sellers</a>
           <a href="/shop-by-age" onClick={go('/shop-by-age')}>Shop by age</a>
-          <a href="/showroom" onClick={go('/showroom')}>3D showroom</a>
         </div>
         <div>
           <div className="sh-fh">Policies</div>

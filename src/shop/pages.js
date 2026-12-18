@@ -88,13 +88,6 @@ export function Home() {
       <CarReveal cars={settings.hero_cars} onOpen={id => navigate(`/product/${id}`)}
         slides={(settings.hero_slides || []).map(sl => ({ ...sl, onClick: sl?.link ? open(sl.link) : null }))} />
     </div>
-    {/* The way into the 3D showroom */}
-    <button className="sr-invite" onClick={() => navigate('/showroom')}>
-      <span className="sr-invite-k">New · 3D showroom</span>
-      <span className="sr-invite-h">Step inside our display room</span>
-      <span className="sr-invite-p">Walk up to the cabinets, look at every set up close, and add it to your bag.</span>
-      <span className="sr-invite-b">Enter the showroom →</span>
-    </button>
     {/* New arrivals, Best sellers, Sale and the campaigns, in the order set in
         the back office (Website → Shop sections); the drive-off band after the first */}
     {sections.map((sec, i) => (
