@@ -42,7 +42,7 @@ function blankCosts(overseas) {
  * Make the draft. `rows` are the Planner's lines for one supplier (qty > 0);
  * `supplier` is { id, name }. Returns { id, name }.
  */
-export async function startMarginCheck({ rows, supplier, rate, today, label, overseas }) {
+export async function startMarginCheck({ rows, supplier, rate, today, label, overseas, name: givenName, notes }) {
   if (!rows.length) throw new Error('Nothing to order from this supplier')
   const ids = rows.map(r => r.id)
   const [pr, cr] = await Promise.all([
@@ -53,13 +53,15 @@ export async function startMarginCheck({ rows, supplier, rate, today, label, ove
   const productById = new Map((pr.data || []).map(p => [p.id, p]))
   // Only this supplier's own catalog price counts; another supplier's is a
   // different deal
-  const fromThisSupplier = c => (supplier.id
+  // (`supplier.any`: a list from sales, not one supplier — each toy takes its
+  // own favourite supplier's price)
+  const fromThisSupplier = c => (supplier.any ? true : supplier.id
     ? c.supplier_id === supplier.id
     : !!supplier.name && !c.supplier_id && normName(c.supplier_name) === normName(supplier.name))
   const catalog = (cr.error ? [] : (cr.data || [])).filter(fromThisSupplier)
 
   const draftRate = num(rate) || num(getSettings().usdRate) || 15.42
-  const name = `Restock ${label} · ${supplier.name || 'No supplier'}`
+  const name = givenName || `Restock ${label} · ${supplier.name || 'No supplier'}`
   const { data, error } = await insertStrip('order_analyses', {
     name,
     supplier_id: supplier.id || null,
@@ -67,8 +69,8 @@ export async function startMarginCheck({ rows, supplier, rate, today, label, ove
     status: 'draft',
     target_margin: 40,
     usd_rate: draftRate,
-    extra_costs: blankCosts(overseas),
-    notes: `Sent from the Restock Planner on ${today}. Quantities last until the order after this one arrives, with a buffer for each toy. Fill in freight, customs and bank charges, check every margin, then create the batch order.`,
+    extra_costs: blankCosts(overseas ?? catalog.some(c => c.cost_usd != null && c.cost_usd !== '')),
+    notes: notes || `Sent from the Restock Planner on ${today}. Quantities last until the order after this one arrives, with a buffer for each toy. Fill in freight, customs and bank charges, check every margin, then create the batch order.`,
   }, true)
   if (error || !data?.[0]) throw new Error(error?.message || 'Could not start the margin check')
   const analysis = data[0]
@@ -93,8 +95,8 @@ export async function startMarginCheck({ rows, supplier, rate, today, label, ove
       sell_price: num(p.sell_price) || num(cat?.sell_price),
       current_stock: num(p.stock_qty ?? r.stock),
       sort_order: n,
-      supplier_id: supplier.id || null,
-      supplier_name: supplier.id ? null : (supplier.name || null),
+      supplier_id: supplier.any ? (cat?.supplier_id || null) : (supplier.id || null),
+      supplier_name: supplier.any ? null : (supplier.id ? null : (supplier.name || null)),
     }
   })
   const { error: lineErr } = await insertStrip('order_analysis_items', lines)

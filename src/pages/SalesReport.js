@@ -17,6 +17,7 @@ import {
   Package, ShoppingBag, Coins, Receipt, RotateCcw, Gauge, Trophy, ChevronRight, AlertTriangle, RefreshCw,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { startMarginCheck, openAnalysis } from '../lib/marginCheck'
 import { PageHeader, Card, Button, Spinner, Modal, useToast, Toasts } from '../components/UI'
 import { getSettings } from '../lib/settings'
 import { localToday } from '../lib/dates'
@@ -89,6 +90,7 @@ export default function SalesReport() {
   const [search, setSearch] = useState('')
   const [showRows, setShowRows] = useState(ROWS_STEP)
   const [showAllPeriods, setShowAllPeriods] = useState(false)
+  const [reordering, setReordering] = useState(false)
   const [detail, setDetail] = useState(null)             // product row opened in full
   const toast = useToast()
 
@@ -190,6 +192,30 @@ export default function SalesReport() {
   const compareLabel = `vs ${fmtRange(previous.from, previous.to)}`
   const days = totals.days
 
+  // Everything that sold in these dates goes to Order Analysis as a draft, one
+  // line per toy at the quantity sold; more toys can be added there
+  const reorderRows = useMemo(() => productRows.filter(r => r.id && r.units > 0), [productRows])
+  async function reorder() {
+    if (!reorderRows.length) { toast.info('Nothing sold in these dates to reorder'); return }
+    setReordering(true)
+    try {
+      const range = fmtRange(st.from, st.to)
+      const made = await startMarginCheck({
+        rows: reorderRows.map(r => ({ id: r.id, name: r.name, qty: Math.round(r.units), stock: r.stock })),
+        supplier: { id: null, name: '', any: true },
+        rate: getSettings().usdRate, today: localToday(), label: range,
+        name: `Reorder · sold ${range}`,
+        notes: `Made from the Sales Report: every toy that sold ${range}, at the quantity sold. Change the quantities, add more toys, fill in freight, customs and bank charges, then create the batch order.`,
+      })
+      toast.success(`${reorderRows.length} toys sent to Order Analysis`)
+      setTimeout(() => openAnalysis(made.id), 400)
+    } catch (e) {
+      toast.error('Could not start the reorder: ' + (e?.message || e))
+    } finally {
+      setReordering(false)
+    }
+  }
+
   // ── Exports ────────────────────────────────────────────────────────────────
   function downloadExcel() {
     try {
@@ -224,6 +250,7 @@ export default function SalesReport() {
         subtitle="What sold, day by day, week by week or month by month — for any dates you choose."
         action={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button onClick={reorder} disabled={reordering || !reorderRows.length}><RefreshCw size={14} /> {reordering ? 'Starting…' : `Reorder${reorderRows.length ? ` (${reorderRows.length})` : ''}`}</Button>
             <Button variant="ghost" onClick={print}><Printer size={14} /> Print / PDF</Button>
             <Button onClick={downloadExcel}><Download size={14} /> Excel</Button>
           </div>

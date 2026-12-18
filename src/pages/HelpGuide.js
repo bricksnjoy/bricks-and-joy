@@ -264,6 +264,7 @@ const GUIDES = [
       { text: 'Tap a bar on the chart (or a row) to see what sold in that period alone. Tap it again to go back to the whole range.' },
       { text: 'Under "What sold", switch to "By week" (or day / month) to see every product period by period, darker squares selling more. Tap a product to see each sale.' },
       { text: '"Didn\'t sell" lists toys in stock that never sold in the range, and the money they hold at cost.' },
+      { text: 'Press Reorder (top right) to send every toy that sold in the chosen dates to Order Analysis, at the quantity sold. There you can change quantities, add more toys, enter freight and customs, and make the batch order.', tip: 'Reorder follows what is on screen: the dates, the category and channel filters, a period picked on the chart, and the search box.' },
       { text: 'Every figure is compared with the period before. Use Excel or Print / PDF to keep or share the report.', tip: 'Only paid or delivered orders count, the same as Financial Reports. Orders still open are shown in a note and can be counted in with one tap.' },
     ],
   },
