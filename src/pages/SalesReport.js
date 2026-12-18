@@ -14,7 +14,7 @@ import * as XLSX from 'xlsx'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Cell } from 'recharts'
 import {
   CalendarRange, Download, Printer, Search, X, ArrowUpRight, ArrowDownRight, Minus, Info,
-  Package, ShoppingBag, Coins, Receipt, RotateCcw, Gauge, Trophy, ChevronRight, AlertTriangle, RefreshCw, TrendingUp,
+  Package, ShoppingBag, Coins, Receipt, RotateCcw, Gauge, Trophy, ChevronRight, AlertTriangle, RefreshCw,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { PageHeader, Card, Button, Spinner, Modal, useToast, Toasts } from '../components/UI'
@@ -224,7 +224,6 @@ export default function SalesReport() {
         subtitle="What sold, day by day, week by week or month by month — for any dates you choose."
         action={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Button variant="ghost" onClick={() => window.dispatchEvent(new CustomEvent('bnj-navigate', { detail: 'sales-forecast' }))}><TrendingUp size={14} /> Forecast</Button>
             <Button variant="ghost" onClick={print}><Printer size={14} /> Print / PDF</Button>
             <Button onClick={downloadExcel}><Download size={14} /> Excel</Button>
           </div>
