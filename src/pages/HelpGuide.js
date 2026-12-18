@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import {
   X, Search, LifeBuoy, ShoppingCart, BookOpen, Truck, Lightbulb,
   Users, Package, Tag, Building2, MessageSquare, Sparkles, CalendarDays,
-  FileText, DollarSign, BarChart2, LayoutDashboard, Smartphone, ChevronRight, ArrowLeft
+  FileText, DollarSign, BarChart2, LayoutDashboard, Smartphone, ChevronRight, ArrowLeft, TrendingUp
 } from 'lucide-react'
 
 // ── Guide content ─────────────────────────────────────────────────────────────
@@ -251,6 +251,21 @@ const GUIDES = [
       { text: 'Under "What sold", switch to "By week" (or day / month) to see every product period by period, darker squares selling more. Tap a product to see each sale.' },
       { text: '"Didn\'t sell" lists toys in stock that never sold in the range, and the money they hold at cost.' },
       { text: 'Every figure is compared with the period before. Use Excel or Print / PDF to keep or share the report.', tip: 'Only paid or delivered orders count, the same as Financial Reports. Orders still open are shown in a note and can be counted in with one tap.' },
+    ],
+  },
+  {
+    id: 'sales-forecast',
+    icon: TrendingUp,
+    color: '#FFA500',
+    title: 'Sales Forecast',
+    desc: 'How fast each toy really sells, and what the coming weeks should sell.',
+    steps: [
+      { text: 'Open Sales Forecast (under Inventory). Pick how far to look back (2 months to start) and how far ahead to forecast.' },
+      { text: 'Pace only counts the days a toy was on sale. A toy added 20 days ago that sold 10 shows "20/61d" and "≈ 31" — what it would have sold over the whole 2 months. A toy whose shelf is empty is measured up to its last sale.' },
+      { text: 'The timing tower ranks every toy by pace. ▲▼ shows places gained or lost against the 2 months before. Labels: Fastest (top three), Gaining or Slowing (recent weeks 20% faster or slower), New (added in the last two weeks).' },
+      { text: 'The season chart shows each month sold and the next six forecast, with the likely range shaded. The month strip shows how busy each month usually is — ×1.50 sells half as much again as a normal month.' },
+      { text: 'Tap "Adjust months" to add or take away a percentage for months you know are different, like Eid or school holidays. It is saved for everyone.' },
+      { text: 'Tap a toy for its week-by-week sales and forecast, and the working in plain words. "Order what\'s short" opens a batch order with every toy that will run out before the forecast ends.', tip: 'Choose "Busy case" to order for the top of the likely range, so a busy spell doesn\'t empty the shelf. Every order not cancelled counts as wanted, paid or not.' },
     ],
   },
   {
