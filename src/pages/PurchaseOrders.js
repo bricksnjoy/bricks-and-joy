@@ -85,9 +85,17 @@ export default function PurchaseOrders() {
       const raw = localStorage.getItem('bnj_batch_prefill')
       if (!raw) return
       localStorage.removeItem('bnj_batch_prefill')
-      const items = JSON.parse(raw)
+      // A list of lines, or { supplier_id, supplier_name, expected_date, items } from the Restock Planner
+      const parsed = JSON.parse(raw)
+      const items = Array.isArray(parsed) ? parsed : parsed?.items
       if (Array.isArray(items) && items.length) {
-        setBatchForm({ supplier_id: '', supplier_name: '', order_date: localToday(), expected_date: '', items, extraCosts: [] })
+        setBatchForm({
+          supplier_id: (!Array.isArray(parsed) && parsed.supplier_id) || '',
+          supplier_name: (!Array.isArray(parsed) && parsed.supplier_name) || '',
+          order_date: localToday(),
+          expected_date: (!Array.isArray(parsed) && parsed.expected_date) || '',
+          items, extraCosts: [],
+        })
         setBatchModal(true)
       }
     } catch { /* ignore */ }
@@ -411,7 +419,9 @@ export default function PurchaseOrders() {
 
   async function updateBatchStatus(group, newStatus) {
     const ids = group.rows.map(r => r.id)
-    const { error: statusErr } = await supabase.from('purchase_orders').update({ status: newStatus }).in('id', ids)
+    // The day a batch arrives, so the Restock Planner can learn each supplier's lead time
+    const patch = newStatus === 'received' ? { status: newStatus, received_at: new Date().toISOString() } : { status: newStatus, received_at: null }
+    const { error: statusErr } = await supabase.from('purchase_orders').update(patch).in('id', ids)
     if (statusErr) { toast.error('Failed to update status'); return }
 
     if (newStatus === 'received') {

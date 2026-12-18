@@ -6,7 +6,7 @@ import {
   Package, ShoppingCart, Users, TrendingUp, TrendingDown,
   AlertTriangle, CheckCircle, DollarSign, Zap,
   ArrowUpRight, ArrowDownRight, Activity, Star, UserCheck,
-  Wallet, Truck, Sparkles, ChevronRight, Lightbulb, Plus
+  Wallet, Truck, Sparkles, ChevronRight, Lightbulb, Plus, Tag
 } from 'lucide-react'
 import { actionItems, generateInsights, restockPredictions } from '../lib/insights'
 import { loyaltyProfile } from '../lib/loyalty'
@@ -14,7 +14,7 @@ import { netOf, isRevenue } from '../lib/money'
 
 const AVATAR_COLORS = ['#7F77DD','#1D9E75','#FFA500','#378ADD','#E24B4A','#0F6E56']
 
-const ACTION_ICONS = { wallet: Wallet, truck: Truck, package: Package, users: Users }
+const ACTION_ICONS = { wallet: Wallet, truck: Truck, package: Package, users: Users, tag: Tag }
 const SEV = {
   high: { bg: '#FDECEA', border: '#f8d7d2', color: '#c0392b', dot: '#E24B4A' },
   med:  { bg: '#FFF8E7', border: '#FAEEDA', color: '#854F0B', dot: '#FFA500' },
@@ -193,11 +193,13 @@ export default function Dashboard() {
 
   async function loadDashboard() {
     setLoading(true)
-    const [products, orders, customers, expenses] = await Promise.all([
+    const [products, orders, customers, expenses, restockPlan] = await Promise.all([
       supabase.from('products').select('*'),
       supabase.from('orders').select('*').order('created_at', { ascending: false }),
       supabase.from('customers').select('*').order('created_at', { ascending: false }),
       supabase.from('expenses').select('amount, category, expense_date'),
+      // The Restock Planner's alert settings: after how long, and what is snoozed
+      supabase.from('app_settings').select('value').eq('key', 'restock_plan').maybeSingle(),
     ])
     const prods = products.data || []
     const ords = orders.data || []
@@ -268,7 +270,7 @@ export default function Dashboard() {
     // Action center + AI insights + restock predictions
     const loyaltyProfiles = custs.map(c => loyaltyProfile(ords.filter(o => o.customer_id === c.id)))
     const restock = restockPredictions(prods, ords)
-    setActions(actionItems({ orders: ords, products: prods, customers: custs, loyaltyProfiles }))
+    setActions(actionItems({ orders: ords, products: prods, customers: custs, loyaltyProfiles, restockPlan: restockPlan.error ? null : restockPlan.data?.value }))
     setInsights(generateInsights({ orders: ords, products: prods, customers: custs, restock, loyaltyProfiles }))
 
     setStats({ products: prods.length, totalStock: prods.reduce((s, p) => s + (p.stock_qty || 0), 0), customers: custs.length, totalOrders: ords.length, activeOrders: ords.filter(o => o.status === 'pending' || o.status === 'transit').length, deliveredOrders: delivered.length, revenue, netProfit, pendingOrders: ords.filter(o => o.status === 'pending').length, todaySales, thisMonthSales, lastMonthSales, monthChange })

@@ -1,6 +1,7 @@
 import { localToday, localDaysAgo } from './dates'
 import { sumNet, isRevenue } from './money'
 import { buildVelocity } from './velocity'
+import { promotionAlerts, cleanPlan } from './restock'
 // Lightweight, rule-based analytics — no external AI calls.
 // Produces restock predictions, an action checklist, and plain-English insights
 // from the data the app already has.
@@ -81,7 +82,7 @@ export function costHistoryByProduct(purchaseOrders = []) {
 
 // ── Action center ────────────────────────────────────────────────────────────
 // The handful of things that genuinely need attention today.
-export function actionItems({ orders, products, customers, loyaltyProfiles = [] }) {
+export function actionItems({ orders, products, customers, loyaltyProfiles = [], restockPlan = null }) {
   const items = []
   const today = localToday()
 
@@ -110,6 +111,24 @@ export function actionItems({ orders, products, customers, loyaltyProfiles = [] 
   if (lowStock.length) items.push({ key: 'low', severity: 'med', icon: 'package', count: lowStock.length,
     title: `${lowStock.length} low on stock`,
     detail: lowStock.slice(0, 3).map(p => p.name).join(', ') + (lowStock.length > 3 ? '…' : ''), page: 'inventory' })
+
+  // Toys on the shelf that haven't sold in four months (the Restock Planner's alert)
+  // Its settings come from the saved plan, else the copy the planner left on this device
+  let promoDays = 120, snoozed = {}
+  if (restockPlan) {
+    const plan = cleanPlan(restockPlan)
+    promoDays = plan.promoDays; snoozed = plan.snooze
+  } else {
+    try {
+      promoDays = Number(localStorage.getItem('bnj_restock_promo_days')) || 120
+      snoozed = JSON.parse(localStorage.getItem('bnj_restock_snoozed') || '{}') || {}
+    } catch { /* private browsing */ }
+  }
+  const idle = promotionAlerts({ orders, products, today, promoDays })
+    .filter(a => a.action !== 'seasonal' && !(snoozed[a.id] && snoozed[a.id] >= today))
+  if (idle.length) items.push({ key: 'promo', severity: 'med', icon: 'tag', count: idle.length,
+    title: `${idle.length} toy${idle.length > 1 ? 's' : ''} not sold in ${Math.round(promoDays / 30.4)} months`,
+    detail: `MVR ${Math.round(idle.reduce((s, a) => s + a.tied, 0)).toLocaleString()} sitting on the shelf at cost — time to promote`, page: 'restock-planner' })
 
   const atRisk = loyaltyProfiles.filter(p => p.atRisk)
   if (atRisk.length) items.push({ key: 'atrisk', severity: 'med', icon: 'users', count: atRisk.length,

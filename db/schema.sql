@@ -1623,6 +1623,9 @@ end $$;
 -- Adding, changing or removing a charge on any batch, finished ones included,
 -- works it all out again, sold pieces too, so cost of sales stays right.
 alter table purchase_orders add column if not exists extra_share numeric(10,2) not null default 0;
+-- When a batch arrived (set as it is marked received), so the Restock Planner
+-- can learn how long each supplier takes from order to shelf.
+alter table purchase_orders add column if not exists received_at timestamptz;
 alter table products        add column if not exists extra_cost  numeric(10,2) not null default 0;
 alter table orders          add column if not exists extra_cost  numeric(10,2) not null default 0;
 

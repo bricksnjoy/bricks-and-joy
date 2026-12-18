@@ -254,6 +254,22 @@ const GUIDES = [
     ],
   },
   {
+    id: 'restock-planner',
+    icon: Truck,
+    color: '#FFA500',
+    title: 'Restock Planner',
+    desc: 'A routine for every month, how much of each toy to order, and which toys need a push.',
+    steps: [
+      { text: 'Open Restock Planner (under Inventory). The top card is this month\'s routine: check stock on the 1st, settle the list on the 3rd, convert MVR to dollars on the 10th, pay and place the order on the 12th, book shipping on the 15th, promote slow stock on the 20th.' },
+      { text: 'Each step shows what it needs that day. "Convert MVR to dollars" works out how many dollars to buy for suppliers who charge in USD, at the rate you type. "Pay and place the order" has a "Create batch order" button for each supplier, filled in with the quantities and the expected arrival.' },
+      { text: 'Tap "Mark done" as you finish each step. Late steps turn red. "Edit routine" changes the days, the steps, how often you order (every 1, 2 or 3 months), and the numbers behind the plan. It is saved for everyone.' },
+      { text: '"What to order" lists every toy with how much to order. The quantity covers the shelf until the order after this one arrives. You can type your own quantity; "suggested" shows what the plan worked out.' },
+      { text: 'The buffer is worked out per toy, not a flat 20%. A toy that sells unevenly gets more, and best sellers (A) are covered more than slower ones (C). "Reorder at" is the level below which a new order can\'t arrive in time. Tap a toy to see its working.' },
+      { text: 'Delivery times are learned per supplier: the days from a batch order to the day it is marked received. Until then your default (45 days) is used.' },
+      { text: '"Promote" lists toys on the shelf that haven\'t sold in 4 months, with what to do: feature or bundle them at 4 months, 20% off at 6, clear them at 9 — never below cost. A toy that sold around this time last year is marked Seasonal instead. Snooze any alert for 30 days.', tip: 'The Dashboard shows the same alert, so slow stock never goes unnoticed.' },
+    ],
+  },
+  {
     id: 'sales-forecast',
     icon: TrendingUp,
     color: '#FFA500',
