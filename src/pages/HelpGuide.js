@@ -226,6 +226,20 @@ const GUIDES = [
     ],
   },
   {
+    id: 'audit-pack',
+    icon: FileText,
+    color: '#0d1b2a',
+    title: 'Audit Pack',
+    desc: 'Year-end financial statements and schedules to hand to your auditor.',
+    steps: [
+      { text: 'Open Audit Pack (under Accounting) and pick the year. The statements are cut off at 31 December, with last year alongside.' },
+      { text: 'Work through "Before you send it": reconcile the bank to 31 December, lock the year, give every toy a cost and every cost a kind.' },
+      { text: 'Tap "Edit" under "On the cover" once to add the owner\'s name, registration number and TIN. They are saved for everyone.' },
+      { text: '"Download PDF" gives the financial statements: cover, approval page to sign, the statement of financial position, comprehensive income, changes in equity, cash flows, and notes.' },
+      { text: '"Excel schedules" gives the detail behind every figure: each sale, what customers and suppliers owed at the year end, the stock listing, costs, loans and money in and out.', tip: 'Stock on 31 December is worked back from today\'s count, so count the shelf close to the year end. The auditor\'s own report is written and signed by the auditor — it is not part of the pack.' },
+    ],
+  },
+  {
     id: 'costs',
     icon: DollarSign,
     color: '#E24B4A',

@@ -27,6 +27,7 @@ import StockReport from './pages/StockReport'
 import SalesReport from './pages/SalesReport'
 import SalesForecast from './pages/SalesForecast'
 import RestockPlanner from './pages/RestockPlanner'
+import AuditPack from './pages/AuditPack'
 import HelpGuide from './pages/HelpGuide'
 import Settings from './pages/Settings'
 import AuditLog from './pages/AuditLog'
@@ -40,7 +41,7 @@ import {
   LayoutDashboard, ShoppingCart, Package, Users,
   DollarSign, BarChart2, Truck, ChevronDown, ChevronRight,
   LogOut, Building2, FileText, Menu, CalendarDays, Tag, BookOpen,
-  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, ClipboardList, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, Gauge, CalendarClock
+  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, ClipboardList, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, Gauge, CalendarClock, ClipboardCheck
 } from 'lucide-react'
 
 // Catalog of every page. The sidebar layout (sections + order) is built from
@@ -70,6 +71,7 @@ const ITEMS = {
   loans:              { label: 'Loans',             icon: Landmark,        render: <Loans /> },
   cash:               { label: 'Cash in Hand',      icon: Wallet,          render: <Cash /> },
   'profit-loss':      { label: 'Financial Reports', icon: FileText,        render: <ProfitLoss /> },
+  'audit-pack':       { label: 'Audit Pack',        icon: ClipboardCheck,  render: <AuditPack /> },
   reconciliation:     { label: 'Reconciliation',    icon: Scale,           render: <Reconciliation /> },
   costs:              { label: 'Cost Management',    icon: DollarSign,      render: <CostManagement /> },
   ads:                { label: 'Ads & Campaigns',   icon: Megaphone,       render: <Ads /> },
@@ -83,7 +85,7 @@ const DEFAULT_NAV = [
   { id: 'main',       section: null,             items: ['dashboard', 'website', 'traffic', 'joy-club'] },
   { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'invoices', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
   { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'categories', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'restock-planner', 'sales-report', 'sales-forecast', 'stock-report'] },
-  { id: 'accounting', section: 'Accounting',     items: ['cash', 'loans', 'future-plans', 'profit-loss', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
+  { id: 'accounting', section: 'Accounting',     items: ['cash', 'loans', 'future-plans', 'profit-loss', 'audit-pack', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
 ]
 
 const NAV_KEY = 'bnj_nav_layout_v1'
