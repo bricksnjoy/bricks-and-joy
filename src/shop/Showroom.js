@@ -13,62 +13,43 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { ArrowLeft, X, ShoppingBag, ChevronRight, ChevronLeft, Hand } from 'lucide-react'
 import { useShop, money, effPrice, onSale, isSoldOut, sizedPhoto } from './core'
-import { readyCutout, readyDepth } from './Showcase'
-import SIDE_VIEWS from './showroom.json'
+import { readyCutout } from './Showcase'
+import REPLICAS from './replicas.json'
 
 // ── The 3D showroom ─────────────────────────────────────────────────────────────
-// A living room on a sunny afternoon, seen as if standing in it: drag to look
-// round. Ahead, a wall of tall white bookcases with the cars, bikes and planes
-// lined up side-on, one to a shelf, the way collectors keep them. To the left,
-// oak shelves of flowers in glass vases between stacks of books, by a window
-// with the sun coming through. To the right, glass cabinets lit from inside for
-// the display sets. Behind, the sofa. Tap a bookcase or cabinet and the camera
-// walks up to it, straight on, and a panel lists what is in it; tap a toy and
-// the camera moves in close and its card comes up — price, Add to bag, the full
-// page. Back steps out again.
+// A bright, modern living room kept as a showroom, seen as if standing in it:
+// drag to look round, or pick a collection and the camera walks up to it. Each
+// collection has its own display, the way collectors keep them at home: the
+// cars one to a shelf in tall white bookcases, side-on; the bouquets in white
+// ceramic vases, two to a floating shelf; the botanicals on staggered shelves;
+// the bikes in a row on an oak sideboard; the planes on a long low plinth; the
+// display pieces on plinths under acrylic covers; the buildings on a sideboard,
+// the framed one hung above it. Tap a toy and the camera comes in close and its
+// card comes up: price, Add to bag, the full page.
 //
-// Every toy stands at its real size, from the size on its listing (or, when
-// that is missing or plainly the box, from its piece count), so a bike is half
-// the length of a Formula 1 car. The sofa, chair, plant and vases are real 3D
-// models (public/room3d, see CREDITS.txt there); the room and furniture are
-// built here. Each toy is its cut-out photo raised into relief from a depth map
-// made ahead of time (scripts/make-depth.py); vehicles use their side-on photo
-// (scripts/make-showroom-views.py). Light is worked out as in a real room: the
-// sun through the window, a ceiling spot on the bookcases casting each toy's
-// shadow on its shelf, corners and creases darkened (ambient occlusion). This
-// file, three.js and the models load only when the showroom is opened.
+// Every toy is a solid 3D model at its real size, made ahead of time from its
+// photos and the size LEGO gives for the built set (scripts/make-replicas.py,
+// public/room3d/toys). The sofa, chair, plant and vases are real 3D models
+// (public/room3d, see CREDITS.txt there); the room and furniture are built
+// here. Light is worked out as in a real room: the sun through the glazing,
+// ceiling spots on each wall casting the toys' shadows, the bookcases lit from
+// inside, corners and creases darkened (ambient occlusion). This file, three.js
+// and the models load only when the showroom is opened.
 
-const CEIL = 2.75
+const CEIL = 2.8
 const EYE = 1.58
 const BOARD = 0.018
-const WIN = 1.5                                    // the window, on the left wall
-const SILL = 0.72, HEAD = 2.32
-const LEAN = 0.26                                  // how far above the toys their photos were taken from
-const FOV_ROOM = [58, 70]                          // landscape, portrait
-const FOV_CLOSE = 50
-const BG = '#cfc8bd'
+const HEAD = 2.5                                   // top of the glazing
+const WINW = 3.3                                   // the glazed part of the left wall
+const FOV_ROOM = [60, 72]                          // landscape, portrait
+const FOV_CLOSE = 46
+const BG = '#d8d2c8'
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 
-// The three kinds of furniture. Sizes in metres; shelves counted top first.
-const UNITS = {
-  // a tall white bookcase: a car to a shelf, side-on
-  cars: { W: 0.8, D: 0.3, H: 2.3, base: 0.08, top: 0.02, shelves: 7, side: 0.018, per: [1, 2] },
-  // oak shelving: flowers in glass vases, books beside them
-  flora: { W: 1.0, D: 0.34, H: 2.1, base: 0.09, top: 0.026, shelves: 4, side: 0.024, per: [1, 2, 3] },
-  // a glass cabinet, dark frame, a strip of light under each shelf
-  glass: { W: 1.0, D: 0.42, H: 2.4, base: 0.1, top: 0.05, shelves: 5, side: 0.03, per: [1, 2, 3] },
-}
-Object.values(UNITS).forEach(u => { u.inH = u.H - u.base - u.top; u.rowH = u.inH / u.shelves; u.inW = u.W - 2 * u.side })
-const shelfY = (u, s) => u.base + (u.shelves - 1 - s) * u.rowH
-
-const FLORA = /bouquet|botanic|flower|plant|succulent|bonsai|orchid|garden/i
-const RIDES = /car|racing|racer|f1|formula|motor|bike|plane|air|jet|truck|vehicle|train|boat|ship/i
-const kindOf = c => FLORA.test(c) ? 'flora' : RIDES.test(c) ? 'cars' : 'glass'
-const BOUQUET = /bouquet/i
-
-// ── How big each toy really is ──────────────────────────────────────────────────
-// Its longest side in metres: the size on its listing when that is believable,
-// else a guess from its collection and piece count (a model twice the pieces
-// is about a quarter longer). A few listings give the box, not the model.
+// ── How big each toy is ─────────────────────────────────────────────────────────
+// From its 3D replica when it has one (its real size); else its longest side
+// from the listing, or a guess from its collection and piece count, and it
+// stands as its cut-out photo.
 const SIZE_FIX = { '30fffcdc-641e-49d4-8c51-3aa113d72235': 0.14 }   // Polaroid camera: the listing is its box
 function listedSize(d) {
   if (!d) return null
@@ -79,102 +60,225 @@ function listedSize(d) {
 }
 function sizeOf(p) {
   if (SIZE_FIX[p.id]) return SIZE_FIX[p.id]
-  const cat = p.category || '', kind = kindOf(cat), n = Number(p.pieces) || 0
+  const cat = p.category || '', n = Number(p.pieces) || 0
   const cube = n ? Math.cbrt(n) : 0
-  const guess = /f1|formula/i.test(cat) ? 0.62
-    : /mini|speed/i.test(cat) ? 0.18
-    : BOUQUET.test(cat) ? 0.38
-    : kind === 'flora' ? (cube ? 0.035 * cube : 0.3)
-    : kind === 'cars' ? (cube ? 0.038 * cube : 0.5)
-    : (cube ? 0.028 * cube : 0.3)
+  const guess = /f1|formula/i.test(cat) ? 0.62 : /mini|speed/i.test(cat) ? 0.18 : /bouquet/i.test(cat) ? 0.38 : (cube ? 0.03 * cube : 0.3)
   const listed = listedSize(p.dimensions)
-  const s = listed && listed > guess * 0.45 && listed < guess * 2.2 ? listed : guess
-  return Math.min(1.1, Math.max(0.1, s))
+  return clamp(listed && listed > guess * 0.45 && listed < guess * 2.2 ? listed : guess, 0.1, 1.1)
+}
+function measure(p) {
+  const r = REPLICAS[p.id]
+  if (r) return { a: r.size[0], h: r.size[1], d: r.size[2], cx: (r.x[0] + r.x[1]) / 2, cz: (r.z[0] + r.z[1]) / 2, foot: r.foot, view: r.view, rep: r }
+  const s = sizeOf(p)
+  return { a: s, h: s * 0.7, d: 0.04, cx: 0, cz: 0, foot: 0, view: 'card', rep: null }
+}
+// how much a toy is made smaller to fit its place (never larger than life)
+const fitK = (m, s) => Math.min(1, s.w / Math.max(m.a, 1e-3), s.h / Math.max(m.h, 1e-3), s.d / Math.max(m.d, 1e-3))
+// how far a bouquet's stems go down into its vase
+const sinkOf = (m, k, v) => Math.min(v.h * 0.78, m.h * k * 0.26)
+
+// ── Which display each collection gets ──────────────────────────────────────────
+const DISPLAYS = [
+  [/bouquet/i, 'vases'],
+  [/botanic|plant|flower|bonsai|orchid|succulent|garden/i, 'floating'],
+  [/mini|micro/i, 'ledge'],
+  [/motor|bike/i, 'sideboard'],
+  [/air|plane|jet|space|shuttle|rocket/i, 'console'],
+  [/build|architect|city|house|landmark|skyline/i, 'buildings'],
+  [/car|racing|racer|f1|formula|truck|vehicle|speed/i, 'bookcase'],
+]
+const CAP = { bookcase: 7, vases: 8, floating: 6, ledge: 3, sideboard: 4, console: 3, buildings: 4, plinths: 5 }
+const typeOf = cat => (DISPLAYS.find(([re]) => re.test(cat)) || [0, 'plinths'])[1]
+
+const shelfY = (u, s) => u.base + (u.shelves - 1 - s) * u.rowH
+
+// Toys in a row along the top of a sideboard or plinth, spread evenly
+function rowOn(ms, { H, D, minW, maxW, gap, maxA, h = 0.9 }) {
+  let ws = ms.map(m => Math.min(m.a, maxA))
+  const sum = ws.reduce((s, w) => s + w, 0)
+  const shrink = Math.min(1, (maxW - gap * (ms.length + 1)) / Math.max(sum, 1e-3))
+  ws = ws.map(w => w * shrink)
+  const W = clamp(ws.reduce((s, w) => s + w, 0) + gap * (ms.length + 1), minW, maxW)
+  const g = (W - ws.reduce((s, w) => s + w, 0)) / (ms.length + 1)
+  let x = -W / 2 + g
+  const slots = ws.map(w => { const s = { x: x + w / 2, y: H, z: 0, w: w + 0.002, h, d: D - 0.03 }; x += w + g; return s })
+  return { W, slots }
 }
 
-// Collections become furniture: a bookcase, shelving or a cabinet each. Small
-// collections of one kind share one; a big one takes two.
-function makeCabinets(products) {
+// Each display: what it holds, where each toy stands (in its own space: x
+// across, y up, z out from the wall, the middle of its footprint at 0), how
+// wide and deep it is, and the part of it the camera frames
+const BUILD = {
+  // a tall white bookcase, a car to a shelf; the angled photos low down, where they are seen from above
+  bookcase(d) {
+    const idx = d.items.map((_, i) => i).sort((i, j) => (d.ms[i].view === 'angled') - (d.ms[j].view === 'angled') || i - j)
+    const items = idx.map(i => d.items[i]), ms = idx.map(i => d.ms[i])
+    const n = items.length, shelves = Math.max(6, n)
+    const u = { W: 0.8, D: 0.4, H: 2.02, base: 0.08, top: 0.025, side: 0.018, shelves }
+    u.inH = u.H - u.base - u.top; u.rowH = u.inH / shelves; u.inW = u.W - 2 * u.side
+    const slots = items.map((_, i) => {
+      const s = shelves - n + i
+      return { shelf: s, x: 0, y: shelfY(u, s), z: 0.012, w: u.inW - 0.03, h: u.rowH - BOARD - 0.014, d: u.D - 0.06 }
+    })
+    return { items, ms, u, slots, W: u.W, D: u.D, empty: [...Array(shelves - n).keys()], frame: { x0: -u.W / 2, x1: u.W / 2, y0: 0.04, y1: u.H + 0.02 } }
+  },
+  // floating shelves, two white ceramic vases to a shelf, in columns of two
+  vases(d) {
+    const n = d.items.length, cols = n > 4 ? 2 : 1
+    const nShelves = Math.ceil(n / 2), rows = Math.ceil(nShelves / cols)
+    const SL = 0.98, GX = 0.22
+    const step = rows > 2 ? 0.62 : 0.76, y0 = rows > 2 ? 0.6 : 0.86
+    const shelves = Array.from({ length: nShelves }, (_, k) => {
+      const r = Math.floor(k / cols), c = k % cols
+      return { x: cols > 1 ? (c - 0.5) * (SL + GX) : 0, y: y0 + (rows - 1 - r) * step, w: SL, d: 0.24 }
+    })
+    const VH = [0.2, 0.165, 0.215, 0.18], VR = [0.062, 0.08, 0.056, 0.072]
+    const slots = d.items.map((_, i) => {
+      const sh = shelves[i >> 1], two = (i >> 1) * 2 + 1 < n
+      return { x: sh.x + (two ? ((i & 1) - 0.5) * 0.48 : 0), y: sh.y, z: 0, w: 0.5, h: step - 0.06, d: 0.7, vase: { h: VH[i % 4], r: VR[i % 4], kind: i } }
+    })
+    const W = cols * SL + (cols - 1) * GX
+    return { shelves, slots, W, D: 0.24, frame: { x0: -W / 2, x1: W / 2, y0: y0 - 0.1, y1: y0 + (rows - 1) * step + 0.66 } }
+  },
+  // staggered floating shelves, two pots to each, the tallest lowest
+  floating(d) {
+    const idx = d.items.map((_, i) => i).sort((i, j) => d.ms[j].h - d.ms[i].h)
+    const items = idx.map(i => d.items[i]), ms = idx.map(i => d.ms[i])
+    const n = items.length, SL = 0.96, shelves = [], slots = []
+    let y = 0.9
+    for (let r = 0; r * 2 < n; r++) {
+      const x = r % 2 ? 0.13 : -0.13, row = [r * 2, r * 2 + 1].filter(i => i < n)
+      shelves.push({ x, y, w: SL, d: 0.26 })
+      let top = 0
+      row.forEach((i, j) => {
+        const s = { x: x + (row.length > 1 ? (j - 0.5) * 0.46 : 0), y, z: 0, w: 0.44, h: 0.56, d: 0.34 }
+        slots.push(s); top = Math.max(top, ms[i].h * fitK(ms[i], s))
+      })
+      y += top + 0.15
+    }
+    const W = SL + 0.26
+    return { items, ms, shelves, slots, W, D: 0.26, frame: { x0: -W / 2, x1: W / 2, y0: 0.78, y1: y - 0.04 } }
+  },
+  // one short oak shelf on the wall, a few books at its end
+  ledge(d) {
+    const n = d.items.length, gap = 0.08
+    const ws = d.ms.map(m => Math.min(m.a, 0.5))
+    const W = Math.max(0.8, ws.reduce((s, w) => s + w, 0) + gap * (n + 1) + 0.3)
+    const y = 1.34
+    let x = -W / 2 + gap
+    const slots = ws.map(w => { const s = { x: x + w / 2, y, z: 0, w: w + 0.002, h: 0.4, d: 0.3 }; x += w + gap; return s })
+    return { shelves: [{ x: 0, y, w: W, d: 0.22, oak: true }], slots, W, D: 0.22, books: { x: W / 2 - 0.14, y }, frame: { x0: -W / 2, x1: W / 2, y0: y - 0.1, y1: y + 0.32 } }
+  },
+  // a low oak sideboard, the bikes side-on along it, a print above
+  sideboard(d) {
+    const H = 0.74, D = 0.46
+    const row = rowOn(d.ms, { H, D, minW: 1.6, maxW: 2.6, gap: 0.1, maxA: 0.6, h: 0.7 })
+    const top = Math.max(...d.ms.map((m, i) => m.h * fitK(m, row.slots[i])))
+    return { slots: row.slots, W: row.W, D, H, art: true, frame: { x0: -row.W / 2, x1: row.W / 2, y0: 0.42, y1: H + top + 0.12 } }
+  },
+  // the same sideboard; a framed piece hangs on the wall above it
+  buildings(d) {
+    const H = 0.74, D = 0.46, wallI = [], tableI = []
+    d.ms.forEach((m, i) => (m.d < 0.07 && m.view === 'front' ? wallI : tableI).push(i))
+    const row = rowOn(tableI.map(i => d.ms[i]), { H, D, minW: 1.5, maxW: 2.6, gap: 0.14, maxA: 0.75, h: 0.7 })
+    const slots = []
+    tableI.forEach((i, k) => { slots[i] = row.slots[k] })
+    wallI.forEach((i, k) => { slots[i] = { x: (k - (wallI.length - 1) / 2) * 0.62, y: 1.3, z: 0, w: 0.56, h: 0.62, d: 0.08, wall: true } })
+    return { slots, W: row.W, D, H, art: !wallI.length, frame: { x0: -row.W / 2, x1: row.W / 2, y0: 0.42, y1: wallI.length ? 1.92 : 1.5 } }
+  },
+  // a long, low white plinth for the planes
+  console(d) {
+    const H = 0.56, D = 0.64
+    const row = rowOn(d.ms, { H, D, minW: 1.6, maxW: 2.8, gap: 0.12, maxA: 1.2, h: 0.8 })
+    const top = Math.max(...d.ms.map((m, i) => m.h * fitK(m, row.slots[i])))
+    return { slots: row.slots, W: row.W, D, H, frame: { x0: -row.W / 2, x1: row.W / 2, y0: 0.3, y1: H + top + 0.12 } }
+  },
+  // a white plinth each, under an acrylic cover
+  plinths(d) {
+    const ps = d.ms.map(m => ({ pw: clamp(Math.max(m.a, m.d) + 0.1, 0.34, 0.52), ph: clamp(1.12 - m.h * 0.6, 0.74, 0.98) }))
+    const gap = 0.2, W = ps.reduce((s, p) => s + p.pw, 0) + gap * (ps.length - 1)
+    const D = Math.max(...ps.map(p => p.pw))
+    let x = -W / 2
+    const slots = d.ms.map((m, i) => {
+      const p = ps[i]
+      const s = { x: x + p.pw / 2, y: p.ph, z: -D / 2 + p.pw / 2, w: p.pw - 0.07, h: 0.52, d: p.pw - 0.07, plinth: p }
+      x += p.pw + gap
+      return s
+    })
+    return { slots, W, D, frame: { x0: -W / 2, x1: W / 2, y0: 0.55, y1: 1.6 } }
+  },
+}
+
+function makeDisplays(products) {
   const byCat = new Map()
   products.forEach(p => {
     const c = (p.category || 'More to discover').trim()
     if (!byCat.has(c)) byCat.set(c, [])
     byCat.get(c).push(p)
   })
-  const groups = { cars: [], flora: [], glass: [] }
-  ;[...byCat.entries()].sort((a, b) => b[1].length - a[1].length).forEach(e => groups[kindOf(e[0])].push(e))
-  const cabs = []
-  Object.entries(groups).forEach(([kind, cats]) => {
-    const own = [], small = []
-    cats.forEach(e => (e[1].length >= 3 || cats.length <= 3 ? own : small).push(e))
-    if (small.length === 1) own.push(small[0])
-    else if (small.length) own.push([small.length === 2 ? small.map(s => s[0]).join(' & ') : 'More to discover', small.flatMap(s => s[1])])
-    const u = UNITS[kind], cap = u.shelves * u.per[u.per.length - 1]
-    own.forEach(([title, list]) => {
-      const sorted = [...list].sort((a, b) => (isSoldOut(a) - isSoldOut(b)) || effPrice(b) - effPrice(a))
-      for (let i = 0; i < sorted.length && cabs.length < 18; i += cap) {
-        const items = sorted.slice(i, i + cap)
-        cabs.push({ title, kind, items, part: i / cap, slots: slotsFor(u, kind, items.length) })
-      }
-    })
-  })
-  return cabs
-}
-
-// Where each toy stands: the shelves nearest eye height first, top to bottom,
-// the rest left for books and boxes
-function slotsFor(u, kind, n) {
-  const per = u.per.find(k => n <= u.shelves * k) || u.per[u.per.length - 1]
-  const rows = Math.ceil(n / per)
-  const near = s => Math.abs(shelfY(u, s) + u.rowH / 2 - 1.3)
-  const used = [...Array(u.shelves).keys()].sort((a, b) => near(a) - near(b)).slice(0, rows).sort((a, b) => a - b)
-  const list = []
-  used.forEach((shelf, r) => {
-    const inRow = Math.min(per, n - r * per), w = u.inW / per
-    for (let c = 0; c < inRow; c++) {
-      if (kind === 'flora' && per === 1) list.push({ shelf, x: shelf % 2 ? 0.16 : -0.16, w: u.inW * 0.58 })   // a vase to one side, books on the other
-      else list.push({ shelf, x: (c - (inRow - 1) / 2) * w, w })
+  const out = []
+  ;[...byCat.entries()].sort((a, b) => b[1].length - a[1].length).forEach(([title, list]) => {
+    const type = typeOf(title), cap = CAP[type]
+    const sorted = [...list].sort((a, b) => (isSoldOut(a) - isSoldOut(b)) || effPrice(b) - effPrice(a))
+    for (let i = 0; i < sorted.length && out.length < 16; i += cap) {
+      const items = sorted.slice(i, i + cap)
+      const d = { title, type, part: i / cap, items, ms: items.map(measure) }
+      out.push(Object.assign(d, BUILD[type](d)))
     }
   })
-  return { per, list, empty: [...Array(u.shelves).keys()].filter(s => !used.includes(s)) }
+  return out
 }
 
-// The room: the bookcases along the back wall, the flower shelves on the left
-// before the window, the glass cabinets on the right, the sofa behind
-function layoutRoom(cabs) {
-  const runs = { cars: [], flora: [], glass: [] }
-  cabs.forEach((c, i) => runs[c.kind].push(i))
-  const len = k => runs[k].length * UNITS[k].W
-  const roomW = Math.max(6, len('cars') + 1.8)
-  const roomD = Math.max(6.4, len('flora') + WIN + 3.4, len('glass') + 3.2)
-  const backZ = -roomD / 2, frontZ = roomD / 2, L = -roomW / 2, R = roomW / 2
+// ── The room: each wall has its displays ─────────────────────────────────────────
+// Ahead, the bookcases of cars with the botanicals and the bouquets either side;
+// on the right, the display pieces and the buildings, the door beyond; behind,
+// the bikes and the small cars; on the left, the planes, then the glazing with
+// the sofa and a chair before it.
+const WALL = { floating: 'back', bookcase: 'back', vases: 'back', plinths: 'right', buildings: 'right', ledge: 'front', sideboard: 'front', console: 'left' }
+const RANK = { floating: 0, bookcase: 1, vases: 2, plinths: 0, buildings: 1, ledge: 0, sideboard: 1, console: 0 }
+function layoutRoom(ds) {
+  const walls = { back: [], right: [], front: [], left: [] }
+  ds.forEach((d, i) => walls[WALL[d.type]].push(i))
+  Object.values(walls).forEach(l => l.sort((a, b) => RANK[ds[a].type] - RANK[ds[b].type] || a - b))
+  const gapOf = (a, b) => (ds[a].type === 'bookcase' && ds[b].type === 'bookcase' ? 0.02 : 0.5)
+  // the left edge of each display along its wall, from 0
+  const run = l => { let s = 0; return { at: l.map((i, k) => { if (k) s += gapOf(l[k - 1], i); const a = s; s += ds[i].W; return a }), len: s } }
+  const R = {}; Object.entries(walls).forEach(([w, l]) => { R[w] = run(l) })
+  // ahead: the bookcases in the middle
+  const bl = walls.back
+  const bc = bl.map((i, k) => (ds[i].type === 'bookcase' ? k : -1)).filter(k => k >= 0)
+  const mid = bc.length ? (R.back.at[bc[0]] + R.back.at[bc[bc.length - 1]] + ds[bl[bc[bc.length - 1]]].W) / 2 : R.back.len / 2
+  const half = Math.max(mid, R.back.len - mid) + 0.35
+  const roomW = Math.max(8.2, 2 * half, 2 * R.front.len + 0.8)
+  const roomD = Math.max(7.2, R.right.len + 2.3, R.left.len + WINW + 1.9)
+  const backZ = -roomD / 2, frontZ = roomD / 2, L = -roomW / 2, Rx = roomW / 2
   const placed = []
-  let x = -len('cars') / 2
-  runs.cars.forEach(i => { const u = UNITS.cars; placed[i] = { x: x + u.W / 2, z: backZ + u.D / 2, ry: 0 }; x += u.W })
-  // the flowers and the cabinets face each other across the middle of the room
-  const lf = len('flora'), lg = len('glass')
-  const f0 = Math.max(backZ + 0.3, Math.min(-0.55 - lf / 2, frontZ - 1.0 - WIN - 0.5 - lf))
-  const g0 = Math.max(backZ + 0.3, Math.min(-lg / 2, frontZ - 1.5 - lg))
-  let z = f0
-  runs.flora.forEach(i => { const u = UNITS.flora; placed[i] = { x: L + u.D / 2, z: z + u.W / 2, ry: Math.PI / 2 }; z += u.W })
-  const winZ = f0 + lf + 0.5 + WIN / 2
-  z = g0
-  runs.glass.forEach(i => { const u = UNITS.glass; placed[i] = { x: R - u.D / 2, z: z + u.W / 2, ry: -Math.PI / 2 }; z += u.W })
-  placed.forEach((p, i) => { p.u = UNITS[cabs[i].kind]; p.i = i })
+  bl.forEach((i, k) => { placed[i] = { x: R.back.at[k] - mid + ds[i].W / 2, z: backZ + ds[i].D / 2 + 0.002, ry: 0 } })
+  // on the right, from the back
+  walls.right.forEach((i, k) => { placed[i] = { x: Rx - ds[i].D / 2 - 0.002, z: backZ + 0.4 + R.right.at[k] + ds[i].W / 2, ry: -Math.PI / 2 } })
+  // behind, to the right of the sofa
+  const fc = (-0.2 + Rx - 0.3) / 2
+  walls.front.forEach((i, k) => { const a = R.front.at[k] - R.front.len / 2 + ds[i].W / 2; placed[i] = { x: fc - a, z: frontZ - ds[i].D / 2 - 0.002, ry: Math.PI } })
+  // on the left, from the back corner (a plant stands in it)
+  walls.left.forEach((i, k) => { placed[i] = { x: L + ds[i].D / 2 + 0.002, z: backZ + 0.95 + R.left.at[k] + ds[i].W / 2, ry: Math.PI / 2 } })
+  const leftEnd = walls.left.length ? backZ + 0.95 + R.left.len : backZ + 0.6
+  const w0 = Math.max(leftEnd + 0.55, Math.min(-WINW / 2, frontZ - 0.5 - WINW))
+  const win = [w0, Math.min(frontZ - 0.45, w0 + WINW)]
+  const rightEnd = walls.right.length ? backZ + 0.4 + R.right.len : backZ
+  placed.forEach((p, i) => { p.i = i; p.wall = WALL[ds[i].type] })
   return {
-    placed, roomW, roomD, backZ, frontZ, L, R, winZ,
-    cars: [-len('cars') / 2, len('cars') / 2], flora: [f0, f0 + lf], glass: [g0, g0 + lg],
-    eye: new THREE.Vector3(0, EYE, 0.15),
+    placed, roomW, roomD, backZ, frontZ, L, R: Rx, win, doorZ: frontZ - 0.8, rightEnd,
+    sofa: { x: L + 2.5, z: frontZ - 1.28 },
+    eye: new THREE.Vector3(0.45, EYE, 0.15),
   }
 }
 
-// A point given in a unit's own space (x across, y up, z out of the front), in
-// the room's space
+// A point given in a display's own space, in the room's space
 function toWorld(cab, x, y, z) {
   const c = Math.cos(cab.ry), s = Math.sin(cab.ry)
   return new THREE.Vector3(cab.x + x * c + z * s, y, cab.z - x * s + z * c)
 }
-// The way the visitor faces to look at a point from the middle of the room
+// The way the visitor faces to look at a point from where they stand
 const yawTo = (room, x, z) => Math.atan2(x - room.eye.x, -(z - room.eye.z))
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
 
@@ -201,7 +305,7 @@ function blot(g, x, y, r, rgba) {
 // Light oak, the grain running along a board (or up it)
 const oakTex = up => once('oak' + up, () => paint(512, 512, (g, w, h) => {
   const r = seeded(up ? 7 : 5)
-  g.fillStyle = '#c99f70'; g.fillRect(0, 0, w, h)
+  g.fillStyle = '#c9a274'; g.fillRect(0, 0, w, h)
   if (up) { g.translate(w, 0); g.rotate(Math.PI / 2) }
   for (let i = 0; i < 240; i++) {
     const y = r() * h, a = 0.05 + r() * 0.12, amp = 1 + r() * 5, f = 0.003 + r() * 0.008
@@ -212,13 +316,27 @@ const oakTex = up => once('oak' + up, () => paint(512, 512, (g, w, h) => {
   for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(140,96,55,${r() * 0.14})`; g.fillRect(r() * w, r() * h, 2 + r() * 7, 0.8) }
 }, { repeat: true }))
 
+// Fluted oak, for the sideboard doors: rounded reeds side by side
+const flutedTex = () => once('fluted', () => paint(256, 256, (g, w, h) => {
+  const r = seeded(11)
+  g.fillStyle = '#c59e72'; g.fillRect(0, 0, w, h)
+  for (let i = 0; i < 160; i++) { g.strokeStyle = `rgba(${r() < 0.5 ? '120,80,45' : '240,214,170'},${0.05 + r() * 0.1})`; g.lineWidth = 0.6 + r() * 1.4; const x = r() * w; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + (r() - 0.5) * 6, h); g.stroke() }
+  const n = 8, rw = w / n
+  for (let i = 0; i < n; i++) {
+    const gr = g.createLinearGradient(i * rw, 0, (i + 1) * rw, 0)
+    gr.addColorStop(0, 'rgba(60,38,20,.42)'); gr.addColorStop(0.16, 'rgba(255,236,205,.06)'); gr.addColorStop(0.45, 'rgba(255,242,220,.24)')
+    gr.addColorStop(0.8, 'rgba(120,80,45,.06)'); gr.addColorStop(1, 'rgba(60,38,20,.45)')
+    g.fillStyle = gr; g.fillRect(i * rw, 0, rw, h)
+  }
+}, { repeat: true }))
+
 // A ribbed wool rug
 const rugTex = () => once('rug', () => paint(512, 512, (g, w, h) => {
   const r = seeded(3)
-  g.fillStyle = '#d6cdbf'; g.fillRect(0, 0, w, h)
+  g.fillStyle = '#ddd5c8'; g.fillRect(0, 0, w, h)
   for (let x = 0; x < w; x += 8) {
     const gr = g.createLinearGradient(x, 0, x + 8, 0)
-    gr.addColorStop(0, 'rgba(90,75,60,.22)'); gr.addColorStop(0.5, 'rgba(255,252,245,.14)'); gr.addColorStop(1, 'rgba(90,75,60,.22)')
+    gr.addColorStop(0, 'rgba(90,75,60,.2)'); gr.addColorStop(0.5, 'rgba(255,252,245,.14)'); gr.addColorStop(1, 'rgba(90,75,60,.2)')
     g.fillStyle = gr; g.fillRect(x, 0, 8, h)
   }
   for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '70,60,50' : '255,250,240'},${r() * 0.1})`; g.fillRect(r() * w, r() * h, 1, 2.5) }
@@ -238,8 +356,17 @@ const pinTex = () => once('pins', () => paint(64, 1024, (g, w, h) => {
   for (let y = 10; y < h - 10; y += 14) [0.18, 0.82].forEach(u => { g.beginPath(); g.arc(u * w, y, 1.4, 0, Math.PI * 2); g.fill() })
 }))
 
-// Wood floor, from a photograph (public/room3d), its orange taken down to a
-// pale oak
+// The light from the strip under each shelf, falling down the back of a bookcase
+const glowTex = shelves => once('glow' + shelves, () => paint(32, 512, (g, w, h) => {
+  const k = h / shelves
+  for (let i = 0; i < shelves; i++) {
+    const v = g.createLinearGradient(0, i * k, 0, (i + 1) * k)
+    v.addColorStop(0, '#ffffff'); v.addColorStop(0.22, '#a9a49c'); v.addColorStop(0.7, '#4c4844'); v.addColorStop(1, '#3a3734')
+    g.fillStyle = v; g.fillRect(0, i * k, w, k)
+  }
+}))
+
+// Wood floor, from a photograph (public/room3d), taken down to a pale oak
 function floorMap(rx, ry) {
   const t = new THREE.Texture()
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 8
@@ -251,7 +378,7 @@ function floorMap(rx, ry) {
     const d = g.getImageData(0, 0, c.width, c.height), px = d.data
     for (let i = 0; i < px.length; i += 4) {
       const l = px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11
-      px[i] = l + (px[i] - l) * 0.55 + 6; px[i + 1] = l + (px[i + 1] - l) * 0.55 + 6; px[i + 2] = l + (px[i + 2] - l) * 0.55 + 4
+      px[i] = l + (px[i] - l) * 0.45 + 22; px[i + 1] = l + (px[i + 1] - l) * 0.45 + 20; px[i + 2] = l + (px[i + 2] - l) * 0.45 + 14
     }
     g.putImageData(d, 0, 0)
     t.image = c; t.needsUpdate = true
@@ -260,46 +387,26 @@ function floorMap(rx, ry) {
   return t
 }
 
-// The lit inside of a glass cabinet: each shelf's space brightest under its light
-const caseTex = shelves => once('case' + shelves, () => paint(128, 1024, (g, w, h) => {
-  const r = seeded(29)
-  const k = h / shelves
-  for (let i = 0; i < shelves; i++) {
-    const v = g.createLinearGradient(0, i * k, 0, (i + 1) * k)
-    v.addColorStop(0, '#fffaf2'); v.addColorStop(0.35, '#f1e7d9'); v.addColorStop(1, '#c9bba8')
-    g.fillStyle = v; g.fillRect(0, i * k, w, k)
-  }
-  for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(90,70,50,${r() * 0.04})`; g.fillRect(r() * w, 0, 0.6 + r() * 1.5, h) }
-  const s = g.createLinearGradient(0, 0, w, 0)
-  s.addColorStop(0, 'rgba(70,55,40,.28)'); s.addColorStop(0.16, 'rgba(70,55,40,0)'); s.addColorStop(0.84, 'rgba(70,55,40,0)'); s.addColorStop(1, 'rgba(70,55,40,.28)')
-  g.fillStyle = s; g.fillRect(0, 0, w, h)
-}))
+const shadowTex = () => once('shadow', () => paint(128, 128, (g) => blot(g, 64, 64, 64, 'rgba(30,22,16,0.7)')))
 
-// Light caught in glass doors
-const sheenTex = () => once('sheen', () => paint(256, 512, (g, w, h) => {
-  g.save(); g.translate(w / 2, h / 2); g.rotate(-0.5)
-  ;[[-90, 70, 0.22], [40, 26, 0.16], [120, 12, 0.12]].forEach(([x, bw, a]) => {
-    const gr = g.createLinearGradient(x - bw, 0, x + bw, 0)
-    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)')
-    g.fillStyle = gr; g.fillRect(x - bw, -h, bw * 2, h * 2)
-  })
-  g.restore()
-}))
-
-const softTex = () => once('soft', () => paint(128, 128, (g) => blot(g, 64, 64, 64, 'rgba(255,255,255,1)'), { colour: false }))
-const shadowTex = () => once('shadow', () => paint(128, 128, (g) => blot(g, 64, 64, 64, 'rgba(30,22,16,0.78)')))
-
-// What is outside the window: sky, the trees across the way, a bright day
-const outsideTex = () => once('outside', () => paint(512, 384, (g, w, h) => {
+// What is outside the glazing: sky, a lawn, trees and a hedge, a bright day
+const outsideTex = () => once('outside', () => paint(1024, 512, (g, w, h) => {
   const r = seeded(51)
   const v = g.createLinearGradient(0, 0, 0, h)
-  v.addColorStop(0, '#a9c8e6'); v.addColorStop(0.5, '#dce9f2'); v.addColorStop(0.62, '#eef3f1'); v.addColorStop(1, '#cfd8c6')
+  v.addColorStop(0, '#8fb6dc'); v.addColorStop(0.45, '#cfe0ee'); v.addColorStop(0.6, '#e9eff0'); v.addColorStop(0.61, '#9db37f'); v.addColorStop(1, '#7f9a63')
   g.fillStyle = v; g.fillRect(0, 0, w, h)
-  for (let i = 0; i < 70; i++) blot(g, r() * w, h * (0.5 + r() * 0.45), 20 + r() * 60, `rgba(${90 + r() * 40 | 0},${120 + r() * 40 | 0},${80 + r() * 30 | 0},${0.25 + r() * 0.3})`)
-  for (let i = 0; i < 6; i++) blot(g, r() * w, h * r() * 0.35, 40 + r() * 70, 'rgba(255,255,255,.5)')
+  for (let i = 0; i < 8; i++) blot(g, r() * w, h * r() * 0.3, 60 + r() * 90, 'rgba(255,255,255,.45)')
+  // trees across the lawn
+  for (let i = 0; i < 26; i++) {
+    const x = r() * w, y = h * (0.38 + r() * 0.2), rr = 30 + r() * 60
+    for (let j = 0; j < 7; j++) blot(g, x + (r() - 0.5) * rr, y + (r() - 0.5) * rr * 0.8, rr * (0.5 + r() * 0.5), `rgba(${60 + r() * 40 | 0},${90 + r() * 40 | 0},${50 + r() * 30 | 0},${0.35 + r() * 0.3})`)
+  }
+  // a clipped hedge
+  g.fillStyle = '#4f6a3c'; g.fillRect(0, h * 0.6, w, h * 0.06)
+  for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '40,60,30' : '120,150,90'},${r() * 0.3})`; g.fillRect(r() * w, h * (0.6 + r() * 0.06), 3, 3) }
 }))
 
-// A print over the sofa: warm shapes on cream paper
+// A print over the sideboard: warm shapes on cream paper
 const artTex = () => once('art', () => paint(600, 420, (g, w, h) => {
   g.fillStyle = '#efe7da'; g.fillRect(0, 0, w, h)
   g.fillStyle = '#c56b46'; g.beginPath(); g.arc(w * 0.38, h * 0.62, h * 0.3, Math.PI, 0); g.lineTo(w * 0.38 + h * 0.3, h * 0.86); g.lineTo(w * 0.38 - h * 0.3, h * 0.86); g.fill()
@@ -310,24 +417,25 @@ const artTex = () => once('art', () => paint(600, 420, (g, w, h) => {
 
 // Shared materials
 const mats = () => once('mats', () => ({
-  white: new THREE.MeshStandardMaterial({ color: '#f3f2ee', roughness: 0.5 }),
-  whiteBack: new THREE.MeshStandardMaterial({ color: '#eeede8', roughness: 0.75 }),
-  pins: new THREE.MeshStandardMaterial({ color: '#f3f2ee', map: pinTex(), roughness: 0.5 }),
-  oak: new THREE.MeshStandardMaterial({ map: oakTex(false), roughness: 0.58 }),
-  oakUp: new THREE.MeshStandardMaterial({ map: oakTex(true), roughness: 0.58 }),
-  oakBack: new THREE.MeshStandardMaterial({ map: oakTex(true), color: '#e2d2c0', roughness: 0.7 }),
-  graphite: new THREE.MeshStandardMaterial({ color: '#2c2e31', metalness: 0.55, roughness: 0.38 }),
-  glass: new THREE.MeshStandardMaterial({ color: '#e4eeea', transparent: true, opacity: 0.07, roughness: 0.02, envMapIntensity: 1.2, depthWrite: false }),
-  shelfGlass: new THREE.MeshStandardMaterial({ color: '#eef3ef', transparent: true, opacity: 0.3, roughness: 0.04, envMapIntensity: 1.2 }),
-  shelfEdge: new THREE.MeshStandardMaterial({ color: '#b9d4c4', transparent: true, opacity: 0.85, roughness: 0.05 }),
+  white: new THREE.MeshStandardMaterial({ color: '#f4f3ef', roughness: 0.48 }),
+  lacquer: new THREE.MeshPhysicalMaterial({ color: '#f5f4f1', roughness: 0.32, clearcoat: 0.5, clearcoatRoughness: 0.2 }),
+  matte: new THREE.MeshStandardMaterial({ color: '#efede8', roughness: 0.85 }),
+  pins: new THREE.MeshStandardMaterial({ color: '#f4f3ef', map: pinTex(), roughness: 0.5 }),
+  oak: new THREE.MeshStandardMaterial({ map: oakTex(false), roughness: 0.55 }),
+  oakUp: new THREE.MeshStandardMaterial({ map: oakTex(true), roughness: 0.55 }),
+  graphite: new THREE.MeshStandardMaterial({ color: '#232427', metalness: 0.5, roughness: 0.42 }),
+  glass: new THREE.MeshStandardMaterial({ color: '#e4eeea', transparent: true, opacity: 0.06, roughness: 0.02, envMapIntensity: 1.2, depthWrite: false }),
+  acrylic: new THREE.MeshPhysicalMaterial({ color: '#ffffff', transparent: true, opacity: 0.1, roughness: 0.02, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.2, depthWrite: false, side: THREE.DoubleSide }),
+  acrylicEdge: new THREE.MeshPhysicalMaterial({ color: '#f2f7f5', transparent: true, opacity: 0.38, roughness: 0.05, envMapIntensity: 1.5, depthWrite: false }),
   led: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.6, 3) }),
   black: new THREE.MeshStandardMaterial({ color: '#141210', roughness: 0.6 }),
   linen: new THREE.MeshStandardMaterial({ color: '#d9d1c4', roughness: 1 }),
-  stone: new THREE.MeshStandardMaterial({ color: '#d8d2c8', roughness: 0.32 }),
-  wall: new THREE.MeshStandardMaterial({ color: '#ece8e2', roughness: 0.92, bumpMap: plasterTex(), bumpScale: 0.3 }),
-  ceiling: new THREE.MeshStandardMaterial({ color: '#f2f0ec', roughness: 0.95 }),
-  trim: new THREE.MeshStandardMaterial({ color: '#f5f4f0', roughness: 0.45 }),
+  stone: new THREE.MeshStandardMaterial({ color: '#dcd7cf', roughness: 0.3 }),
+  wall: new THREE.MeshStandardMaterial({ color: '#f1eee9', roughness: 0.92, bumpMap: plasterTex(), bumpScale: 0.3 }),
+  ceiling: new THREE.MeshStandardMaterial({ color: '#f5f3ef', roughness: 0.95, emissive: '#fbf6ee', emissiveIntensity: 0.16 }),
+  trim: new THREE.MeshStandardMaterial({ color: '#f6f5f2', roughness: 0.45 }),
   bronze: new THREE.MeshStandardMaterial({ color: '#3b3029', metalness: 0.8, roughness: 0.35 }),
+  brass: new THREE.MeshStandardMaterial({ color: '#b89457', metalness: 0.9, roughness: 0.3 }),
 }))
 
 // Boards with softly rounded edges, which catch the light as real ones do
@@ -348,8 +456,7 @@ function ShadowKeeper() {
   return null
 }
 
-// ── Pictures and depth maps, loaded a few at a time ─────────────────────────────
-const texCache = new Map()
+// ── The toys: their 3D models, loaded a few at a time ───────────────────────────
 let active = 0
 const waiting = []
 function queued(run) {
@@ -358,195 +465,135 @@ function queued(run) {
     if (active < 6) go(); else waiting.push(go)
   })
 }
+const texCache = new Map()
 function loadTexture(url) {
   if (!texCache.has(url)) texCache.set(url, queued(done => new THREE.TextureLoader().load(url,
     t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; done(t) }, undefined, () => done(null))))
   return texCache.get(url)
 }
-function pixels(img, w, h) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h
-  const g = c.getContext('2d', { willReadFrequently: true })
-  g.drawImage(img, 0, 0, w, h)
-  return g.getImageData(0, 0, w, h).data
-}
-const depthCache = new Map()
-function loadDepth(url) {
-  if (!depthCache.has(url)) depthCache.set(url, queued(done => {
-    const im = new Image()
-    im.onload = () => {
-      const w = im.naturalWidth, h = im.naturalHeight, d = pixels(im, w, h)
-      const data = new Uint8Array(w * h); for (let i = 0; i < data.length; i++) data[i] = d[i * 4]
-      done({ w, h, data })
-    }
-    im.onerror = () => done(null)
-    im.src = url
+const withMeshopt = l => l.setMeshoptDecoder(MeshoptDecoder)
+const toyLoader = () => once('toyLoader', () => withMeshopt(new GLTFLoader()))
+const repCache = new Map()
+function loadReplica(r) {
+  if (!repCache.has(r.glb)) repCache.set(r.glb, queued(done => {
+    let scene = null, tex = null, left = 2
+    const fin = () => { if (--left === 0) done(scene && tex ? { scene, tex } : null) }
+    toyLoader().load(r.glb, g => { scene = g.scene; fin() }, undefined, fin)
+    new THREE.TextureLoader().load(r.tex, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; tex = t; fin() }, undefined, fin)
   }))
-  return depthCache.get(url)
-}
-function sample(m, u, v) {
-  const x = Math.min(m.w - 1.001, Math.max(0, u * (m.w - 1))), y = Math.min(m.h - 1.001, Math.max(0, v * (m.h - 1)))
-  const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, i = y0 * m.w + x0
-  const a = m.data[i], b = m.data[i + 1], c = m.data[i + m.w], d = m.data[i + m.w + 1]
-  return ((a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy) / 255
+  return repCache.get(r.glb)
 }
 
-// The toy raised into relief: a fine grid over its picture, each point brought
-// forward as near as the depth map says. Then leaned back to the angle it was
-// photographed from, and measured so its lowest solid point sits on the shelf.
-function reliefOf(w, h, depth, relief, img, lean) {
-  const n = 72
-  const sx = w >= h ? n : Math.max(8, Math.round(n * w / h)), sy = h >= w ? n : Math.max(8, Math.round(n * h / w))
-  const g = new THREE.PlaneGeometry(w, h, sx, sy)
-  const pos = g.attributes.position, uv = g.attributes.uv
-  const aw = 64, ah = Math.max(8, Math.round(64 * h / w))
-  const alpha = img ? pixels(img, aw, ah) : null
-  const cos = Math.cos(lean), sin = Math.sin(lean)
-  let lo = Infinity, zMin = Infinity, zMax = -Infinity, footSum = 0, footN = 0, footMin = Infinity, footMax = -Infinity
-  for (let i = 0; i < pos.count; i++) {
-    const u = uv.getX(i), v = 1 - uv.getY(i)
-    const z = depth ? (sample(depth, u, v) - 0.5) * relief : 0
-    pos.setZ(i, z)
-    const solid = !alpha || alpha[(Math.min(ah - 1, Math.round(v * (ah - 1))) * aw + Math.min(aw - 1, Math.round(u * (aw - 1)))) * 4 + 3] > 128
-    if (!solid) continue
-    const x = pos.getX(i), y = pos.getY(i)
-    const wy = y * cos + z * sin, wz = -y * sin + z * cos
-    if (wy < lo) lo = wy
-    if (wz < zMin) zMin = wz
-    if (wz > zMax) zMax = wz
-    if (v > 0.88) { footSum += x; footN++; footMin = Math.min(footMin, x); footMax = Math.max(footMax, x) }   // the stems, for a vase
+// The toy's own colours, from its photo. The photo was taken from one side; the
+// surfaces facing elsewhere (a car's roof, the ends of a bouquet) take its
+// colours softened, so they read as paint rather than stretched pixels.
+function toyMaterial(tex) {
+  const m = new THREE.MeshPhysicalMaterial({
+    map: tex, roughness: 0.4, metalness: 0, clearcoat: 0.3, clearcoatRoughness: 0.28,
+    emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.05, envMapIntensity: 0.85,
+  })
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObjN;')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvObjN = objectNormal;')
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObjN;')
+      .replace('#include <map_fragment>', `#ifdef USE_MAP
+  float facing = smoothstep(0.22, 0.72, abs(normalize(vObjN).z));
+  vec4 sharpC = texture2D(map, vMapUv);
+  vec4 softC = texture2D(map, vMapUv, 3.5);
+  diffuseColor *= mix(softC, sharpC, facing);
+#endif`)
   }
-  g.computeVertexNormals()
-  if (lo === Infinity) { lo = -h / 2; zMin = zMax = 0 }
-  return { geo: g, lift: -lo, back: -(zMin + zMax) / 2, foot: footN ? footSum / footN : 0, footW: footN ? footMax - footMin : w * 0.3 }
+  m.customProgramCacheKey = () => 'toy'
+  return m
 }
 
-// Which picture a toy stands as: the side-on photo for vehicles, else its
-// usual cut-out, leaned back to the angle it was taken from
-function viewOf(p) {
-  const side = SIDE_VIEWS[p.id]
-  if (side?.img) return { sm: side.sm || side.img, lg: side.img, depth: side.depth, lean: 0.03, side: true }
-  const sm = readyCutout(p.photo_url)
-  if (!sm) return { sm: null, lg: null, depth: null, lean: 0 }
-  return { sm, lg: readyCutout(p.photo_url, 'lg'), depth: readyDepth(p.photo_url), lean: BOUQUET.test(p.category || '') ? 0.1 : LEAN }
-}
-
-// Glass vases, the stems showing through: a straight one, a ribbed one, a
-// green bubble and an amber bottle
-const VASES = [
-  { shape: 'cyl', color: '#f2f8f5', opacity: 0.16, water: true },
-  { shape: 'ribbed', color: '#e8f0f6', opacity: 0.2, water: true },
-  { shape: 'bulb', color: '#b9d6b3', opacity: 0.3 },
-  { shape: 'cyl', color: '#f6f6f1', opacity: 0.16, water: true },
-  { shape: 'bottle', color: '#9a5a26', opacity: 0.55 },
-]
+// White ceramic vases, glazed and matt, for the bouquets
+const VASES = ['tall', 'round', 'flare', 'bottle']
 function vaseProfile(shape, r, h) {
   const P = (a, b) => new THREE.Vector2(a * r, b * h)
-  if (shape === 'ribbed') {
-    const out = [P(0, 0)], back = []
-    for (let i = 0; i <= 30; i++) { const t = i / 30, k = 0.9 + 0.1 * Math.abs(Math.sin(t * Math.PI * 7)); out.push(P(k, t)); back.unshift(P(k - 0.07, Math.max(0.07, t))) }
-    return [...out, ...back, P(0, 0.07)]
-  }
-  if (shape === 'bulb') return [P(0, 0), P(0.74, 0), P(1, 0.22), P(0.97, 0.46), P(0.64, 0.72), P(0.52, 0.9), P(0.58, 1), P(0.51, 1), P(0.45, 0.9), P(0.57, 0.72), P(0.89, 0.46), P(0.9, 0.24), P(0.67, 0.08), P(0, 0.08)]
-  if (shape === 'bottle') return [P(0, 0), P(0.9, 0), P(0.95, 0.04), P(0.95, 0.6), P(0.5, 0.8), P(0.42, 0.92), P(0.46, 1), P(0.38, 1), P(0.35, 0.92), P(0.43, 0.8), P(0.87, 0.6), P(0.87, 0.07), P(0, 0.07)]
-  return [P(0, 0), P(1, 0), P(1, 1), P(0.93, 1), P(0.93, 0.07), P(0, 0.07)]
+  if (shape === 'round') return [P(0, 0), P(0.62, 0), P(0.86, 0.1), P(1, 0.36), P(0.94, 0.62), P(0.66, 0.86), P(0.6, 1), P(0.53, 1), P(0.56, 0.86), P(0.84, 0.62), P(0.9, 0.38), P(0, 0.38)]
+  if (shape === 'flare') return [P(0, 0), P(0.64, 0), P(0.66, 0.04), P(0.6, 0.4), P(0.74, 0.78), P(1, 1), P(0.93, 1), P(0.68, 0.79), P(0.53, 0.4), P(0, 0.4)]
+  if (shape === 'bottle') return [P(0, 0), P(0.88, 0), P(0.96, 0.05), P(1, 0.5), P(0.9, 0.7), P(0.58, 0.84), P(0.52, 1), P(0.45, 1), P(0.5, 0.84), P(0.85, 0.68), P(0.9, 0.5), P(0, 0.5)]
+  return [P(0, 0), P(0.8, 0), P(0.86, 0.03), P(0.9, 0.5), P(0.86, 0.94), P(0.8, 1), P(0.73, 1), P(0.78, 0.94), P(0.8, 0.5), P(0, 0.5)]
 }
-function GlassVase({ r, h, kind }) {
-  const v = VASES[kind % VASES.length]
-  const geo = useMemo(() => new THREE.LatheGeometry(vaseProfile(v.shape, r, h), 64), [v.shape, r, h])
+function CeramicVase({ r, h, kind }) {
+  const shape = VASES[kind % VASES.length], glazed = kind % 3 !== 1
+  const geo = useMemo(() => new THREE.LatheGeometry(vaseProfile(shape, r, h), 72), [shape, r, h])
   useEffect(() => () => geo.dispose(), [geo])
   return (
-    <group userData={{ noAO: true }}>
-      <mesh geometry={geo} renderOrder={2} raycast={() => null}>
-        <meshPhysicalMaterial color={v.color} transparent opacity={v.opacity} roughness={0.04} clearcoat={1} clearcoatRoughness={0.03}
-          envMapIntensity={2.4} side={THREE.DoubleSide} depthWrite={false} />
-      </mesh>
-      {v.water && (
-        <mesh position={[0, h * 0.31, 0]} renderOrder={1} raycast={() => null}>
-          <cylinderGeometry args={[r * 0.92, r * 0.92, h * 0.5, 40]} />
-          <meshPhysicalMaterial color="#e3efe9" transparent opacity={0.1} roughness={0.02} envMapIntensity={1.6} depthWrite={false} />
-        </mesh>
-      )}
-    </group>
+    <mesh geometry={geo} castShadow receiveShadow raycast={() => null}>
+      <meshPhysicalMaterial color={glazed ? '#f6f4f0' : '#ebe6dd'} roughness={glazed ? 0.16 : 0.62} clearcoat={glazed ? 0.9 : 0} clearcoatRoughness={0.1} envMapIntensity={glazed ? 1.1 : 0.6} />
+    </mesh>
   )
 }
 
-function Toy({ p, cab, index, slot, u, onPick, picked, sharp }) {
-  const view = useMemo(() => viewOf(p), [p])
-  const real = useMemo(() => sizeOf(p), [p])
-  const cut = view.sm
-  const [tex, setTex] = useState(null)
-  const [depth, setDepth] = useState(null)
-  useEffect(() => {
-    let live = true
-    loadTexture(cut || sizedPhoto(p.photo_url, 640)).then(t => { if (live && t) setTex(t) })
-    if (view.depth) loadDepth(view.depth).then(d => { if (live) setDepth(d || false) })
-    return () => { live = false }
-  }, [cut, view.depth, p.photo_url])
-  // the sharp picture once its unit is open
-  useEffect(() => {
-    if (!sharp || !view.lg) return
-    let live = true
-    loadTexture(view.lg).then(t => { if (live && t) setTex(t) })
-    return () => { live = false }
-  }, [sharp, view.lg])
-
-  const vase = BOUQUET.test(p.category || '') && !!cut
-  const aspect = tex?.image ? tex.image.width / tex.image.height : null
-  // its real size, made smaller only if it would not fit on the shelf
-  const dims = useMemo(() => {
-    if (!aspect) return null
-    let w = aspect >= 1 ? real : real * aspect, h = aspect >= 1 ? real / aspect : real
-    const k = Math.min(1, slot.w * 0.94 / w, (u.rowH - BOARD) * (vase ? 0.84 : 0.88) / h)
-    return { w: w * k, h: h * k }
-  }, [aspect, real, slot.w, u.rowH, vase])
-  const ready = cut && dims && (depth !== null || !view.depth)
-  const firstImg = useRef(null)
-  if (tex?.image && !firstImg.current) firstImg.current = tex.image
-  const shape = useMemo(() => {
-    if (!ready) return null
-    const relief = Math.min(u.D - 0.1, Math.max(dims.w, dims.h) * (view.side ? 0.22 : 0.4))
-    return reliefOf(dims.w, dims.h, depth || null, depth ? relief : 0, firstImg.current, view.lean)
-  }, [ready, dims, depth, view.side, view.lean, u.D])
-  useEffect(() => { dirtyShadows(); return () => shape?.geo.dispose() }, [shape])
-  useEffect(() => { if (tex) dirtyShadows() }, [tex])
-
-  const out = isSoldOut(p)
-  const turn = view.side ? (((index * 37) % 5) - 2) * 0.025 : (((index * 37) % 7) - 3) * 0.04   // stood a little this way or that
-  const tap = e => { if (e.delta > 8) return; e.stopPropagation(); onPick(cab, index) }
-  if (!dims || !tex) return null
-  const mat = (
-    <meshStandardMaterial map={tex} alphaTest={cut ? 0.5 : 0} alphaToCoverage={!!cut} side={THREE.DoubleSide} roughness={0.42} metalness={0.05}
-      color={out ? '#8a837b' : '#ffffff'} emissive={out ? '#4a4540' : '#ffffff'} emissiveMap={tex}
-      emissiveIntensity={picked ? 0.26 : 0.14} envMapIntensity={0.8} />
-  )
-  // a glass vase sized to the stems, the bouquet standing in it
-  const vh = vase && shape ? Math.min(0.2, Math.max(0.12, dims.h * 0.4)) : 0
-  const vr = vase && shape ? Math.min(0.085, Math.max(0.045, shape.footW * 0.55 + 0.015)) : 0
+function Blob({ w, d }) {
   return (
-    <group position={[slot.x, shelfY(u, slot.shelf), 0.01]} rotation={[0, turn, 0]}>
-      <mesh position={[0, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[vase ? vr * 3 : dims.w * 1.02, vase ? vr * 2.6 : Math.min(0.22, u.D * 0.6), 1]} raycast={() => null} userData={{ noAO: true }}>
-        <planeGeometry args={[1, 1]} />
-        <meshBasicMaterial map={shadowTex()} transparent depthWrite={false} />
-      </mesh>
-      {shape ? (
-        <>
-          <group position={[vase ? -shape.foot : 0, shape.lift + 0.002 + (vase ? vh * 0.08 : 0), shape.back]} rotation={[-view.lean, 0, 0]}>
-            <mesh geometry={shape.geo} castShadow onClick={tap}>{mat}</mesh>
-          </group>
-          {vase && <GlassVase r={vr} h={vh} kind={index + cab} />}
-        </>
-      ) : !cut && (
-        // no cut-out yet: the photo as a standing card
-        <mesh position={[0, dims.h / 2 + 0.002, 0]} castShadow onClick={tap}>
-          <boxGeometry args={[dims.w, dims.h, 0.035]} />
-          {mat}
-        </mesh>
-      )}
+    <mesh position={[0, 0.0015, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[w, d, 1]} raycast={() => null} userData={{ noAO: true }}>
+      <planeGeometry args={[1, 1]} />
+      <meshBasicMaterial map={shadowTex()} transparent depthWrite={false} />
+    </mesh>
+  )
+}
+
+// A toy with no 3D model yet: its cut-out photo, standing
+function Card({ p, s, onTap }) {
+  const url = readyCutout(p.photo_url) || sizedPhoto(p.photo_url, 640)
+  const [tex, setTex] = useState(null)
+  useEffect(() => { let live = true; loadTexture(url).then(t => { if (live && t) setTex(t) }); return () => { live = false } }, [url])
+  if (!tex?.image) return null
+  const asp = tex.image.width / tex.image.height
+  let w = Math.min(s.w * 0.9, 0.5), h = w / asp
+  if (h > s.h) { h = s.h; w = h * asp }
+  return (
+    <mesh position={[0, h / 2 + 0.002, 0]} castShadow onClick={onTap}>
+      <planeGeometry args={[w, h]} />
+      <meshStandardMaterial map={tex} alphaTest={0.5} side={THREE.DoubleSide} roughness={0.5} />
+    </mesh>
+  )
+}
+
+function Toy({ p, m, s, D, onTap, picked }) {
+  const [rep, setRep] = useState(null)
+  useEffect(() => {
+    if (!m.rep) return
+    let live = true
+    loadReplica(m.rep).then(r => { if (live && r) setRep(r) })
+    return () => { live = false }
+  }, [m.rep])
+  const model = useMemo(() => {
+    if (!rep) return null
+    const root = rep.scene.clone(true), mat = toyMaterial(rep.tex)
+    root.traverse(o => { if (o.isMesh) { o.material = mat; o.castShadow = true; o.receiveShadow = true } })
+    return { root, mat }
+  }, [rep])
+  const out = isSoldOut(p)
+  useEffect(() => {
+    if (!model) return
+    model.mat.color.set(out ? '#9c968f' : '#ffffff')
+    model.mat.emissiveIntensity = picked ? 0.13 : 0.05
+  }, [model, out, picked])
+  useEffect(() => { if (model) dirtyShadows(); return () => model?.mat.dispose() }, [model])
+
+  const k = fitK(m, s), v = s.vase
+  const lift = v ? v.h - sinkOf(m, k, v) : 0
+  const ox = -(v ? m.foot : m.cx) * k, oz = -m.cz * k
+  const z = s.wall ? -D / 2 + m.d * k / 2 + 0.004 : s.z
+  const tap = e => { if (e.delta > 8) return; e.stopPropagation(); onTap() }
+  return (
+    <group position={[s.x, s.y, z]} rotation={[0, s.turn || 0, 0]}>
+      {!s.wall && <Blob w={v ? v.r * 3.4 : m.a * k * 1.05} d={v ? v.r * 3.2 : Math.min(m.d * k * 1.35, 0.55)} />}
+      {v && <CeramicVase {...v} />}
+      {model
+        ? <group position={[ox, lift + 0.001, oz]} scale={k}><primitive object={model.root} onClick={tap} /></group>
+        : !m.rep && <Card p={p} s={s} onTap={tap} />}
     </group>
   )
 }
 
-// ── Books and boxes for the shelves with no toy on them ─────────────────────────
+// ── Books and boxes for the shelves with no car on them ─────────────────────────
 const TONES = ['#e9e3d7', '#d5c9b5', '#a99a83', '#6b5f52', '#3c474c', '#8a5944', '#c6b097', '#2e2a27', '#b7a283', '#56634f', '#dcd3c4', '#7b8a8c', '#9c3f2e', '#c9a65a']
 function bookRow(out, r, x0, x1, y, zBack, dMax, hMax) {
   let x = x0
@@ -585,61 +632,36 @@ function Books({ list }) {
   }, [list])
   if (!list.length) return null
   return (
-    <instancedMesh ref={ref} args={[undefined, undefined, list.length]} castShadow receiveShadow>
+    <instancedMesh ref={ref} args={[undefined, undefined, list.length]} castShadow receiveShadow raycast={() => null}>
       <boxGeometry args={[1, 1, 1]} />
       <meshStandardMaterial roughness={0.78} />
     </instancedMesh>
   )
 }
-function decorFor(u, data, seed) {
-  const r = seeded(seed * 97 + 13)
-  const books = [], boxes = [], balls = []
-  const zBack = -u.D / 2 + 0.012
-  data.slots.empty.forEach(s => {
-    const y = shelfY(u, s), clear = u.rowH - BOARD
-    if (data.kind === 'cars') {
-      if (s >= u.shelves - 2) {
-        // fabric boxes on the low shelves
-        const bw = u.inW / 2 - 0.02
-        ;[-1, 1].forEach(k => boxes.push({ x: k * (bw / 2 + 0.01), y: y + clear * 0.4, w: bw, h: clear * 0.8, d: u.D * 0.86 }))
-      } else {
-        const end = -u.inW / 2 + u.inW * (0.42 + r() * 0.2)
-        bookRow(books, r, -u.inW / 2 + 0.01, end, y, zBack, u.D * 0.82, Math.min(0.26, clear * 0.9))
-        if (r() < 0.6) balls.push({ x: u.inW / 2 - 0.12, y: y + 0.055, r: 0.055 })
-        else bookStack(books, r, u.inW / 2 - 0.14, y, 0, 3)
-      }
-    } else if (data.kind === 'flora') {
-      bookRow(books, r, -u.inW / 2 + 0.02, -u.inW / 2 + u.inW * 0.45, y, zBack, u.D * 0.7, 0.26)
-      bookStack(books, r, u.inW / 4, y, 0, 4)
-    }
-  })
-  // beside a single vase, a stack of books
-  if (data.kind === 'flora' && data.slots.per === 1) data.slots.list.forEach(sl => bookStack(books, r, -sl.x, shelfY(u, sl.shelf), -0.02, 3 + Math.floor(r() * 3)))
-  return { books, boxes, balls }
-}
-function Decor({ u, data, seed }) {
-  const M = mats()
-  const d = useMemo(() => decorFor(u, data, seed), [u, data, seed])
-  return (
-    <group raycast={() => null}>
-      <Books list={d.books} />
-      {d.boxes.map((b, i) => (
-        <group key={i} position={[b.x, b.y, 0]}>
-          <mesh geometry={rbox(b.w, b.h, b.d, 0.012)} material={M.linen} castShadow receiveShadow />
-          <mesh position={[0, b.h * 0.28, b.d / 2 + 0.001]} material={M.black}><planeGeometry args={[b.w * 0.28, 0.022]} /></mesh>
-        </group>
-      ))}
-      {d.balls.map((b, i) => (
-        <mesh key={i} position={[b.x, b.y, 0]} castShadow material={M.stone}><sphereGeometry args={[b.r, 32, 24]} /></mesh>
-      ))}
-    </group>
-  )
-}
 
 // ── The furniture ───────────────────────────────────────────────────────────────
-function WhiteBookcase({ u }) {
+// A tall white bookcase with a strip of light under each shelf
+function Bookcase({ d, seed }) {
   const M = mats()
-  const { W, D, H, base, top, side, shelves, rowH, inW } = u
+  const u = d.u
+  const { W, D, H, base, top, side, shelves, rowH, inW, inH } = u
+  const decor = useMemo(() => {
+    const r = seeded(seed * 97 + 13), books = [], balls = []
+    const zBack = -D / 2 + 0.012
+    d.empty.forEach(s => {
+      const y = shelfY(u, s), clear = rowH - BOARD
+      const end = -inW / 2 + inW * (0.42 + r() * 0.2)
+      bookRow(books, r, -inW / 2 + 0.01, end, y, zBack, D * 0.62, Math.min(0.26, clear * 0.9))
+      if (r() < 0.6) balls.push({ x: inW / 2 - 0.12, y: y + 0.055, r: 0.055 })
+      else bookStack(books, r, inW / 2 - 0.14, y, 0, 3)
+    })
+    // on top: a vase, a short stack of books or a trailing plant, so the
+    // wall above the bookcases isn't bare
+    const k = seed % 3
+    if (k === 0) balls.push({ x: -W / 2 + 0.2, y: bookStack(books, r, -W / 2 + 0.2, H, 0, 3) + 0.045, r: 0.045 })
+    else if (k === 1) bookStack(books, r, W / 2 - 0.2, H, 0, 2)
+    return { books, balls, vase: k !== 2 ? { x: k === 0 ? W / 2 - 0.18 : -W / 2 + 0.2, kind: seed } : null, plant: k === 2 }
+  }, [d, u, seed, D, inW, rowH, W, H])
   return (
     <>
       {[-1, 1].map(s => (
@@ -655,97 +677,128 @@ function WhiteBookcase({ u }) {
       {Array.from({ length: shelves }, (_, k) => (
         <mesh key={k} geometry={rbox(inW - 0.002, BOARD, D - 0.022)} material={M.white} position={[0, base + k * rowH - BOARD / 2, -0.006]} castShadow receiveShadow />
       ))}
-      <mesh material={M.whiteBack} position={[0, H / 2, -D / 2 + 0.003]} receiveShadow><boxGeometry args={[W - 0.004, H - 0.004, 0.004]} /></mesh>
-    </>
-  )
-}
-
-function OakShelves({ u }) {
-  const M = mats()
-  const { W, D, H, base, top, side, shelves, rowH, inW } = u
-  const b = 0.024
-  return (
-    <>
-      {[-1, 1].map(s => <mesh key={s} geometry={rbox(side, H, D, 0.003)} material={M.oakUp} position={[s * (W / 2 - side / 2), H / 2, 0]} castShadow receiveShadow />)}
-      <mesh geometry={rbox(W, top, D, 0.003)} material={M.oak} position={[0, H - top / 2, 0]} castShadow receiveShadow />
-      <mesh geometry={rbox(inW, base - 0.012, b, 0.003)} material={M.oak} position={[0, (base - 0.012) / 2, D / 2 - 0.04]} receiveShadow />
+      {/* the strips of light, at the front under each shelf */}
       {Array.from({ length: shelves }, (_, k) => (
-        <mesh key={k} geometry={rbox(inW - 0.002, b, D - 0.02, 0.003)} material={M.oak} position={[0, base + k * rowH - b / 2, -0.005]} castShadow receiveShadow />
+        <mesh key={k} position={[0, base + (k + 1) * rowH - BOARD - 0.004, D / 2 - 0.035]} material={M.led} raycast={() => null}>
+          <boxGeometry args={[inW - 0.05, 0.004, 0.008]} />
+        </mesh>
       ))}
-      <mesh material={M.oakBack} position={[0, H / 2, -D / 2 + 0.004]} receiveShadow><boxGeometry args={[W - 0.004, H - 0.004, 0.006]} /></mesh>
-    </>
-  )
-}
-
-function GlassCase({ u, focused }) {
-  const M = mats()
-  const { W, D, H, base, top, side, shelves, rowH, inW, inH } = u
-  const midY = base + inH / 2
-  const door = inW / 2
-  return (
-    <>
-      {[-1, 1].map(s => <mesh key={s} geometry={rbox(side, H, D, 0.004)} material={M.graphite} position={[s * (W / 2 - side / 2), H / 2, 0]} castShadow receiveShadow />)}
-      <mesh geometry={rbox(W, top, D, 0.004)} material={M.graphite} position={[0, H - top / 2, 0]} castShadow />
-      <mesh geometry={rbox(W, base, D, 0.004)} material={M.graphite} position={[0, base / 2, 0]} receiveShadow />
-      {/* the lit inside */}
-      <mesh position={[0, midY, -D / 2 + 0.006]} raycast={() => null}>
+      <mesh position={[0, base + inH / 2, -D / 2 + 0.004]} receiveShadow>
         <planeGeometry args={[inW, inH]} />
-        <meshBasicMaterial map={caseTex(shelves)} color={focused ? '#ffffff' : '#f4efe7'} />
+        <meshStandardMaterial color="#f1efea" roughness={0.75} emissive="#ffe6c6" emissiveMap={glowTex(shelves)} emissiveIntensity={0.42} />
       </mesh>
-      {[-1, 1].map(s => (
-        <mesh key={s} position={[s * (inW / 2 - 0.001), midY, 0]} rotation={[0, -s * Math.PI / 2, 0]} raycast={() => null}>
-          <planeGeometry args={[D - 0.012, inH]} />
-          <meshBasicMaterial map={caseTex(shelves)} color="#cfc6b8" />
-        </mesh>
-      ))}
-      <mesh position={[0, base + 0.0015, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[inW, D - 0.012]} />
-        <meshStandardMaterial color="#e4ddd2" roughness={0.6} />
-      </mesh>
-      {/* glass shelves, a strip of light under the front of each, and a little spot in the top */}
-      {Array.from({ length: shelves - 1 }, (_, k) => (
-        <group key={k} position={[0, base + (k + 1) * rowH, 0]}>
-          <mesh material={M.shelfGlass} receiveShadow><boxGeometry args={[inW, 0.008, D - 0.03]} /></mesh>
-          <mesh position={[0, 0, D / 2 - 0.016]} material={M.shelfEdge}><boxGeometry args={[inW, 0.008, 0.003]} /></mesh>
-        </group>
-      ))}
-      {Array.from({ length: shelves }, (_, k) => (
-        <mesh key={k} position={[0, base + (k + 1) * rowH - 0.01 - (k === shelves - 1 ? 0.004 : 0), D / 2 - 0.045]} material={M.led}>
-          <boxGeometry args={[inW - 0.06, 0.005, 0.01]} />
-        </mesh>
-      ))}
-      {/* two glass doors in thin frames, long handles */}
-      {[-1, 1].map(s => (
-        <group key={s} position={[s * door / 2, midY, D / 2 - 0.006]}>
-          <mesh material={M.glass} raycast={() => null}><planeGeometry args={[door - 0.004, inH]} /></mesh>
-          <mesh position={[0, 0, 0.001]} raycast={() => null}>
-            <planeGeometry args={[door - 0.004, inH]} />
-            <meshBasicMaterial map={sheenTex()} transparent opacity={focused ? 0.08 : 0.22} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
-          </mesh>
-          {[-1, 1].map(e => <mesh key={e} material={M.graphite} position={[e * (door / 2 - 0.006), 0, 0.004]}><boxGeometry args={[0.012, inH, 0.008]} /></mesh>)}
-          <mesh material={M.graphite} position={[-s * (door / 2 - 0.035), -0.1, 0.02]}><boxGeometry args={[0.01, 0.5, 0.014]} /></mesh>
-        </group>
-      ))}
-      {/* its glow on the floor */}
-      <mesh position={[0, 0.003, D / 2 + 0.55]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null} userData={{ noAO: true }}>
-        <planeGeometry args={[W * 0.95, 1.1]} />
-        <meshBasicMaterial alphaMap={softTex()} color="#ffd9a8" transparent opacity={0.1} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
-      </mesh>
+      <mesh material={M.white} position={[0, H / 2, -D / 2 + 0.001]}><boxGeometry args={[W - 0.004, H - 0.004, 0.002]} /></mesh>
+      <Books list={decor.books} />
+      {decor.balls.map((b, i) => <mesh key={i} position={[b.x, b.y, 0]} castShadow material={M.stone} raycast={() => null}><sphereGeometry args={[b.r, 32, 24]} /></mesh>)}
+      {decor.vase && <group position={[decor.vase.x, H, -0.02]}><CeramicVase r={0.075} h={decor.vase.kind % 2 ? 0.3 : 0.22} kind={decor.vase.kind} /></group>}
+      {decor.plant && <Suspense fallback={null}><HousePlant position={[0, H, -0.04]} scale={0.3} rotation={[0, 0.5, 0]} /></Suspense>}
     </>
   )
 }
 
-function Unit({ cab, data, onCabinet, onPick, focused, pickedIndex, setCursor }) {
-  const u = cab.u
-  const Body = data.kind === 'cars' ? WhiteBookcase : data.kind === 'flora' ? OakShelves : GlassCase
+// Floating shelves: thick white slabs straight out of the wall (or oak)
+function Floating({ d }) {
+  const M = mats()
+  return d.shelves.map((s, i) => (
+    <mesh key={i} geometry={rbox(s.w, 0.036, s.d, 0.004)} material={s.oak ? M.oak : M.lacquer} position={[s.x, s.y - 0.018, -d.D / 2 + s.d / 2]} castShadow receiveShadow />
+  ))
+}
+
+// A few books and a little pot at the end of a ledge
+function LedgeDecor({ d, seed }) {
+  const list = useMemo(() => { const r = seeded(seed * 31 + 7), out = []; bookStack(out, r, d.books.x, d.books.y, -0.01, 3); return out }, [d, seed])
+  const top = list.reduce((y, b) => Math.max(y, b.y + b.h / 2), d.books.y)
   return (
-    <group position={[cab.x, 0, cab.z]} rotation={[0, cab.ry, 0]}
-      onClick={e => { if (e.delta > 8) return; e.stopPropagation(); onCabinet(cab.i) }}
+    <>
+      <Books list={list} />
+      <Suspense fallback={null}><HousePlant position={[d.books.x, top, -0.01]} scale={0.18} rotation={[0, 0.8, 0]} /></Suspense>
+    </>
+  )
+}
+
+// A low oak sideboard: fluted doors, an oak top, standing on a dark recessed plinth
+function Sideboard({ d }) {
+  const M = mats()
+  const { W, H, D } = d
+  const legH = 0.1, body = H - legH - 0.024
+  const flutes = useMemo(() => { const t = flutedTex().clone(); t.repeat.set(W / (8 * 0.026), 1); t.needsUpdate = true; return t }, [W])
+  useEffect(() => () => flutes.dispose(), [flutes])
+  const doors = Math.max(2, Math.round(W / 0.55))
+  return (
+    <>
+      <mesh geometry={rbox(W, 0.024, D, 0.004)} material={M.oak} position={[0, H - 0.012, 0]} castShadow receiveShadow />
+      <mesh geometry={rbox(W - 0.006, body, D - 0.012, 0.003)} material={M.oakUp} position={[0, legH + body / 2, -0.006]} castShadow receiveShadow />
+      <mesh position={[0, legH + body / 2, D / 2 - 0.0115]} receiveShadow>
+        <planeGeometry args={[W - 0.02, body - 0.012]} />
+        <meshStandardMaterial map={flutes} roughness={0.6} />
+      </mesh>
+      {Array.from({ length: doors - 1 }, (_, k) => (
+        <mesh key={k} position={[-W / 2 + 0.01 + (W - 0.02) * (k + 1) / doors, legH + body / 2, D / 2 - 0.011]} material={M.black}><boxGeometry args={[0.003, body - 0.012, 0.002]} /></mesh>
+      ))}
+      <mesh geometry={rbox(W - 0.08, legH, D - 0.08, 0.002)} material={M.graphite} position={[0, legH / 2, -0.01]} receiveShadow />
+      {d.art && (
+        <group position={[0, 1.62, -D / 2 + 0.016]}>
+          <mesh material={M.black} castShadow><boxGeometry args={[Math.min(1.2, W * 0.62), 0.82, 0.028]} /></mesh>
+          <mesh position={[0, 0, 0.0145]}><planeGeometry args={[Math.min(1.2, W * 0.62) - 0.03, 0.79]} /><meshStandardMaterial color="#f7f4ee" roughness={0.9} /></mesh>
+          <mesh position={[0, 0, 0.0155]}><planeGeometry args={[Math.min(1.2, W * 0.62) * 0.7, 0.56]} /><meshStandardMaterial map={artTex()} roughness={0.9} /></mesh>
+          <mesh position={[0, 0, 0.017]} material={M.glass} userData={{ noAO: true }}><planeGeometry args={[Math.min(1.2, W * 0.62) - 0.03, 0.79]} /></mesh>
+        </group>
+      )}
+    </>
+  )
+}
+
+// A long, low white plinth, floating on a dark recessed base
+function Console({ d }) {
+  const M = mats()
+  const { W, H, D } = d
+  return (
+    <>
+      <mesh geometry={rbox(W, H - 0.04, D, 0.006)} material={M.matte} position={[0, 0.04 + (H - 0.04) / 2, 0]} castShadow receiveShadow />
+      <mesh geometry={rbox(W - 0.06, 0.04, D - 0.06, 0.002)} material={M.graphite} position={[0, 0.02, 0]} receiveShadow />
+    </>
+  )
+}
+
+// White plinths, each toy under an acrylic cover, a small brass plate in front
+function Plinths({ d }) {
+  const M = mats()
+  return d.slots.map((s, i) => {
+    const { pw, ph } = s.plinth, m = d.ms[i]
+    const ch = m.h * fitK(m, s) + 0.06, cw = pw - 0.012
+    return (
+      <group key={i} position={[s.x, 0, s.z]}>
+        <mesh geometry={rbox(pw, ph, pw, 0.005)} material={M.matte} position={[0, ph / 2, 0]} castShadow receiveShadow />
+        <mesh position={[0, ph * 0.72, pw / 2 + 0.002]} material={M.brass}><boxGeometry args={[0.1, 0.03, 0.003]} /></mesh>
+        <group position={[0, ph + ch / 2 + 0.001, 0]} userData={{ noAO: true }}>
+          <mesh material={M.acrylic} renderOrder={2} raycast={() => null}><boxGeometry args={[cw, ch, cw]} /></mesh>
+          {[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b], k) => (
+            <mesh key={k} position={[a * cw / 2, 0, b * cw / 2]} material={M.acrylicEdge} renderOrder={3} raycast={() => null}><boxGeometry args={[0.003, ch, 0.003]} /></mesh>
+          ))}
+          {[[0, cw / 2, cw, 0.003], [0, -cw / 2, cw, 0.003], [cw / 2, 0, 0.003, cw], [-cw / 2, 0, 0.003, cw]].map(([x, z, sx, sz], k) => (
+            <mesh key={'t' + k} position={[x, ch / 2, z]} material={M.acrylicEdge} renderOrder={3} raycast={() => null}>
+              <boxGeometry args={[sx, 0.003, sz]} />
+            </mesh>
+          ))}
+        </group>
+      </group>
+    )
+  })
+}
+
+function Display({ i, d, place, onOpen, onPick, focused, pickedIndex, setCursor }) {
+  return (
+    <group position={[place.x, 0, place.z]} rotation={[0, place.ry, 0]}
+      onClick={e => { if (e.delta > 8) return; e.stopPropagation(); onOpen(i) }}
       onPointerOver={e => { e.stopPropagation(); setCursor(true) }} onPointerOut={() => setCursor(false)}>
-      <Body u={u} focused={focused} />
-      <Decor u={u} data={data} seed={cab.i + 1} />
-      {data.items.map((p, i) => (
-        <Toy key={p.id} p={p} cab={cab.i} index={i} slot={data.slots.list[i]} u={u} onPick={onPick} sharp={focused} picked={focused && pickedIndex === i} />
+      {d.type === 'bookcase' && <Bookcase d={d} seed={i + 1} />}
+      {(d.type === 'vases' || d.type === 'floating' || d.type === 'ledge') && <Floating d={d} />}
+      {d.type === 'ledge' && <LedgeDecor d={d} seed={i + 1} />}
+      {(d.type === 'sideboard' || d.type === 'buildings') && <Sideboard d={d} />}
+      {d.type === 'console' && <Console d={d} />}
+      {d.type === 'plinths' && <Plinths d={d} />}
+      {d.items.map((p, j) => (
+        <Toy key={p.id} p={p} m={d.ms[j]} s={d.slots[j]} D={d.D} picked={focused && pickedIndex === j} onTap={() => onPick(i, j)} />
       ))}
     </group>
   )
@@ -779,7 +832,6 @@ function FloorLamp({ x, z }) {
 
 // A real model from public/room3d, ready to stand in the room: casting and
 // catching shadows, its own lights taken out
-const withMeshopt = l => l.setMeshoptDecoder(MeshoptDecoder)
 const MODELS = ['sofa.glb', 'chair.glb', 'plant.glb', 'vases.glb']
 const preloadModels = () => MODELS.forEach(f => useLoader.preload(GLTFLoader, '/room3d/' + f, withMeshopt))
 function useModel(file, prepare) {
@@ -812,10 +864,10 @@ const champagne = (root, gltf) => {
 function Sofa(props) { return <primitive object={useModel('sofa.glb', champagne)} {...props} /> }
 function Chair(props) { return <primitive object={useModel('chair.glb')} {...props} /> }
 const noWings = root => root.traverse(o => { if (/wing/i.test(o.name) || /wing/i.test(o.material?.name || '')) o.visible = false })
-function HousePlant(props) { return <primitive object={useModel('plant.glb', noWings)} {...props} /> }
+function HousePlant(props) { return <primitive object={useModel('plant.glb', noWings)} {...props} raycast={() => null} /> }
 function Vases(props) { return <primitive object={useModel('vases.glb')} {...props} /> }
 
-// Sheer curtains, gathered either side of the window
+// Sheer curtains, gathered at the ends of the glazing
 function Curtain({ x, z, len, h }) {
   const geo = useMemo(() => {
     const g = new THREE.PlaneGeometry(len, h, Math.round(len * 60), 1)
@@ -835,92 +887,103 @@ function Curtain({ x, z, len, h }) {
   )
 }
 
+// The ceiling spots over each display: black cans on stems
+function Track({ cans }) {
+  const M = mats()
+  const parts = useMemo(() => cans.map(c => {
+    const o = new THREE.Object3D(); o.position.set(...c.from); o.lookAt(...c.to)
+    return { pos: c.from, q: o.quaternion.clone() }
+  }), [cans])
+  // each can hangs on a short stem from a round ceiling plate, pointing at its display
+  return parts.map((c, i) => (
+    <group key={i} raycast={() => null}>
+      <mesh position={[c.pos[0], CEIL - 0.006, c.pos[2]]} material={M.black}><cylinderGeometry args={[0.045, 0.045, 0.012, 32]} /></mesh>
+      <mesh position={[c.pos[0], (CEIL + c.pos[1]) / 2, c.pos[2]]} material={M.black}><cylinderGeometry args={[0.006, 0.006, CEIL - c.pos[1], 12]} /></mesh>
+      <group position={c.pos} quaternion={c.q}>
+        <mesh position={[0, 0, 0.02]} rotation={[Math.PI / 2, 0, 0]} material={M.black} castShadow={false}><cylinderGeometry args={[0.036, 0.032, 0.13, 32]} /></mesh>
+        <mesh position={[0, 0, 0.0855]}><circleGeometry args={[0.027, 32]} /><meshBasicMaterial color={new THREE.Color(3, 2.8, 2.5)} /></mesh>
+      </group>
+    </group>
+  ))
+}
+
 function Room({ room }) {
   useMemo(preloadModels, [])
-  const { roomW, roomD, backZ, frontZ, L, R, winZ } = room
+  const { roomW, roomD, backZ, frontZ, L, R, win, doorZ, sofa } = room
   const M = mats()
-  const T = 0.12
-  const w0 = winZ - WIN / 2, w1 = winZ + WIN / 2
+  const T = 0.14
+  const [w0, w1] = win, wc = (w0 + w1) / 2, ww = w1 - w0
   const floor = useMemo(() => floorMap(roomW / 2.1, roomD / 1.05), [roomW, roomD])
   useEffect(() => () => floor.dispose(), [floor])
   const rug = useMemo(() => { const t = rugTex().clone(); t.repeat.set(3, 2.2); t.needsUpdate = true; return t }, [])
-  const downlights = useMemo(() => {
-    const out = [[0, backZ + 2.2], [-1.6, backZ + 1.0], [1.6, backZ + 1.0], [-1.6, frontZ - 1.5], [1.6, frontZ - 1.5], [0, frontZ - 1.7],
-      [L + 1.1, (room.flora[0] + room.flora[1]) / 2], [R - 1.1, (room.glass[0] + room.glass[1]) / 2]]
-    return out
-  }, [backZ, frontZ, L, R, room.flora, room.glass])
-  const doorZ = frontZ - 0.85
+  const panes = Math.max(2, Math.round(ww / 1.1))
+  const downlights = useMemo(() => [[sofa.x, sofa.z - 0.9], [0.6, 0.2], [0.6, backZ + 2.2], [R - 1.6, 0], [0.8, frontZ - 1.8], [L + 1.6, backZ + 1.9]], [sofa, backZ, frontZ, L, R])
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[roomW, roomD]} />
-        <meshStandardMaterial map={floor} color="#f1e6d8" roughness={0.4} envMapIntensity={0.55} />
+        <meshStandardMaterial map={floor} color="#f6ede2" roughness={0.38} envMapIntensity={0.55} />
       </mesh>
-      {/* walls, the window cut through the left one, and the ceiling: solid, so the sun only comes in through the window */}
+      {/* walls and ceiling: solid, so the sun only comes in through the glazing */}
       <mesh position={[0, CEIL / 2, backZ - T / 2]} material={M.wall} castShadow receiveShadow><boxGeometry args={[roomW + 2 * T, CEIL, T]} /></mesh>
       <mesh position={[0, CEIL / 2, frontZ + T / 2]} material={M.wall} castShadow receiveShadow><boxGeometry args={[roomW + 2 * T, CEIL, T]} /></mesh>
       <mesh position={[R + T / 2, CEIL / 2, 0]} material={M.wall} castShadow receiveShadow><boxGeometry args={[T, CEIL, roomD]} /></mesh>
       <mesh position={[L - T / 2, CEIL / 2, (backZ + w0) / 2]} material={M.wall} castShadow receiveShadow><boxGeometry args={[T, CEIL, w0 - backZ]} /></mesh>
       <mesh position={[L - T / 2, CEIL / 2, (w1 + frontZ) / 2]} material={M.wall} castShadow receiveShadow><boxGeometry args={[T, CEIL, frontZ - w1]} /></mesh>
-      <mesh position={[L - T / 2, SILL / 2, winZ]} material={M.wall} castShadow receiveShadow><boxGeometry args={[T, SILL, WIN]} /></mesh>
-      <mesh position={[L - T / 2, (HEAD + CEIL) / 2, winZ]} material={M.wall} castShadow receiveShadow><boxGeometry args={[T, CEIL - HEAD, WIN]} /></mesh>
+      <mesh position={[L - T / 2, (HEAD + CEIL) / 2, wc]} material={M.wall} castShadow receiveShadow><boxGeometry args={[T, CEIL - HEAD, ww]} /></mesh>
       <mesh position={[0, CEIL + T / 2, 0]} material={M.ceiling} castShadow><boxGeometry args={[roomW + 2 * T, T, roomD + 2 * T]} /></mesh>
-      {/* skirting */}
-      {[[0, backZ + 0.006, roomW, 0], [0, frontZ - 0.006, roomW, 0], [L + 0.006, 0, roomD, Math.PI / 2], [R - 0.006, 0, roomD, Math.PI / 2]].map(([x, z, l, ry], i) => (
-        <mesh key={i} position={[x, 0.045, z]} rotation={[0, ry, 0]} material={M.trim} receiveShadow><boxGeometry args={[l, 0.09, 0.012]} /></mesh>
+      {/* a slim skirting */}
+      {[[0, backZ + 0.005, roomW, 0], [0, frontZ - 0.005, roomW, 0], [R - 0.005, 0, roomD, Math.PI / 2], [L + 0.005, (backZ + w0) / 2, w0 - backZ, Math.PI / 2], [L + 0.005, (w1 + frontZ) / 2, frontZ - w1, Math.PI / 2]].map(([x, z, l, ry], i) => (
+        <mesh key={i} position={[x, 0.035, z]} rotation={[0, ry, 0]} material={M.trim} receiveShadow><boxGeometry args={[l, 0.07, 0.01]} /></mesh>
       ))}
-      {/* the window: frame, sill, the day outside, sheer curtains */}
-      <group position={[L - T / 2, 0, winZ]}>
-        {[[0, HEAD - 0.03, WIN, 0.06], [0, SILL + 0.03, WIN, 0.06]].map(([z, y, l, t], i) => <mesh key={i} position={[0, y, z]} material={M.trim} castShadow><boxGeometry args={[0.07, t, l]} /></mesh>)}
-        {[-1, 0, 1].map(k => <mesh key={k} position={[0, (SILL + HEAD) / 2, k * (WIN / 2 - 0.03)]} material={M.trim} castShadow><boxGeometry args={[0.07, HEAD - SILL, k ? 0.06 : 0.045]} /></mesh>)}
-        <mesh position={[0, (SILL + HEAD) / 2, 0]} rotation={[0, Math.PI / 2, 0]} material={M.glass} raycast={() => null} userData={{ noAO: true }}><planeGeometry args={[WIN, HEAD - SILL]} /></mesh>
-        <mesh position={[0.1, SILL - 0.015, 0]} material={M.trim} receiveShadow><boxGeometry args={[T + 0.08, 0.03, WIN + 0.12]} /></mesh>
+      {/* the glazing: floor to near the ceiling, slim black frames */}
+      <group position={[L - T / 2, 0, wc]}>
+        {[[HEAD - 0.025, 0.05], [0.025, 0.05]].map(([y, t], i) => <mesh key={i} position={[0, y, 0]} material={M.graphite} castShadow><boxGeometry args={[0.06, t, ww]} /></mesh>)}
+        {Array.from({ length: panes + 1 }, (_, k) => (
+          <mesh key={k} position={[0, HEAD / 2, -ww / 2 + (ww * k) / panes]} material={M.graphite} castShadow><boxGeometry args={[0.06, HEAD, 0.045]} /></mesh>
+        ))}
+        <mesh position={[0, HEAD / 2, 0]} rotation={[0, Math.PI / 2, 0]} material={M.glass} raycast={() => null} userData={{ noAO: true }}><planeGeometry args={[ww, HEAD]} /></mesh>
       </group>
-      <mesh position={[L - T - 2.2, 1.45, winZ]} rotation={[0, Math.PI / 2, 0]} raycast={() => null} userData={{ noAO: true }}>
-        <planeGeometry args={[WIN + 4, 3.6]} />
-        <meshBasicMaterial map={outsideTex()} color={new THREE.Color(2.6, 2.6, 2.6)} />
+      {/* outside: a pale stone terrace, then the garden */}
+      <mesh position={[L - T - 2.0, -0.005, wc]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow raycast={() => null}>
+        <planeGeometry args={[4, ww + 6]} />
+        <meshStandardMaterial color="#d9d3c8" roughness={0.8} />
       </mesh>
-      <mesh position={[L + 0.1, HEAD + 0.16, winZ]} rotation={[Math.PI / 2, 0, 0]} material={M.bronze}><cylinderGeometry args={[0.012, 0.012, WIN + 1.0, 12]} /></mesh>
-      <Curtain x={L + 0.1} z={w0 + 0.02} len={0.7} h={HEAD + 0.14} />
-      <Curtain x={L + 0.1} z={w1 - 0.02} len={0.7} h={HEAD + 0.14} />
-      {/* a print over the sofa */}
-      <group position={[0, 1.62, frontZ - 0.02]} rotation={[0, Math.PI, 0]}>
-        <mesh material={M.oak} castShadow><boxGeometry args={[1.14, 0.82, 0.03]} /></mesh>
-        <mesh position={[0, 0, 0.016]}><planeGeometry args={[1.08, 0.76]} /><meshStandardMaterial color="#f7f4ee" roughness={0.9} /></mesh>
-        <mesh position={[0, 0, 0.017]}><planeGeometry args={[0.84, 0.58]} /><meshStandardMaterial map={artTex()} roughness={0.9} /></mesh>
-        <mesh position={[0, 0, 0.019]} material={M.glass} userData={{ noAO: true }}><planeGeometry args={[1.08, 0.76]} /></mesh>
-      </group>
-      {/* the door, near the front of the right-hand wall */}
+      <mesh position={[L - T - 4.0, 1.6, wc]} rotation={[0, Math.PI / 2, 0]} raycast={() => null} userData={{ noAO: true }}>
+        <planeGeometry args={[ww + 9, 5.2]} />
+        <meshBasicMaterial map={outsideTex()} color={new THREE.Color(1.9, 1.9, 1.9)} />
+      </mesh>
+      <mesh position={[L + 0.1, HEAD + 0.12, wc]} rotation={[Math.PI / 2, 0, 0]} material={M.graphite}><cylinderGeometry args={[0.01, 0.01, ww + 0.8, 12]} /></mesh>
+      <Curtain x={L + 0.1} z={w0 + 0.05} len={0.55} h={HEAD + 0.1} />
+      <Curtain x={L + 0.1} z={w1 - 0.05} len={0.55} h={HEAD + 0.1} />
+      {/* the door, flush, near the front of the right-hand wall */}
       <group position={[R - 0.012, 0, doorZ]} rotation={[0, -Math.PI / 2, 0]}>
-        <mesh position={[0, 1.03, 0]} material={M.trim} receiveShadow><boxGeometry args={[0.86, 2.06, 0.02]} /></mesh>
-        {[[0, 1.48, 0.62, 0.66], [0, 0.56, 0.62, 0.66]].map(([x, y, w, h], i) => <mesh key={i} position={[x, y, 0.012]} material={M.trim}><boxGeometry args={[w, h, 0.006]} /></mesh>)}
-        {[-1, 1].map(s => <mesh key={s} position={[s * 0.465, 1.06, 0.006]} material={M.trim}><boxGeometry args={[0.07, 2.12, 0.025]} /></mesh>)}
-        <mesh position={[0, 2.13, 0.006]} material={M.trim}><boxGeometry args={[1.0, 0.07, 0.025]} /></mesh>
-        <mesh position={[-0.34, 1.0, 0.05]} material={M.black}><boxGeometry args={[0.13, 0.016, 0.016]} /></mesh>
-        <mesh position={[-0.3, 1.0, 0.03]} material={M.black}><cylinderGeometry args={[0.022, 0.022, 0.02, 24]} /></mesh>
+        <mesh position={[0, 1.08, 0]} material={M.trim} receiveShadow><boxGeometry args={[0.9, 2.16, 0.02]} /></mesh>
+        {[-1, 1].map(s => <mesh key={s} position={[s * 0.465, 1.1, 0.004]} material={M.trim}><boxGeometry args={[0.03, 2.2, 0.024]} /></mesh>)}
+        <mesh position={[0, 2.2, 0.004]} material={M.trim}><boxGeometry args={[0.96, 0.03, 0.024]} /></mesh>
+        <mesh position={[-0.36, 1.02, 0.04]} material={M.black}><boxGeometry args={[0.14, 0.014, 0.014]} /></mesh>
+        <mesh position={[-0.32, 1.02, 0.025]} material={M.black}><cylinderGeometry args={[0.02, 0.02, 0.016, 24]} /></mesh>
       </group>
-      {/* the ceiling's downlights */}
+      {/* recessed downlights */}
       {downlights.map(([x, z], i) => (
         <group key={i} position={[x, CEIL - 0.003, z]} rotation={[Math.PI / 2, 0, 0]}>
-          <mesh><ringGeometry args={[0.04, 0.055, 32]} /><meshStandardMaterial color="#e2ded8" roughness={0.4} metalness={0.3} /></mesh>
+          <mesh><ringGeometry args={[0.04, 0.052, 32]} /><meshStandardMaterial color="#e2ded8" roughness={0.4} metalness={0.3} /></mesh>
           <mesh position={[0, 0, -0.001]}><circleGeometry args={[0.04, 32]} /><meshBasicMaterial color={new THREE.Color(3, 2.8, 2.5)} /></mesh>
         </group>
       ))}
-      {/* the sitting area */}
-      <mesh position={[0, 0.006, frontZ - 1.5]} receiveShadow>
-        <boxGeometry args={[2.9, 0.012, 2.1]} />
+      {/* the sitting area by the glazing */}
+      <mesh position={[sofa.x, 0.006, sofa.z - 0.75]} receiveShadow raycast={() => null}>
+        <boxGeometry args={[3.0, 0.012, 2.4]} />
         <meshStandardMaterial map={rug} roughness={1} />
       </mesh>
-      <CoffeeTable x={0} z={frontZ - 1.7} />
-      <FloorLamp x={1.55} z={frontZ - 0.4} />
-      {/* each piece appears as soon as it has loaded */}
-      <Suspense fallback={null}><Sofa position={[0, 0, frontZ - 0.58]} rotation={[0, Math.PI, 0]} /></Suspense>
-      <Suspense fallback={null}><Chair position={[L + 1.0, 0, winZ + 0.4]} rotation={[0, Math.PI / 2 + 0.55, 0]} /></Suspense>
-      <Suspense fallback={null}><HousePlant position={[L + 0.45, 0, frontZ - 0.42]} scale={1.4} rotation={[0, 0.6, 0]} /></Suspense>
-      <Suspense fallback={null}><HousePlant position={[R - 0.5, 0, backZ + 0.5]} scale={1.3} rotation={[0, 2.2, 0]} /></Suspense>
-      {room.flora[0] > backZ + 1.0 && <Suspense fallback={null}><HousePlant position={[L + 0.5, 0, backZ + 0.5]} scale={1.2} rotation={[0, 4.1, 0]} /></Suspense>}
-      <Suspense fallback={null}><Vases position={[-0.18, 0.38, frontZ - 1.8]} scale={1.05} rotation={[0, 0.4, 0]} /></Suspense>
-      {room.cars[1] > room.cars[0] && <Suspense fallback={null}><HousePlant position={[room.cars[1] - 0.25, 2.3, backZ + 0.15]} scale={0.42} rotation={[0, 1, 0]} /></Suspense>}
+      <CoffeeTable x={sofa.x} z={sofa.z - 1.05} />
+      <FloorLamp x={sofa.x - 1.45} z={sofa.z + 0.3} />
+      <Suspense fallback={null}><Sofa position={[sofa.x, 0, sofa.z]} rotation={[0, Math.PI, 0]} /></Suspense>
+      <Suspense fallback={null}><Chair position={[L + 0.85, 0, Math.min(w1 - 0.6, sofa.z - 1.7)]} rotation={[0, Math.PI / 2 + 0.7, 0]} /></Suspense>
+      <Suspense fallback={null}><Vases position={[sofa.x - 0.18, 0.38, sofa.z - 1.15]} scale={1.05} rotation={[0, 0.4, 0]} /></Suspense>
+      <Suspense fallback={null}><HousePlant position={[L + 0.45, 0, frontZ - 0.45]} scale={1.4} rotation={[0, 0.6, 0]} /></Suspense>
+      <Suspense fallback={null}><HousePlant position={[L + 0.42, 0, backZ + 0.42]} scale={1.25} rotation={[0, 4.1, 0]} /></Suspense>
+      {room.rightEnd < doorZ - 1.3 && <Suspense fallback={null}><HousePlant position={[R - 0.42, 0, (room.rightEnd + doorZ - 0.5) / 2]} scale={1.2} rotation={[0, 2.2, 0]} /></Suspense>}
     </group>
   )
 }
@@ -932,20 +995,21 @@ function Reflections() {
     const pm = new THREE.PMREMGenerator(gl)
     const env = pm.fromScene(new RoomEnvironment(), 0.04).texture
     scene.environment = env
-    scene.environmentIntensity = 0.36
+    scene.environmentIntensity = 0.42
     pm.dispose()
     return () => { scene.environment = null; env.dispose() }
   }, [gl, scene])
   return null
 }
 
-// The afternoon sun: a beam aimed through the window from far off, so its rays
+// The afternoon sun: a beam aimed through the glazing from far off, so its rays
 // are all but parallel, laying the window's bright shape across the floor
 function Sun({ room, light }) {
   const ref = useRef()
   const { scene } = useThree()
-  const target = useMemo(() => new THREE.Vector3(room.L, (SILL + HEAD) / 2, room.winZ), [room.L, room.winZ])
-  const pos = useMemo(() => target.clone().add(new THREE.Vector3(-6.5, 6, -2)), [target])
+  const wc = (room.win[0] + room.win[1]) / 2
+  const target = useMemo(() => new THREE.Vector3(room.L, 1.1, wc), [room.L, wc])
+  const pos = useMemo(() => target.clone().add(new THREE.Vector3(-6.5, 5.2, -2.2)), [target])
   useEffect(() => {
     const l = ref.current
     l.target.position.copy(target); scene.add(l.target)
@@ -953,13 +1017,13 @@ function Sun({ room, light }) {
     return () => { scene.remove(l.target) }
   }, [scene, target])
   return (
-    <spotLight ref={ref} position={pos} intensity={9} color="#fff0d6" angle={0.17} penumbra={0.25} decay={0} distance={0} castShadow
+    <spotLight ref={ref} position={pos} intensity={8} color="#fff0d6" angle={0.3} penumbra={0.3} decay={0} distance={0} castShadow
       shadow-mapSize={light ? [1024, 1024] : [2048, 2048]} shadow-bias={-0.0002} shadow-normalBias={0.01}
-      shadow-camera-near={6} shadow-camera-far={16} />
+      shadow-camera-near={5} shadow-camera-far={16} />
   )
 }
 
-function Spot({ from, to, power, angle = 0.62, shadow, light, color = '#ffe6c4' }) {
+function Spot({ from, to, power, angle = 0.62, shadow, light, color = '#ffe8c8', penumbra = 0.85 }) {
   const ref = useRef()
   const { scene } = useThree()
   useEffect(() => {
@@ -969,43 +1033,57 @@ function Spot({ from, to, power, angle = 0.62, shadow, light, color = '#ffe6c4' 
     return () => { scene.remove(l.target) }
   }, [scene, to])
   return (
-    <spotLight ref={ref} position={from} color={color} intensity={power} angle={angle} penumbra={0.85} decay={2} distance={9}
+    <spotLight ref={ref} position={from} color={color} intensity={power} angle={angle} penumbra={penumbra} decay={2} distance={10}
       castShadow={!!shadow} shadow-mapSize={light ? [1024, 1024] : [2048, 2048]} shadow-bias={-0.0002} shadow-normalBias={0.012}
-      shadow-camera-near={0.2} shadow-camera-far={8} />
+      shadow-camera-near={0.3} shadow-camera-far={9} />
   )
 }
 
-// The lights: the sun and the daylight from the window, a ceiling spot on the
-// bookcases (whose shadows sit each toy on its shelf), spots on the flowers and
-// the sofa, and the glow from the glass cabinets
-function Lights({ room, light }) {
-  const { L, R, backZ, frontZ, winZ, flora, glass } = room
+// The lights: the sun and the daylight through the glazing; on each wall a
+// ceiling spot whose shadows sit every toy on its shelf; a small spot on each
+// display; the light from inside the bookcases
+function lightPlan(room, ds) {
+  const { L, R, backZ, frontZ, placed } = room
+  const along = w => { const ps = placed.filter(p => p.wall === w); return ps.length ? [Math.min(...ps.map(p => (w === 'back' || w === 'front' ? p.x : p.z))), Math.max(...ps.map(p => (w === 'back' || w === 'front' ? p.x : p.z)))] : null }
+  const mid = w => { const a = along(w); return a ? (a[0] + a[1]) / 2 : 0 }
+  const walls = []
+  if (along('back')) walls.push({ from: [mid('back'), CEIL - 0.06, backZ + 2.4], to: [mid('back'), 0.9, backZ], power: 80, angle: 1.05 })
+  if (along('right')) walls.push({ from: [R - 2.2, CEIL - 0.06, mid('right')], to: [R, 0.9, mid('right')], power: 45, angle: 0.95 })
+  if (along('front')) walls.push({ from: [mid('front'), CEIL - 0.06, frontZ - 2.1], to: [mid('front'), 0.9, frontZ], power: 38, angle: 0.95 })
+  if (along('left')) walls.push({ from: [L + 2.0, CEIL - 0.06, mid('left')], to: [L, 0.6, mid('left')], power: 30, angle: 0.9 })
+  // a small spot on each display, from a can on the track in front of it
+  const cans = placed.map((p, i) => {
+    const d = ds[i], f = d.frame, cy = (f.y0 + f.y1) / 2
+    return { from: toWorld(p, 0, CEIL - 0.08, d.D / 2 + 1.15).toArray(), to: toWorld(p, 0, cy, 0).toArray(), power: d.type === 'bookcase' ? 0 : 9, angle: clamp(Math.atan((d.W / 2 + 0.1) / 1.6), 0.3, 0.7) }
+  }).filter(c => c.power)
+  // the bookcases' own light, as if from their strips
+  const bk = placed.filter((p, i) => ds[i].type === 'bookcase')
+  const books = bk.length ? { x: (Math.min(...bk.map(p => p.x)) + Math.max(...bk.map(p => p.x))) / 2, w: Math.max(...bk.map(p => p.x)) - Math.min(...bk.map(p => p.x)) + 0.8, z: backZ + 0.95 } : null
+  return { walls, cans, books }
+}
+function Lights({ room, ds, light }) {
   useMemo(() => RectAreaLightUniformsLib.init(), [])
-  const win = useRef(), cases = useRef()
+  const plan = useMemo(() => lightPlan(room, ds), [room, ds])
+  const win = useRef(), books = useRef()
+  const wc = (room.win[0] + room.win[1]) / 2
   useEffect(() => {
-    win.current?.lookAt(L + 5, 1.3, winZ)
-    cases.current?.lookAt(R - 5, 1.2, (glass[0] + glass[1]) / 2)
-  }, [L, R, winZ, glass])
-  const fz = (flora[0] + flora[1]) / 2
-  const S = useMemo(() => ({
-    hero: { from: [0, CEIL - 0.04, backZ + 2.2], to: [0, 0.9, backZ] },
-    flora: { from: [L + 1.2, CEIL - 0.04, fz], to: [L, 1.0, fz] },
-    sofa: { from: [0, CEIL - 0.04, frontZ - 1.7], to: [0, 0, frontZ - 1.7] },
-  }), [backZ, frontZ, L, fz])
+    win.current?.lookAt(room.L + 5, 1.2, wc)
+    books.current?.lookAt(plan.books?.x || 0, 1.0, room.backZ)
+  }, [room, wc, plan])
   return (
     <>
       <Sun room={room} light={light} />
-      <rectAreaLight ref={win} args={['#edf3ff', 1.8, WIN, HEAD - SILL]} position={[L + 0.03, (SILL + HEAD) / 2, winZ]} />
-      {glass[1] > glass[0] && <rectAreaLight ref={cases} args={['#ffe2bd', 1.0, glass[1] - glass[0], UNITS.glass.inH]} position={[R - UNITS.glass.D - 0.02, UNITS.glass.base + UNITS.glass.inH / 2, (glass[0] + glass[1]) / 2]} />}
-      <Spot {...S.hero} power={55} angle={0.78} shadow light={light} />
-      {flora[1] > flora[0] && <Spot {...S.flora} power={9} angle={0.75} shadow={!light} light={light} />}
-      <Spot {...S.sofa} power={5} angle={0.8} />
+      <rectAreaLight ref={win} args={['#eef4ff', 2.4, room.win[1] - room.win[0], HEAD]} position={[room.L + 0.03, HEAD / 2, wc]} />
+      {plan.books && <rectAreaLight ref={books} args={['#ffeedd', 1.5, plan.books.w, 1.9]} position={[plan.books.x, 1.05, plan.books.z]} />}
+      {plan.walls.map((s, i) => <Spot key={i} {...s} shadow light={light} />)}
+      {!light && plan.cans.map((s, i) => <Spot key={'c' + i} {...s} penumbra={0.7} />)}
+      <Spot from={[room.sofa.x, CEIL - 0.04, room.sofa.z - 1.0]} to={[room.sofa.x, 0, room.sofa.z - 1.0]} power={5} angle={0.8} />
+      <Track cans={plan.cans} />
     </>
   )
 }
 
-// Ambient occlusion that leaves out glass, see-through things and the toys
-// (whose square pictures would darken the shelf around them)
+// Ambient occlusion that leaves out glass and see-through things
 class RoomAO extends GTAOPass {
   overrideVisibility() {
     const cache = this._visibilityCache
@@ -1026,11 +1104,11 @@ function Effects({ light }) {
     const c = new EffectComposer(gl, rt)
     c.addPass(new RenderPass(scene, camera))
     const ao = new RoomAO(scene, camera, 2, 2)
-    ao.updateGtaoMaterial({ radius: 0.4, distanceExponent: 1.6, thickness: 1.2, scale: 1.2, samples: light ? 8 : 14 })
+    ao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.6, thickness: 1.1, scale: 1.15, samples: light ? 8 : 14 })
     ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: light ? 5 : 8, rings: 2, samples: light ? 8 : 14 })
     ao.blendIntensity = 1
     c.addPass(ao)
-    c.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.14, 0.45, 1.8))
+    c.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.12, 0.45, 1.8))
     c.addPass(new OutputPass())
     return c
   }, [gl, scene, camera, light])
@@ -1047,9 +1125,8 @@ const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
 // The camera: flies between shots. In the room it stands near the middle and
 // looks wherever the visitor drags, a step back from what it faces; at a
-// bookcase or cabinet it stands straight in front; at a toy it comes in close
-// and drifts a little so the toy's depth shows. Says which piece of furniture
-// is straight ahead, for the label.
+// display it stands straight in front; at a toy it comes in close and drifts a
+// little so the toy's depth shows. Says which display is straight ahead.
 function CameraRig({ shot, view, room, onFacing }) {
   const { camera } = useThree()
   const cur = useRef({ look: new THREE.Vector3(0, 1.3, -3) })
@@ -1073,7 +1150,7 @@ function CameraRig({ shot, view, room, onFacing }) {
     } else if (shot.kind === 'cab' || shot.kind === 'toy') {
       turn.current += (v.orbit - turn.current) * 0.12
       lift.current += (v.lift - lift.current) * 0.12
-      const a = turn.current + (shot.kind === 'toy' ? Math.sin(clock.elapsedTime * 0.55) * 0.05 : 0)
+      const a = turn.current + (shot.kind === 'toy' ? Math.sin(clock.elapsedTime * 0.55) * 0.06 : 0)
       const dx = shot.pos.x - shot.look.x, dz = shot.pos.z - shot.look.z
       const c = Math.cos(a), s = Math.sin(a)
       dest.current.set(shot.look.x + dx * c + dz * s, shot.pos.y + lift.current, shot.look.z - dx * s + dz * c)
@@ -1093,10 +1170,10 @@ function CameraRig({ shot, view, room, onFacing }) {
     }
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix() }
     camera.lookAt(cur.current.look)
-    // the piece of furniture straight ahead
+    // the display straight ahead
     let best = -1
     if (shot.kind === 'room' && !tween.current) {
-      let bd = 0.32
+      let bd = 0.3
       room.placed.forEach((p, i) => { const d = Math.abs(wrap(yawTo(room, p.x, p.z) - v.sy)); if (d < bd) { bd = d; best = i } })
     }
     if (best !== facing.current) { facing.current = best; onFacing(best) }
@@ -1104,17 +1181,17 @@ function CameraRig({ shot, view, room, onFacing }) {
   return null
 }
 
-function Scene({ cabs, layout, focus, onCabinet, onPick, shot, view, light, onFacing, setCursor }) {
+function Scene({ ds, layout, focus, onOpen, onPick, shot, view, light, onFacing, setCursor }) {
   return (
     <>
       <color attach="background" args={[BG]} />
       <Reflections />
       <ShadowKeeper />
-      <hemisphereLight args={['#fff6ea', '#8a7a68', 0.26]} />
-      <Lights room={layout} light={light} />
+      <hemisphereLight args={['#fff8ee', '#8a7a68', 0.3]} />
+      <Lights room={layout} ds={ds} light={light} />
       <Room room={layout} />
       {layout.placed.map((c, i) => (
-        <Unit key={i} cab={c} data={cabs[i]} onCabinet={onCabinet} onPick={onPick} setCursor={setCursor}
+        <Display key={i} i={i} d={ds[i]} place={c} onOpen={onOpen} onPick={onPick} setCursor={setCursor}
           focused={focus.cab === i} pickedIndex={focus.cab === i ? focus.item : null} />
       ))}
       <CameraRig shot={shot} view={view} room={layout} onFacing={onFacing} />
@@ -1127,17 +1204,23 @@ function webglOk() {
   try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')) } catch { return false }
 }
 
+// How far the camera can stand back from a display before it meets the far wall
+function roomToStep(layout, p) {
+  const across = p.wall === 'back' || p.wall === 'front' ? layout.roomD : layout.roomW
+  return across - 0.6
+}
+
 export default function Showroom() {
   const { products, loading, navigate, addToCart, cartCount } = useShop()
   const visible = useMemo(() => products.filter(p => p.photo_url), [products])
-  const cabs = useMemo(() => makeCabinets(visible), [visible])
-  const layout = useMemo(() => layoutRoom(cabs), [cabs])
+  const ds = useMemo(() => makeDisplays(visible), [visible])
+  const layout = useMemo(() => layoutRoom(ds), [ds])
   const [focus, setFocus] = useState({ cab: null, item: null })
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight })
   const [added, setAdded] = useState(null)
   const [hint, setHint] = useState(true)
   const [facing, setFacing] = useState(-1)
-  const view = useRef({ yaw: 0, pitch: -0.1, sy: 0, sp: -0.1, orbit: 0, lift: 0 })
+  const view = useRef({ yaw: 0, pitch: -0.08, sy: 0, sp: -0.08, orbit: 0, lift: 0 })
   const rootRef = useRef()
   const [ok] = useState(webglOk)
   // phones and small tablets get the lighter finish
@@ -1152,35 +1235,39 @@ export default function Showroom() {
 
   const portrait = size.h > size.w
   // How far back the camera must stand for something w wide and h tall to fill
-  // the screen, leaving room for the panel at the bottom on a phone
+  // the screen, leaving room for the panel at the bottom
   const fitDist = useCallback((w, h) => {
     const vf = Math.tan(THREE.MathUtils.degToRad(FOV_CLOSE / 2))
     const hf = vf * (size.w / size.h)
-    return Math.max(w / 2 / hf, h / 2 / (vf * (portrait ? 0.62 : 0.86)))
+    return Math.max(w / 2 / hf, h / 2 / (vf * (portrait ? 0.62 : 0.8)))
   }, [size.w, size.h, portrait])
 
   const shot = useMemo(() => {
     const f = focus
     const fovRoom = FOV_ROOM[portrait ? 1 : 0]
-    if (f.intro) return { kind: 'intro', pos: new THREE.Vector3(0, EYE, layout.frontZ - 0.75), look: new THREE.Vector3(0, 1.25, layout.backZ), fov: fovRoom, dur: 10 }
+    if (f.intro) return { kind: 'intro', pos: new THREE.Vector3(0.6, EYE, layout.frontZ - 0.9), look: new THREE.Vector3(0.3, 1.2, layout.backZ), fov: fovRoom, dur: 10 }
     if (f.cab == null) return { kind: 'room', pos: layout.eye, look: layout.eye, fov: fovRoom, dur: f.fromIntro ? 2600 : 1300 }
-    const c = layout.placed[f.cab], u = c.u
+    const c = layout.placed[f.cab], d = ds[f.cab], fr = d.frame
+    const w = fr.x1 - fr.x0, h = fr.y1 - fr.y0, cx = (fr.x0 + fr.x1) / 2, cy = (fr.y0 + fr.y1) / 2
+    const room = roomToStep(layout, c) - d.D
     if (f.item == null) {
-      // straight in front; on a phone the width fills the screen and the
-      // visitor drags up and down for the rest
-      const d = portrait ? fitDist(u.W + 0.12, 0) : fitDist(u.W + 0.3, u.inH + 0.3)
-      const ty = u.base + u.inH / 2 - (portrait ? 0.05 : 0.08)
-      return { kind: 'cab', pos: toWorld(c, 0, ty + 0.12, u.D / 2 + d), look: toWorld(c, 0, ty, 0), fov: FOV_CLOSE, dur: 1500 }
+      // straight in front, a little above the middle of what it holds; on a
+      // phone the width fills the screen and the visitor drags up and down
+      const dist = Math.min(room, portrait ? fitDist(w + 0.15, 0) : fitDist(w + 0.4, h + 0.3))
+      const y = clamp(cy + Math.min(0.45, dist * 0.18), 0.95, 1.75)
+      return { kind: 'cab', pos: toWorld(c, cx, y, d.D / 2 + dist), look: toWorld(c, cx, cy - (portrait ? 0 : 0.04), 0), fov: FOV_CLOSE, dur: 1500 }
     }
-    // up close to a toy, from the angle its photo was taken from, framed to its real size
-    const item = cabs[f.cab].items[f.item], slot = cabs[f.cab].slots.list[f.item]
-    const v = viewOf(item)
-    const lean = v.side ? 0.05 : Math.max(0.1, v.lean)        // side-on photos: at eye level
-    const frame = Math.max(0.3, Math.min(sizeOf(item) * 1.45, slot.w * 1.4, 0.95))
-    const y = shelfY(u, slot.shelf) + Math.min(u.rowH * 0.4, sizeOf(item) * 0.3)
-    const d = fitDist(frame, frame * 0.75) + 0.06
-    return { kind: 'toy', pos: toWorld(c, slot.x, y + d * Math.sin(lean) * 0.8, d * Math.cos(lean)), look: toWorld(c, slot.x, y - (portrait ? 0.12 : 0.02), 0), fov: FOV_CLOSE, dur: 1100 }
-  }, [focus, layout, fitDist, portrait, cabs])
+    // up close to a toy, from the side its photo was taken, framed to its size
+    const m = d.ms[f.item], s = d.slots[f.item]
+    const k = fitK(m, s), H = m.h * k, A = m.a * k
+    const base = s.y + (s.vase ? s.vase.h - sinkOf(m, k, s.vase) : 0)
+    const ty = base + H / 2
+    const frame = Math.max(0.26, Math.max(A, H * 1.25) * 1.3)
+    const dist = Math.min(room, fitDist(frame, frame * 0.75) + 0.05)
+    const elev = m.view === 'angled' ? 0.42 : m.view === 'side' ? 0.07 : 0.14
+    const z = s.wall ? -d.D / 2 + m.d * k : s.z + m.d * k / 2
+    return { kind: 'toy', pos: toWorld(c, s.x, ty + dist * Math.sin(elev), z + dist * Math.cos(elev)), look: toWorld(c, s.x, ty - (portrait ? frame * 0.16 : 0), z), fov: FOV_CLOSE, dur: 1100 }
+  }, [focus, layout, fitDist, portrait, ds])
 
   // Opens at the door and walks in
   useEffect(() => {
@@ -1194,7 +1281,7 @@ export default function Showroom() {
     setHint(false)
     // coming back out, the visitor faces what they just looked at
     const c = layout.placed[i], v = view.current
-    if (c) { const a = yawTo(layout, c.x, c.z); v.yaw = v.sy = v.sy + wrap(a - v.sy); v.pitch = v.sp = -0.1 }
+    if (c) { const a = yawTo(layout, c.x, c.z); v.yaw = v.sy = v.sy + wrap(a - v.sy); v.pitch = v.sp = -0.08 }
     setFocus({ cab: i, item: null })
   }, [layout])
   const pick = useCallback((cabI, idx) => {
@@ -1206,8 +1293,8 @@ export default function Showroom() {
   const turnBy = dir => { const v = view.current; setHint(false); v.yaw = Math.round(v.yaw / (Math.PI / 2)) * (Math.PI / 2) + dir * Math.PI / 2 }
   const setCursor = useCallback(on => { if (rootRef.current) rootRef.current.style.cursor = on ? 'pointer' : '' }, [])
 
-  // Drag to look round the room; at a bookcase or cabinet, drag to step a
-  // little to the side (and, on a phone, up and down it)
+  // Drag to look round the room; at a display, drag to step a little to the
+  // side (and, on a phone, up and down it)
   const drag = useRef(null)
   const onDown = e => { const v = view.current; drag.current = { x: e.clientX, y: e.clientY, yaw: v.yaw, pitch: v.pitch, orbit: v.orbit, lift: v.lift } }
   const onMove = e => {
@@ -1221,9 +1308,9 @@ export default function Showroom() {
     } else {
       v.orbit = THREE.MathUtils.clamp(d.orbit - dx / size.w * 1.4, -0.45, 0.45)
       if (focus.item == null && portrait) {
-        const u = layout.placed[focus.cab].u
-        const reach = Math.max(0, u.inH / 2 - 0.35)
-        v.lift = THREE.MathUtils.clamp(d.lift + dy / size.h * u.inH, -reach, reach)
+        const fr = ds[focus.cab].frame, h = fr.y1 - fr.y0
+        const reach = Math.max(0, h / 2 - 0.35)
+        v.lift = THREE.MathUtils.clamp(d.lift + dy / size.h * h, -reach, reach)
       }
     }
   }
@@ -1240,10 +1327,11 @@ export default function Showroom() {
     return () => window.removeEventListener('keydown', key)
   })
 
-  const cab = focus.cab != null ? cabs[focus.cab] : null
+  const cab = focus.cab != null ? ds[focus.cab] : null
   const item = cab && focus.item != null ? cab.items[focus.item] : null
-  const ahead = focus.cab == null && facing >= 0 ? cabs[facing] : null
+  const ahead = focus.cab == null && facing >= 0 ? ds[facing] : null
   const add = p => { addToCart(p, 1); setAdded(p.id); setTimeout(() => setAdded(a => a === p.id ? null : a), 1800) }
+  const nameOf = d => d.title + (d.part ? ' (more)' : '')
 
   if (!ok) return (
     <div className="sr-root sr-fallback"><ShowroomStyles />
@@ -1255,15 +1343,15 @@ export default function Showroom() {
   return (
     <div ref={rootRef} className="sr-root" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp}>
       <ShowroomStyles />
-      {!loading && cabs.length > 0 && (
-        <Canvas className="sr-canvas" dpr={[1, light ? 1.5 : 1.75]} shadows camera={{ fov: FOV_ROOM[portrait ? 1 : 0], near: 0.03, far: 60, position: [0, EYE, 3] }}
-          gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.95 }}>
-          <Scene cabs={cabs} layout={layout} focus={focus} onCabinet={openCab} onPick={pick} shot={shot} view={view} light={light}
+      {!loading && ds.length > 0 && (
+        <Canvas className="sr-canvas" dpr={[1, light ? 1.5 : 1.75]} shadows={{ type: THREE.PCFSoftShadowMap }} camera={{ fov: FOV_ROOM[portrait ? 1 : 0], near: 0.03, far: 60, position: [0, EYE, 3] }}
+          gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.0 }}>
+          <Scene ds={ds} layout={layout} focus={focus} onOpen={openCab} onPick={pick} shot={shot} view={view} light={light}
             onFacing={setFacing} setCursor={setCursor} />
         </Canvas>
       )}
       <div className="sr-vignette" />
-      {(loading || !cabs.length) && <div className="sr-wait">{loading ? 'Opening the showroom…' : 'The showroom is empty for now.'}</div>}
+      {(loading || !ds.length) && <div className="sr-wait">{loading ? 'Opening the showroom…' : 'The showroom is empty for now.'}</div>}
 
       <div className="sr-top">
         {focus.cab != null
@@ -1277,28 +1365,40 @@ export default function Showroom() {
         </div>
       </div>
 
-      {focus.cab == null && !loading && cabs.length > 0 && (
+      {focus.cab == null && !loading && ds.length > 0 && (
         <>
           <button className="sr-round sr-turn l" onClick={() => turnBy(-1)} aria-label="Turn left"><ChevronLeft size={22} /></button>
           <button className="sr-round sr-turn r" onClick={() => turnBy(1)} aria-label="Turn right"><ChevronRight size={22} /></button>
+          {/* every collection, to go straight to it */}
+          <div className="sr-cols" onPointerDown={e => e.stopPropagation()}>
+            {ds.map((d, i) => (
+              <button key={i} className={'sr-col' + (facing === i ? ' on' : '')} onClick={() => openCab(i)}>
+                {nameOf(d)}<i>{d.items.length}</i>
+              </button>
+            ))}
+          </div>
         </>
       )}
       {hint && focus.cab == null && !loading && (
-        <div className="sr-hint"><Hand size={16} /> Drag to look around · tap a shelf to look closer</div>
+        <div className="sr-hint"><Hand size={16} /> Drag to look around · pick a collection below</div>
       )}
       {ahead && (
         <button className="sr-ahead" key={'a' + facing} onClick={() => openCab(facing)}>
-          <span><b>{ahead.title}</b>{ahead.part ? ' · continued' : ''} · {ahead.items.length} set{ahead.items.length === 1 ? '' : 's'}</span>
+          <span><b>{nameOf(ahead)}</b> · {ahead.items.length} set{ahead.items.length === 1 ? '' : 's'}</span>
           <em>Look closer <ChevronRight size={15} /></em>
         </button>
       )}
 
-      {/* A bookcase or cabinet is open: what is in it */}
+      {/* A display is open: what is in it */}
       {cab && !item && (
         <div className="sr-panel" key={'c' + focus.cab}>
           <div className="sr-panel-h">
-            <div><div className="sr-k">Choose your toy</div><div className="sr-h">{cab.title}</div></div>
-            <span className="sr-count">{cab.items.length} set{cab.items.length === 1 ? '' : 's'}</span>
+            <div><div className="sr-k">Choose your toy</div><div className="sr-h">{nameOf(cab)}</div></div>
+            <div className="sr-hops">
+              <button aria-label="Previous collection" onClick={() => openCab((focus.cab + ds.length - 1) % ds.length)}><ChevronLeft size={16} /></button>
+              <span className="sr-count">{cab.items.length} set{cab.items.length === 1 ? '' : 's'}</span>
+              <button aria-label="Next collection" onClick={() => openCab((focus.cab + 1) % ds.length)}><ChevronRight size={16} /></button>
+            </div>
           </div>
           <div className="sr-list">
             {cab.items.map((p, i) => (
@@ -1350,7 +1450,7 @@ function ShowroomStyles() {
   return <style>{`
     .sr-root{ position:fixed; inset:0; z-index:400; background:${BG}; color:#f3e6cf; font-family:Poppins,system-ui,sans-serif; touch-action:none; user-select:none; -webkit-user-select:none; }
     .sr-canvas{ position:absolute !important; inset:0; }
-    .sr-vignette{ position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 58%, rgba(0,0,0,.28) 100%); }
+    .sr-vignette{ position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0) 60%, rgba(0,0,0,.22) 100%); }
     .sr-wait{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#5b4a3c; font-size:14px; letter-spacing:.5px; }
     .sr-fallback{ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; color:#3a2c23; }
     .sr-top{ position:absolute; top:0; left:0; right:0; display:flex; align-items:center; justify-content:space-between; padding:calc(env(safe-area-inset-top) + 14px) 16px 14px; pointer-events:none; }
@@ -1362,12 +1462,20 @@ function ShowroomStyles() {
     .sr-turn{ position:absolute; top:50%; transform:translateY(-50%); width:44px; height:44px; opacity:.85; }
     .sr-turn.l{ left:12px; } .sr-turn.r{ right:12px; }
     .sr-hint{ position:absolute; left:50%; top:calc(env(safe-area-inset-top) + 70px); transform:translateX(-50%); display:flex; align-items:center; gap:8px; padding:10px 16px; border-radius:99px; background:rgba(23,17,14,.7); border:1px solid rgba(243,230,207,.2); font-size:13px; white-space:nowrap; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); animation:srHint .5s ease both .8s; }
-    .sr-ahead{ position:absolute; left:50%; bottom:calc(env(safe-area-inset-bottom) + 22px); transform:translateX(-50%); display:flex; align-items:center; gap:14px; max-width:calc(100% - 32px); padding:9px 10px 9px 18px; border-radius:99px; border:1px solid rgba(243,230,207,.22); background:rgba(23,17,14,.72); color:#f3e6cf; font-family:inherit; font-size:13px; cursor:pointer; white-space:nowrap; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); animation:srHint .35s ease both; }
+    .sr-cols{ position:absolute; left:0; right:0; bottom:calc(env(safe-area-inset-bottom) + 14px); display:flex; gap:8px; padding:0 16px; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; touch-action:pan-x; justify-content:safe center; }
+    .sr-cols::-webkit-scrollbar{ display:none; }
+    .sr-col{ flex:0 0 auto; display:flex; align-items:center; gap:7px; padding:8px 8px 8px 14px; border-radius:99px; border:1px solid rgba(243,230,207,.22); background:rgba(23,17,14,.62); color:#f3e6cf; font-family:inherit; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
+    .sr-col i{ font-style:normal; min-width:20px; height:20px; padding:0 6px; border-radius:10px; background:rgba(243,230,207,.14); font-size:11px; display:flex; align-items:center; justify-content:center; }
+    .sr-col.on{ background:linear-gradient(135deg,#FFA500,#ff7a00); border-color:transparent; color:#fff; }
+    .sr-col.on i{ background:rgba(255,255,255,.25); }
+    .sr-ahead{ position:absolute; left:50%; bottom:calc(env(safe-area-inset-bottom) + 66px); transform:translateX(-50%); display:flex; align-items:center; gap:14px; max-width:calc(100% - 32px); padding:9px 10px 9px 18px; border-radius:99px; border:1px solid rgba(243,230,207,.22); background:rgba(23,17,14,.72); color:#f3e6cf; font-family:inherit; font-size:13px; cursor:pointer; white-space:nowrap; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); animation:srHint .35s ease both; }
     .sr-ahead span{ overflow:hidden; text-overflow:ellipsis; }
     .sr-ahead b{ color:#fff7ea; font-weight:700; }
     .sr-ahead em{ font-style:normal; display:flex; align-items:center; gap:2px; padding:7px 10px 7px 14px; border-radius:99px; background:linear-gradient(135deg,#FFA500,#ff7a00); color:#fff; font-weight:700; font-size:12.5px; }
     .sr-panel{ position:absolute; left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom) + 12px); max-width:560px; margin:0 auto; padding:16px; border-radius:22px; background:rgba(30,22,18,.84); border:1px solid rgba(243,230,207,.16); box-shadow:0 20px 60px rgba(0,0,0,.35); backdrop-filter:blur(18px) saturate(1.2); -webkit-backdrop-filter:blur(18px) saturate(1.2); animation:srUp .45s cubic-bezier(.2,.8,.2,1) both .35s; touch-action:pan-x; }
     .sr-panel-h,.sr-card-top{ display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:12px; }
+    .sr-hops{ display:flex; align-items:center; gap:6px; }
+    .sr-hops button{ width:28px; height:28px; border-radius:50%; border:1px solid rgba(243,230,207,.22); background:rgba(243,230,207,.06); color:#f3e6cf; display:flex; align-items:center; justify-content:center; cursor:pointer; }
     .sr-k{ font-size:10.5px; font-weight:700; letter-spacing:1.4px; text-transform:uppercase; color:#c9a77a; }
     .sr-h{ font-size:18px; font-weight:800; line-height:1.2; margin-top:3px; color:#fff7ea; }
     .sr-count{ font-size:12px; color:#c9a77a; border:1px solid rgba(201,167,122,.4); padding:3px 10px; border-radius:99px; white-space:nowrap; }
