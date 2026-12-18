@@ -24,6 +24,7 @@ import PlanningEvents from './pages/PlanningEvents'
 import FuturePlans from './pages/FuturePlans'
 import Reconciliation from './pages/Reconciliation'
 import StockReport from './pages/StockReport'
+import SalesReport from './pages/SalesReport'
 import HelpGuide from './pages/HelpGuide'
 import Settings from './pages/Settings'
 import AuditLog from './pages/AuditLog'
@@ -37,7 +38,7 @@ import {
   LayoutDashboard, ShoppingCart, Package, Users,
   DollarSign, BarChart2, Truck, ChevronDown, ChevronRight,
   LogOut, Building2, FileText, Menu, CalendarDays, Tag, BookOpen,
-  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, ClipboardList, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift
+  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, ClipboardList, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart
 } from 'lucide-react'
 
 // Catalog of every page. The sidebar layout (sections + order) is built from
@@ -59,6 +60,7 @@ const ITEMS = {
   'purchase-orders':  { label: 'Batch Orders',      icon: Truck,           render: <PurchaseOrders /> },
   'order-analysis':   { label: 'Order Analysis',    icon: Calculator,      render: <OrderAnalysis /> },
   'supplier-catalog': { label: 'Supplier Catalog',  icon: BookOpen,        render: <SupplierCatalog /> },
+  'sales-report':     { label: 'Sales Report',      icon: FileBarChart,    render: <SalesReport /> },
   'stock-report':     { label: 'Stock Report',      icon: ClipboardList,   render: <StockReport /> },
   'future-plans':     { label: 'Future Plans',      icon: TrendingUp,      render: <FuturePlans /> },
   loans:              { label: 'Loans',             icon: Landmark,        render: <Loans /> },
@@ -76,7 +78,7 @@ const ITEMS = {
 const DEFAULT_NAV = [
   { id: 'main',       section: null,             items: ['dashboard', 'website', 'traffic', 'joy-club'] },
   { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'invoices', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
-  { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'categories', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'stock-report'] },
+  { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'categories', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'sales-report', 'stock-report'] },
   { id: 'accounting', section: 'Accounting',     items: ['cash', 'loans', 'future-plans', 'profit-loss', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
 ]
 

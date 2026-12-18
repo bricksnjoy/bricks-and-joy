@@ -239,6 +239,21 @@ const GUIDES = [
     ],
   },
   {
+    id: 'sales-report',
+    icon: BarChart2,
+    color: '#FFA500',
+    title: 'Sales Report',
+    desc: 'See what sold between any two dates — by day, week or month.',
+    steps: [
+      { text: 'Open Sales Report (under Inventory). Tap a ready-made range like "This week" or "Last month", or pick your own From and To dates.' },
+      { text: 'Choose Show by Day, Week or Month. Each period gets a row with its orders, items, sales, profit and top seller — the best period is marked.' },
+      { text: 'Tap a bar on the chart (or a row) to see what sold in that period alone. Tap it again to go back to the whole range.' },
+      { text: 'Under "What sold", switch to "By week" (or day / month) to see every product period by period, darker squares selling more. Tap a product to see each sale.' },
+      { text: '"Didn\'t sell" lists toys in stock that never sold in the range, and the money they hold at cost.' },
+      { text: 'Every figure is compared with the period before. Use Excel or Print / PDF to keep or share the report.', tip: 'Only paid or delivered orders count, the same as Financial Reports. Orders still open are shown in a note and can be counted in with one tap.' },
+    ],
+  },
+  {
     id: 'analytics',
     icon: BarChart2,
     color: '#1D9E75',
