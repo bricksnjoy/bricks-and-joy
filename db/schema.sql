@@ -1778,3 +1778,9 @@ begin
   end loop;
   insert into schema_once (name) values ('batch_extras_2026_12') on conflict do nothing;
 end $$;
+
+-- Paid in dollars: the order stays in MVR; these record the dollars handed over
+-- and the MVR-per-$1 rate used. Same on every line of an invoice (read one).
+alter table orders add column if not exists paid_currency text default 'MVR';
+alter table orders add column if not exists paid_usd numeric(12,2);
+alter table orders add column if not exists usd_rate numeric(10,4);

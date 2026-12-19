@@ -31,7 +31,7 @@ const SLIP_REASONS = ['The amount does not match the order total', 'The slip is 
 
 const STATUSES = [{ value: 'review', label: 'Under review' },{ value: 'created', label: 'Order created' },{ value: 'transit', label: 'Dispatched' },{ value: 'delivered', label: 'Delivered' },{ value: 'cancelled', label: 'Cancelled' }]
 const PAY_METHODS = ['Cash','BML Transfer','Bank Transfer','Card','Other']
-const EMPTY_FORM = { customer_id:'', customer_name:'', channel:'Instagram', status:'created', order_date:'', notes:'', payment_status:'unpaid', payment_method:'', transfer_reference:'', invoice_number:'', fulfilment:'delivery', delivery_person:'', delivery_date:'', delivery_time:'', discount_value:0, discount_type:'amount', special_request:'', charges: [], came_from:'' }
+const EMPTY_FORM = { customer_id:'', customer_name:'', channel:'Instagram', status:'created', order_date:'', notes:'', payment_status:'unpaid', payment_method:'', transfer_reference:'', invoice_number:'', fulfilment:'delivery', delivery_person:'', delivery_date:'', delivery_time:'', discount_value:0, discount_type:'amount', special_request:'', charges: [], came_from:'', paid_currency:'MVR', usd_rate:'', paid_usd:'' }
 const today = localToday
 // Gift/special-request charges and customer-paid delivery fees live on their OWN
 // invoice rows (no product) so each appears as a separate transaction on receipts
@@ -207,6 +207,9 @@ export default function Orders() {
       payment_status: order.payment_status || 'unpaid',
       payment_method: order.payment_method || '',
       transfer_reference: order.transfer_reference || '',
+      paid_currency: order.paid_currency === 'USD' ? 'USD' : 'MVR',
+      usd_rate: order.usd_rate ? String(order.usd_rate) : '',
+      paid_usd: order.paid_usd ? String(order.paid_usd) : '',
       invoice_number: order.invoice_number || '',
       came_from: allRows.map(r => r.came_from).find(Boolean) || '',
       fulfilment: order.fulfilment || (/pickup/i.test(order.notes || '') ? 'pickup' : 'delivery'),
@@ -339,6 +342,20 @@ export default function Orders() {
     return c.covered ? { ...t, covered: t.covered + a } : { ...t, charged: t.charged + a }
   }, { charged: 0, covered: 0 })
 
+  // Paid in dollars: the order stays in MVR (so every report agrees); this
+  // records the dollars the customer handed over and the rate used to turn
+  // them into MVR. The same three values sit on every line of the invoice.
+  const usdOn = form.paid_currency === 'USD'
+  const usdRateNum = parseFloat(form.usd_rate) || parseFloat(getSettings().usdRate) || 0
+  const orderTotalMvr = cartTotal + chargeTotals.charged
+  const usdDue = usdRateNum > 0 ? orderTotalMvr / usdRateNum : 0
+  const usdGiven = form.paid_usd === '' ? usdDue : (parseFloat(form.paid_usd) || 0)
+  function usdFields() {
+    return usdOn
+      ? { paid_currency: 'USD', usd_rate: usdRateNum || null, paid_usd: Math.round(usdGiven * 100) / 100 }
+      : { paid_currency: 'MVR', usd_rate: null, paid_usd: null }
+  }
+
   // A cost as its own line on the invoice, sharing the invoice number with the
   // products, so the customer sees what they are paying for and reconciliation
   // has a transaction to match.
@@ -352,6 +369,7 @@ export default function Orders() {
       payment_status: form.payment_status,
       payment_method: form.payment_method || '',
       transfer_reference: form.transfer_reference || '',
+      ...usdFields(),
       invoice_number: form.invoice_number || '',
       came_from: form.came_from || null,
       product_id: null,
@@ -429,6 +447,7 @@ export default function Orders() {
       payment_status: form.payment_status,
       payment_method: form.payment_method || '',
       transfer_reference: form.transfer_reference || '',
+      ...usdFields(),
       invoice_number: form.invoice_number || '',
       came_from: form.came_from || null,
       fulfilment: form.fulfilment || 'delivery',
@@ -958,6 +977,7 @@ export default function Orders() {
         <div class="pay-section">
           <span class="badge">${payStatus.toUpperCase()}</span>
           ${order.payment_method ? `<div class="pay-detail"><div class="lbl">Method</div><div class="val">${order.payment_method}</div></div>` : ''}
+          ${order.paid_currency === 'USD' ? `<div class="pay-detail"><div class="lbl">Paid in dollars</div><div class="val">$${Number(order.paid_usd || 0).toFixed(2)} at ${order.usd_rate} per $1</div></div>` : ''}
           ${order.transfer_reference ? `<div class="pay-detail"><div class="lbl">Reference</div><div class="val" style="font-family:monospace">${order.transfer_reference}</div></div>` : ''}
         </div>
         ${order.notes ? `<div class="notes"><div class="lbl">Notes</div><div class="val">${order.notes}</div></div>` : ''}
@@ -1413,6 +1433,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
               { label: 'Status', value: viewModal.status },
               { label: 'Payment', value: viewModal.payment_status || 'unpaid' },
               { label: 'Pay method', value: viewModal.payment_method || '—' },
+              ...(viewModal.paid_currency === 'USD' ? [{ label: 'Paid in dollars', value: `$${Number(viewModal.paid_usd || 0).toFixed(2)} at ${viewModal.usd_rate} (MVR ${(Number(viewModal.paid_usd || 0) * Number(viewModal.usd_rate || 0)).toFixed(2)})` }] : []),
               { label: 'Delivery', value: viewModal.delivery_person || '—' },
             ].map((item, i) => (
               <div key={i} style={{ background: '#f8f7f4', borderRadius: 8, padding: '10px 12px' }}>
@@ -1824,12 +1845,42 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
             )}
           </div>
 
+          {/* Dollars: when the customer pays in USD, record the dollars and the rate */}
+          <div style={{ marginBottom: 14, border: '1px solid #e3ecf7', background: '#f6faff', borderRadius: 10, padding: '12px 14px' }}>
+            <label style={{ fontSize: 12, color: '#378ADD', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: 8 }}>Customer pays in</label>
+            <div style={{ display: 'flex', border: '1px solid #d5e2f2', borderRadius: 8, overflow: 'hidden', width: 'fit-content', marginBottom: usdOn ? 12 : 0 }}>
+              {[['MVR', 'MVR (rufiyaa)'], ['USD', 'USD (dollars)']].map(([k, label]) => (
+                <button key={k} type="button" onClick={() => setForm(p => ({ ...p, paid_currency: k, usd_rate: k === 'USD' && !p.usd_rate ? String(getSettings().usdRate || '') : p.usd_rate }))}
+                  style={{ padding: '9px 16px', border: 'none', borderRight: k === 'MVR' ? '1px solid #d5e2f2' : 'none', cursor: 'pointer', fontWeight: 700, fontSize: 13, fontFamily: 'inherit', background: form.paid_currency === k ? '#378ADD' : '#fff', color: form.paid_currency === k ? '#fff' : '#666' }}>{label}</button>
+              ))}
+            </div>
+            {usdOn && (
+              <>
+                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                  <div style={{ flex: '1 1 140px', minWidth: 0 }}>
+                    <Input label="Rate (MVR per $1)" type="number" step="0.01" min="0" value={form.usd_rate} onChange={f('usd_rate')} />
+                  </div>
+                  <div style={{ flex: '1 1 140px', minWidth: 0 }}>
+                    <Input label="Dollars received ($)" type="number" step="0.01" min="0" value={form.paid_usd === '' ? usdDue.toFixed(2) : form.paid_usd} onChange={f('paid_usd')} />
+                  </div>
+                </div>
+                <div style={{ fontSize: 12, color: '#555', marginTop: 8, lineHeight: 1.5 }}>
+                  MVR {orderTotalMvr.toFixed(2)} ÷ {usdRateNum || '—'} = <b>${usdDue.toFixed(2)}</b> due.
+                  {form.paid_usd !== '' && usdRateNum > 0 && (() => {
+                    const worth = usdGiven * usdRateNum, diff = worth - orderTotalMvr
+                    return <> The ${usdGiven.toFixed(2)} received is worth <b>MVR {worth.toFixed(2)}</b>{Math.abs(diff) < 0.5 ? ' — matches the order.' : diff < 0 ? <> — <b style={{ color: '#c62828' }}>MVR {Math.abs(diff).toFixed(2)} short</b>.</> : <> — <b style={{ color: '#1D9E75' }}>MVR {diff.toFixed(2)} over</b>.</>}</>
+                  })()}
+                </div>
+              </>
+            )}
+          </div>
+
           {/* Order total summary */}
           <div style={{ background: '#f8f7f4', borderRadius: 8, padding: '10px 14px', marginBottom: 14, fontSize: 13, display: 'flex', gap: 20, flexWrap: 'wrap' }}>
             <span>Subtotal: <strong>MVR {cartSubtotal.toFixed(2)}</strong></span>
             {discountAmount > 0 && <span style={{ color: '#1D9E75' }}>Discount: <strong>-MVR {discountAmount.toFixed(2)}{form.discount_type === 'percent' ? ` (${form.discount_value}%)` : ''}</strong></span>}
             {chargeTotals.charged > 0 && <span style={{ color: '#378ADD' }}>Extra costs: <strong>+MVR {chargeTotals.charged.toFixed(2)}</strong></span>}
-            <span style={{ fontWeight: 800, color: '#0d1b2a' }}>Total: <strong>MVR {(cartTotal + chargeTotals.charged).toFixed(2)}</strong></span>
+            <span style={{ fontWeight: 800, color: '#0d1b2a' }}>Total: <strong>MVR {(cartTotal + chargeTotals.charged).toFixed(2)}</strong>{usdOn && usdRateNum > 0 && <span style={{ color: '#378ADD' }}> · ${usdDue.toFixed(2)}</span>}</span>
             <span style={{ fontSize: 11, color: '#aaa' }}>Invoice: {form.invoice_number}</span>
           </div>
 
