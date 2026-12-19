@@ -871,6 +871,8 @@ export default function OrderAnalysis() {
         product_name: r.product_name,
         qty: r.qty,
         unit_cost: r.unitCost,
+        // the planned selling price goes with the order, so the batch shows its profit
+        sell_price: r.sell > 0 ? Math.round(r.sell * 100) / 100 : null,
         image_url: r.image_url || null,
         notes: `From analysis "${open.name}" — planned sell ${mv(r.sell)} · margin ${pct(r.margin)}`,
         // The analysis line this stands for, so later edits on either page

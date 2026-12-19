@@ -276,14 +276,17 @@ export async function deleteOrderLines(ids, lines) {
 export async function pushItemsToOrder(a, items, vendorIdOf) {
   const { ids, lines } = await openOrder(a)
   const canLink = 'analysis_item_id' in lines[0]
+  const canSell = 'sell_price' in lines[0]
   for (const it of items) {
     const qty = Math.max(1, parseInt(it.qty, 10) || 1)
     const unit = money(it.unit_cost)
+    const sell = money(it.sell_price)
     const line = lineFor(lines, it)
     if (line) {
       const patch = {}
       if (num(line.qty) !== qty) patch.qty = qty
       if (Math.abs(num(line.unit_cost) - unit) > 0.004) patch.unit_cost = unit
+      if (canSell && sell > 0 && Math.abs(num(line.sell_price) - sell) > 0.004) patch.sell_price = sell
       if (canLink && line.analysis_item_id !== it.id) patch.analysis_item_id = it.id
       if (Object.keys(patch).length) {
         const { error } = await supabase.from('purchase_orders').update(patch).eq('id', line.id)
@@ -299,6 +302,7 @@ export async function pushItemsToOrder(a, items, vendorIdOf) {
       product_id: it.product_id || null, product_name: it.product_name,
       qty, unit_cost: unit, image_url: it.image_url || null,
       notes: `From analysis "${a.name || ''}"`,
+      ...(canSell && sell > 0 ? { sell_price: sell } : null),
       ...(canLink ? { analysis_item_id: it.id } : null),
     }
     const { data, error } = await supabase.from('purchase_orders').insert(record).select()

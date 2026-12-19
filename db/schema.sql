@@ -1789,3 +1789,10 @@ alter table orders add column if not exists usd_rate numeric(10,4);
 -- follows that batch's rate; it never changes the supplier catalog.
 alter table order_analysis_items add column if not exists unit_usd numeric(12,4);
 alter table order_analysis_items add column if not exists cost_override boolean default false;
+
+-- Batch orders keep the selling price planned in Order Analysis, so the batch
+-- shows its profit even for toys not in inventory yet.
+alter table purchase_orders add column if not exists sell_price numeric(10,2);
+update purchase_orders po set sell_price = i.sell_price
+  from order_analysis_items i
+ where po.analysis_item_id = i.id and po.sell_price is null and coalesce(i.sell_price, 0) > 0;

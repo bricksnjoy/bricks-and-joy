@@ -386,7 +386,7 @@ export default function PurchaseOrders() {
             stock_qty: Number(row.qty),
             low_stock_threshold: 1,
             cost_price: cost,
-            sell_price: cat?.sell_price || parseFloat((cost * 1.3).toFixed(2)),
+            sell_price: Number(row.sell_price) > 0 ? Number(row.sell_price) : (cat?.sell_price || parseFloat((cost * 1.3).toFixed(2))),
             sku: cat?.sku || null,
             barcode: cat?.barcode || null,
             photo_url: row.image_url || cat?.image_url || null,
@@ -1039,7 +1039,8 @@ export default function PurchaseOrders() {
       const p = productOf(r)
       const qty = Number(r.qty || 0), unit = Number(r.unit_cost || 0)
       const landed = unit + each
-      const sell = Number(p?.sell_price || 0)
+      // the price planned in Order Analysis, else the product's own
+      const sell = Number(r.sell_price || 0) > 0 ? Number(r.sell_price) : Number(p?.sell_price || 0)
       const profitUnit = sell - landed
       return { r, p, qty, unit, landed, sell, profitUnit, margin: sell > 0 ? profitUnit / sell * 100 : null,
         totalCost: landed * qty, totalProfit: sell > 0 ? profitUnit * qty : 0, revenue: sell * qty }
