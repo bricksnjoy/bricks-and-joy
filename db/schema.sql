@@ -1784,3 +1784,8 @@ end $$;
 alter table orders add column if not exists paid_currency text default 'MVR';
 alter table orders add column if not exists paid_usd numeric(12,2);
 alter table orders add column if not exists usd_rate numeric(10,4);
+
+-- Order Analysis: a cost changed for one batch is kept in dollars (unit_usd) and
+-- follows that batch's rate; it never changes the supplier catalog.
+alter table order_analysis_items add column if not exists unit_usd numeric(12,4);
+alter table order_analysis_items add column if not exists cost_override boolean default false;

@@ -319,7 +319,20 @@ export default function OrderAnalysis() {
         const draftRate = num(aRow?.usd_rate) || (getSettings().usdRate || 15.42)
         // The rate the catalog's MVR costs are priced at. Dollars = MVR ÷ this.
         const settingsRate = num(getSettings().usdRate) || 15.42
-        const ids = [...new Set(list.map(i => i.supplier_product_id).filter(Boolean))]
+        // A cost changed by hand for THIS batch is kept in dollars and follows the
+        // batch's rate (dollars × rate). It is never reset to the catalog price.
+        const kept = new Set()
+        const keptChanged = []
+        list = list.map(it => {
+          if (it.cost_override && it.unit_usd != null && it.unit_usd !== '') {
+            kept.add(it.id)
+            const t = Math.round(num(it.unit_usd) * draftRate * 100) / 100
+            if (Number(it.unit_cost) !== t) { keptChanged.push([it.id, t]); return { ...it, unit_cost: t } }
+          }
+          return it
+        })
+        keptChanged.forEach(([iid, nc]) => supabase.from('order_analysis_items').update({ unit_cost: nc }).eq('id', iid))
+        const ids = [...new Set(list.filter(i => !kept.has(i.id)).map(i => i.supplier_product_id).filter(Boolean))]
         if (ids.length) {
           // Pull the dollar cost too so a USD-priced product uses THIS draft's rate,
           // not whatever the catalog's MVR was converted at. Fall back gracefully if
@@ -339,7 +352,7 @@ export default function OrderAnalysis() {
           }))
           const changed = []
           list = list.map(it => {
-            if (it.supplier_product_id != null && costOf.has(it.supplier_product_id) && Number(it.unit_cost) !== costOf.get(it.supplier_product_id)) {
+            if (!kept.has(it.id) && it.supplier_product_id != null && costOf.has(it.supplier_product_id) && Number(it.unit_cost) !== costOf.get(it.supplier_product_id)) {
               changed.push([it.id, costOf.get(it.supplier_product_id)])
               return { ...it, unit_cost: costOf.get(it.supplier_product_id) }
             }
@@ -358,6 +371,37 @@ export default function OrderAnalysis() {
   // Shared with the restock suggestions in lib/insights, so the same toy cannot
   // show one sales rate here and a different one there.
   const velocity = useMemo(() => buildVelocity(products, orders), [orders, products])
+
+  // What each toy cost, in dollars, in the last batch that was ordered — to show
+  // against this batch's price
+  const [prevCost, setPrevCost] = useState({})
+  const prevKey = items.map(i => i.product_id).filter(Boolean).sort().join(',')
+  useEffect(() => {
+    let live = true
+    const pids = [...new Set(items.map(i => i.product_id).filter(Boolean))]
+    if (!open?.id || !pids.length) { setPrevCost({}); return undefined }
+    ;(async () => {
+      try {
+        let q = supabase.from('order_analyses').select('id, name, usd_rate, created_at').eq('status', 'converted').neq('id', open.id)
+        if (open.created_at) q = q.lt('created_at', open.created_at)
+        const { data: as } = await q.order('created_at', { ascending: false }).limit(60)
+        if (!as?.length) { if (live) setPrevCost({}); return }
+        const { data: its } = await supabase.from('order_analysis_items')
+          .select('analysis_id, product_id, unit_cost, unit_usd').in('analysis_id', as.map(a => a.id)).in('product_id', pids)
+        const out = {}
+        for (const a of as) {                       // newest batch first
+          const rate = num(a.usd_rate) || (getSettings().usdRate || 15.42)
+          for (const it of (its || [])) {
+            if (it.analysis_id !== a.id || out[it.product_id]) continue
+            const usd = it.unit_usd != null && it.unit_usd !== '' ? num(it.unit_usd) : num(it.unit_cost) / rate
+            out[it.product_id] = { usd, rate, name: a.name }
+          }
+        }
+        if (live) setPrevCost(out)
+      } catch { if (live) setPrevCost({}) }
+    })()
+    return () => { live = false }
+  }, [open?.id, open?.created_at, prevKey])
 
   // Which vendor an analysis line belongs to. Catalog lines carry their supplier
   // through the catalog record; inventory lines through the product. Falls back
@@ -501,6 +545,21 @@ export default function OrderAnalysis() {
     // Changing this batch's dollar rate re-prices its USD-linked lines to the new
     // rate; loadItems recomputes each catalog line from cost_usd × the draft rate.
     if ('usd_rate' in patch) {
+      // Lines with no catalog price (or priced by hand) become dollars at the old
+      // rate first, so they too follow the new rate: dollars × new rate.
+      const oldRate = num(open.usd_rate) || (getSettings().usdRate || 15.42)
+      const newRate = num(patch.usd_rate) || (getSettings().usdRate || 15.42)
+      if (open.status !== 'converted' && oldRate > 0) {
+        const { data: cur } = await supabase.from('order_analysis_items')
+          .select('id, unit_cost, cost_override, supplier_product_id').eq('analysis_id', id)
+        for (const it of (cur || [])) {
+          if (it.cost_override || it.supplier_product_id) continue
+          const usd = num(it.unit_cost) / oldRate
+          await supabase.from('order_analysis_items').update({
+            unit_usd: Math.round(usd * 10000) / 10000, cost_override: true, unit_cost: Math.round(usd * newRate * 100) / 100,
+          }).eq('id', it.id)
+        }
+      }
       await loadItems(id)
       toast.success(`Batch re-priced at ${num(patch.usd_rate) || getSettings().usdRate} MVR/USD`)
     }
@@ -602,13 +661,19 @@ export default function OrderAnalysis() {
     // kept to the laari — the analysis line holds the same, not a near miss.
     const qty = isConverted ? Math.max(1, parseInt(it.qty) || 1) : (parseInt(it.qty) || 0)
     const unit = isConverted ? Math.round(num(it.unit_cost) * 100) / 100 : num(it.unit_cost)
+    // A cost typed in is turned back into dollars at this batch's rate and kept
+    // for this batch only — the catalog price is never changed from here.
+    const rate = num(open?.usd_rate) || (getSettings().usdRate || 15.42)
+    const usdPart = it._costEdited && rate > 0 ? { unit_usd: Math.round(unit / rate * 10000) / 10000, cost_override: true } : {}
     const { error } = await supabase.from('order_analysis_items').update({
       qty,
       unit_cost: unit,
+      ...usdPart,
       sell_price: num(it.sell_price),
       notes: it.notes || null,
     }).eq('id', id)
     if (error) { toast.error('Could not save: ' + error.message); return }
+    if (it._costEdited) updateItem(id, { _costEdited: false, ...usdPart })
     if (isConverted) {
       try {
         await pushItemsToOrder(open, [{ ...it, qty, unit_cost: unit }], vendorIdOf)
@@ -1605,7 +1670,23 @@ export default function OrderAnalysis() {
                         </td>
                         <td style={cell}>
                           <input type="number" className="oa-in" value={r.unit_cost} disabled={locked} style={editStyle}
-                            onChange={e => updateItem(r.id, { unit_cost: e.target.value })} onBlur={() => saveItem(r.id)} />
+                            onChange={e => updateItem(r.id, { unit_cost: e.target.value, _costEdited: true })} onBlur={() => saveItem(r.id)} />
+                          {(() => {
+                            const usd = r.unit_usd != null && r.unit_usd !== '' ? num(r.unit_usd) : (batchRate > 0 ? num(r.unit_cost) / batchRate : 0)
+                            const pv = prevCost[r.product_id]
+                            const d = pv ? usd - pv.usd : 0
+                            const up = d > 0.004, down = d < -0.004
+                            return (
+                              <div style={{ fontSize: 10.5, lineHeight: 1.35, marginTop: 3, textAlign: 'right', color: '#888' }}>
+                                <div>${usd.toFixed(2)} × {batchRate}</div>
+                                {pv && (
+                                  <div title={`${pv.name || 'Last batch'} · $${pv.usd.toFixed(2)} at ${pv.rate}`} style={{ color: up ? '#c62828' : down ? '#1D9E75' : '#888', fontWeight: 600 }}>
+                                    last ${pv.usd.toFixed(2)} {up ? '▲' : down ? '▼' : '='} {up || down ? `${d > 0 ? '+' : '-'}$${Math.abs(d).toFixed(2)} (${pv.usd > 0 ? (d / pv.usd * 100).toFixed(0) : 0}%)` : 'same'}
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          })()}
                         </td>
                         <td style={{ ...cell, color: '#666' }} title={`Supplier ${mv(r.unitCost)} + ${mv(r.allocated / (r.qty || 1))} share of extra costs`}>
                           {mv(r.landedUnit)}
