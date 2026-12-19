@@ -30,8 +30,9 @@ const ORDER_STEPS = [
     'Wait for my approval before going any further.',
     'If I do not approve a product, try to find the correct version. If that is not possible, refund the amount or buy other products for the amount I sent.',
   ] },
-  { title: 'Pack everything and send proof', body: [
-    'After all products are finalised, pack everything inside one box measuring 1m x 1m x 0.5m.',
+  { title: 'Wrap, pack everything and send proof', body: [
+    'After all products are finalised, roll bubble wrap around every product — all of them, not just some — so each one is protected on its own.',
+    'Then pack everything inside one box measuring 1m x 1m x 0.5m.',
     'Send three pictures: inside the box, outside the box, and the label written large on the outside of the box.',
   ] },
 ]
