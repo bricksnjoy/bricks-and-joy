@@ -560,8 +560,8 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
 }
 
 export const CAR_REVEAL_CSS = `
-  .cr-stage{ --car-w:min(1340px, 72vw); --floor:78%; position:relative; overflow:hidden; height:100vh; height:100svh; min-height:600px; max-height:1100px; background:#07080b; color:#fff; isolation:isolate; }
-  .cr-stage.cr-empty{ height:auto; min-height:420px; background:linear-gradient(135deg,#FFA500,#ff7a00); display:flex; align-items:flex-end; justify-content:center; }
+  .cr-stage{ --car-w:min(1340px, 72vw); --floor:78%; position:relative; overflow:hidden; height:100vh; height:100svh; min-height:600px; max-height:1100px; background:#6B2A2A; color:#fff; isolation:isolate; }
+  .cr-stage.cr-empty{ height:auto; min-height:420px; background:linear-gradient(135deg,#A94A4A,#7E3434); display:flex; align-items:flex-end; justify-content:center; }
 
   /* backdrops: one per car, crossfading, each moving slowly */
   .cr-bg{ position:absolute; inset:0; z-index:-2; opacity:0; transition:opacity 1.6s ease; overflow:hidden; }
@@ -577,23 +577,23 @@ export const CAR_REVEAL_CSS = `
   .cr-haze{ left:-30%; right:-30%; bottom:8%; height:46%; background:radial-gradient(ellipse 30% 40% at 30% 60%, rgba(255,255,255,.07), transparent 70%), radial-gradient(ellipse 26% 34% at 72% 50%, rgba(255,255,255,.05), transparent 70%); filter:blur(8px); animation:crHaze 22s ease-in-out infinite alternate; }
   @keyframes crHaze{ from{ transform:translateX(-6%); } to{ transform:translateX(6%); } }
   .cr-track .cr-shade{ inset:0; background:
-      linear-gradient(180deg, rgba(4,6,10,.72) 0%, rgba(4,6,10,.12) 24%, rgba(4,6,10,0) 50%, rgba(4,6,10,.35) 74%, rgba(4,6,10,.94) 100%),
-      radial-gradient(ellipse 80% 60% at 50% 55%, transparent 40%, rgba(4,6,10,.45) 100%); }
+      linear-gradient(180deg, rgba(90,14,38,.72) 0%, rgba(90,14,38,.12) 24%, rgba(90,14,38,0) 50%, rgba(90,14,38,.35) 74%, rgba(90,14,38,.94) 100%),
+      radial-gradient(ellipse 80% 60% at 50% 55%, transparent 40%, rgba(90,14,38,.45) 100%); }
 
   /* the dark garage, lit red, a spotlight drifting over the car */
   .cr-garage{ background:
-      radial-gradient(ellipse 50% 34% at 50% -6%, rgba(255,30,42,.5), transparent 70%),
-      radial-gradient(ellipse 55% 16% at 50% 76%, rgba(255,30,40,.22), transparent 72%),
-      linear-gradient(180deg, #17070a 0%, #0b0709 44%, #060608 66%, #0d0a0c 100%); }
+      radial-gradient(ellipse 50% 34% at 50% -6%, rgba(247,185,176,.35), transparent 70%),
+      radial-gradient(ellipse 55% 16% at 50% 76%, rgba(247,185,176,.18), transparent 72%),
+      linear-gradient(180deg, #7E3434 0%, #7E3434 44%, #6B2A2A 66%, #6B2A2A 100%); }
   .cr-garage .cr-sweep{ inset:-10% -30%; background:radial-gradient(ellipse 22% 48% at 50% 30%, rgba(255,70,80,.22), transparent 70%); animation:crSweep 16s ease-in-out infinite alternate; }
   @keyframes crSweep{ from{ transform:translateX(-18%); } to{ transform:translateX(18%); } }
   .cr-garage .cr-neon{ left:0; right:0; top:0; height:64%;
       background:repeating-linear-gradient(90deg, transparent 0 7%, rgba(255,40,50,.6) 7% calc(7% + 2px), transparent calc(7% + 2px) 14%);
-      -webkit-mask:linear-gradient(180deg, transparent 8%, #000 26%, #000 72%, transparent 100%); mask:linear-gradient(180deg, transparent 8%, #000 26%, #000 72%, transparent 100%);
+      -webkit-mask:linear-gradient(180deg, transparent 8%, #3D1414 26%, #3D1414 72%, transparent 100%); mask:linear-gradient(180deg, transparent 8%, #3D1414 26%, #3D1414 72%, transparent 100%);
       filter:drop-shadow(0 0 6px rgba(255,40,50,.9)); animation:crBreathe 7s ease-in-out infinite; }
   @keyframes crBreathe{ 0%,100%{ opacity:.28; } 50%{ opacity:.5; } }
   .cr-floor{ left:0; right:0; bottom:0; height:calc(106% - var(--floor));
-      background:linear-gradient(180deg, rgba(255,60,70,.14) 0, transparent 3px, transparent 40%, rgba(0,0,0,.55) 100%),
+      background:linear-gradient(180deg, rgba(255,60,70,.14) 0, transparent 3px, transparent 40%, rgba(90,14,38,.55) 100%),
                  linear-gradient(90deg, transparent 0%, rgba(255,255,255,.05) 50%, transparent 100%) no-repeat;
       background-size:100% 100%, 40% 100%; border-top:1px solid rgba(255,70,80,.28); animation:crShimmer 14s ease-in-out infinite alternate; }
   @keyframes crShimmer{ from{ background-position:0 0, -40% 0; } to{ background-position:0 0, 140% 0; } }
@@ -601,19 +601,19 @@ export const CAR_REVEAL_CSS = `
   @keyframes crPulse{ 0%,100%{ transform:scale(1); opacity:.8; } 50%{ transform:scale(1.12); opacity:1; } }
 
   /* scarlet aurora: near black, red light breathing behind the curtains */
-  .cr-aurora{ background:radial-gradient(ellipse 80% 60% at 50% 38%, #1c0608 0%, #0d0507 55%, #050405 100%); }
+  .cr-aurora{ background:radial-gradient(ellipse 80% 60% at 50% 38%, #7E3434 0%, #6B2A2A 55%, #6B2A2A 100%); }
   .cr-aurora .cr-glow{ inset:-20%; background:radial-gradient(ellipse 36% 26% at 50% 44%, rgba(255,36,30,.18), transparent 70%), radial-gradient(ellipse 24% 16% at 30% 30%, rgba(255,160,60,.06), transparent 70%); animation:crPulse 12s ease-in-out infinite; }
-  .cr-aurora .cr-floor{ border-top-color:rgba(255,80,70,.32); background:linear-gradient(180deg, rgba(255,40,30,.12) 0, transparent 34%, rgba(0,0,0,.5) 100%); }
+  .cr-aurora .cr-floor{ border-top-color:rgba(255,80,70,.32); background:linear-gradient(180deg, rgba(255,40,30,.12) 0, transparent 34%, rgba(90,14,38,.5) 100%); }
 
   /* papaya silk: anthracite with a warm glow behind the car */
-  .cr-silk{ background:radial-gradient(ellipse 80% 60% at 50% 40%, #15100c 0%, #0b0a0b 55%, #060607 100%); }
+  .cr-silk{ background:radial-gradient(ellipse 80% 60% at 50% 40%, #6B2A2A 0%, #0b0a0b 55%, #060607 100%); }
   .cr-silk .cr-glow{ inset:-10%; background:radial-gradient(ellipse 42% 26% at 50% 50%, rgba(255,128,0,.16), transparent 70%), radial-gradient(ellipse 30% 18% at 72% 34%, rgba(71,199,252,.06), transparent 70%); animation:crPulse 12s ease-in-out infinite; }
-  .cr-silk .cr-floor{ border-top-color:rgba(255,128,0,.35); background:linear-gradient(180deg, rgba(255,128,0,.10) 0, transparent 30%, rgba(0,0,0,.45) 100%); }
+  .cr-silk .cr-floor{ border-top-color:rgba(255,128,0,.35); background:linear-gradient(180deg, rgba(255,128,0,.10) 0, transparent 30%, rgba(90,14,38,.45) 100%); }
 
   /* red waves: deep crimson, ribbons of light */
-  .cr-waves{ background:radial-gradient(ellipse 80% 60% at 50% 40%, #22070b 0%, #10060a 55%, #060508 100%); }
+  .cr-waves{ background:radial-gradient(ellipse 80% 60% at 50% 40%, #7E3434 0%, #6B2A2A 55%, #060508 100%); }
   .cr-waves .cr-glow{ inset:-10%; background:radial-gradient(ellipse 40% 30% at 50% 45%, rgba(255,30,45,.16), transparent 70%); animation:crPulse 10s ease-in-out infinite; }
-  .cr-waves .cr-floor{ border-top-color:rgba(255,60,74,.4); background:linear-gradient(180deg, rgba(255,40,55,.12) 0, transparent 30%, rgba(0,0,0,.45) 100%); animation:none; }
+  .cr-waves .cr-floor{ border-top-color:rgba(255,60,74,.4); background:linear-gradient(180deg, rgba(255,40,55,.12) 0, transparent 30%, rgba(90,14,38,.45) 100%); animation:none; }
 
   /* night studio: a soft spotlight and drifting lights */
   .cr-studio{ background:linear-gradient(180deg, #0b0d16 0%, #090a10 60%, #0c0c10 100%); }
@@ -628,8 +628,8 @@ export const CAR_REVEAL_CSS = `
   @keyframes crOut{ from{ opacity:1; transform:none; filter:none; } to{ opacity:0; transform:translateX(calc(var(--dir, 1) * -3%)) scale(.985); filter:blur(3px); } }
   .cr-img, .cr-real{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
   .cr-img{ object-fit:contain; object-position:center bottom; }
-  .cr-shadow{ position:absolute; left:6%; right:6%; bottom:-14px; height:36px; background:radial-gradient(ellipse at center, rgba(0,0,0,.8), transparent 70%); filter:blur(5px); }
-  .cr-ghost{ position:absolute; left:-12px; top:-12px; width:24px; height:24px; border-radius:50%; border:1.5px solid rgba(255,255,255,.85); box-shadow:0 2px 12px rgba(0,0,0,.35); opacity:0; pointer-events:none; }
+  .cr-shadow{ position:absolute; left:6%; right:6%; bottom:-14px; height:36px; background:radial-gradient(ellipse at center, rgba(90,14,38,.8), transparent 70%); filter:blur(5px); }
+  .cr-ghost{ position:absolute; left:-12px; top:-12px; width:24px; height:24px; border-radius:50%; border:1.5px solid rgba(255,255,255,.85); box-shadow:0 2px 12px rgba(90,14,38,.35); opacity:0; pointer-events:none; }
 
   /* thin arrows at the sides, level with the car */
   .cr-arrow{ position:absolute; z-index:3; top:calc(var(--floor) - var(--car-w) * 0.2667 * 0.5); translate:0 -50%; width:44px; height:88px; display:flex; align-items:center; justify-content:center; background:none; border:none; padding:0; cursor:pointer; color:#fff; opacity:.6; transition:opacity .3s, transform .4s cubic-bezier(.22,.61,.36,1); }
@@ -646,18 +646,20 @@ export const CAR_REVEAL_CSS = `
   /* Laid out like a product page: headline, one line under it, a pill button,
      all above the car */
   /* a slide's own picture or video, edge to edge, darkened at the top for the words */
-  .cr-media{ position:absolute; inset:0; z-index:0; background:#07080b; animation:crFade 1s ease both; }
+  .cr-media{ position:absolute; inset:0; z-index:0; background:#6B2A2A; animation:crFade 1s ease both; }
   .cr-media img, .cr-media video{ width:100%; height:100%; object-fit:cover; display:block; }
-  .cr-media::after{ content:''; position:absolute; inset:0; background:linear-gradient(to bottom, rgba(0,0,0,.55), rgba(0,0,0,.12) 45%, rgba(0,0,0,.25)); pointer-events:none; }
+  .cr-media::after{ content:''; position:absolute; inset:0; background:linear-gradient(to bottom, rgba(90,14,38,.55), rgba(90,14,38,.12) 45%, rgba(90,14,38,.25)); pointer-events:none; }
   .cr-caption{ position:absolute; z-index:2; left:50%; top:calc(var(--sh-head-h, 77px) + clamp(22px, 5.5vh, 56px)); translate:-50% 0; width:min(820px, 90%); text-align:center; pointer-events:none; animation:crFade .9s ease both; }
   .cr-caption button{ pointer-events:auto; }
   .cr-stage.cr-empty .cr-caption{ position:static; translate:none; padding:0 0 56px; }
   @keyframes crFade{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:none; } }
-  .cr-caption h1{ margin:0; font-size:clamp(34px, 3.9vw, 56px); font-weight:600; letter-spacing:-.01em; line-height:1.07; text-shadow:0 2px 30px rgba(0,0,0,.45); }
+  .cr-caption h1{ margin:0; font-size:clamp(34px, 3.9vw, 56px); font-weight:600; letter-spacing:-.01em; line-height:1.07; text-shadow:0 2px 30px rgba(90,14,38,.45); }
   .cr-caption p{ margin:6px auto 0; max-width:720px; font-size:clamp(18px, 1.95vw, 28px); font-weight:400; line-height:1.15; letter-spacing:.005em; color:rgba(255,255,255,.88); text-wrap:balance; }
   .cr-cta{ display:flex; justify-content:center; flex-wrap:wrap; gap:14px; margin-top:clamp(16px, 1.6vw, 22px); }
-  .cr-cta button{ background:#FF8C00; color:#fff; border:1px solid #FF8C00; border-radius:980px; padding:11px 22px; font:inherit; font-size:17px; font-weight:500; line-height:1.18; cursor:pointer; transition:background .2s, border-color .2s; }
-  .cr-cta button:hover{ background:#FFA500; border-color:#FFA500; }
+  .cr-cta button{ background:#CF4440; color:#FFF1DA; border:1px solid #CF4440; font-weight:600; border-radius:980px; padding:11px 22px; font:inherit; font-size:17px; font-weight:500; line-height:1.18; cursor:pointer; transition:background .2s, border-color .2s; }
+  .cr-cta button:hover{ background:#A8302D; border-color:#A8302D; }
+  /* brand: the dark stage reads deep rose — black pixels lift to rose, the toy stays as it is */
+  .cr-stage::after{ content:''; position:absolute; inset:0; background:#8A3A3A; mix-blend-mode:lighten; pointer-events:none; z-index:0; }
   .cr-cta button:focus-visible{ outline:2px solid #fff; outline-offset:3px; }
   .cr-hint{ position:absolute; z-index:2; left:50%; top:calc(var(--floor) + clamp(18px, 4vh, 40px)); translate:-50% 0; font-size:12px; font-weight:600; color:rgba(255,255,255,.75); padding:6px 14px; border-radius:99px; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.16); backdrop-filter:blur(8px); white-space:nowrap; pointer-events:none; animation:crFade .8s 1.2s ease both; }
 
@@ -683,7 +685,7 @@ export const CAR_REVEAL_CSS = `
   .sh-head.over{ background:transparent; backdrop-filter:none; border-bottom-color:transparent; }
   .sh-head.over .sh-navlink, .sh-head.over .sh-icon, .sh-head.over .sh-burger{ color:#fff; }
   .sh-head.over .sh-navlink:hover, .sh-head.over .sh-icon:hover{ background:rgba(255,255,255,.12); }
-  .sh-head.over .sh-navlink.on{ color:#FFB733; }
+  .sh-head.over .sh-navlink.on{ color:#F7B9B0; }
   .sh-head.over .sh-badge{ border-color:transparent; }
   .sh-home-hero{ margin-top:calc(-1 * var(--sh-head-h, 77px)); }
 `

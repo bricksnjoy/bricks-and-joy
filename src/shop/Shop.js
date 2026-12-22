@@ -160,8 +160,8 @@ export default function Shop() {
   // hold the first paint until we know whether the site is live (avoids a flash
   // of the shop before the "coming soon" gate, or vice-versa)
   if (!settingsLoaded) {
-    return <div style={{ minHeight: '100vh', background: '#faf7f2', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <div style={{ width: 34, height: 34, border: '3px solid #f0e6d2', borderTopColor: '#FFA500', borderRadius: '50%', animation: 'shSpin .8s linear infinite' }} />
+    return <div style={{ minHeight: '100vh', background: '#FFF1DA', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <div style={{ width: 34, height: 34, border: '3px solid #F0D9C0', borderTopColor: '#A94A4A', borderRadius: '50%', animation: 'shSpin .8s linear infinite' }} />
       <style>{`@keyframes shSpin{to{transform:rotate(360deg)}}`}</style>
     </div>
   }
@@ -169,8 +169,8 @@ export default function Shop() {
   // ── coming soon gate (public, while building) ─────────────────────────────────
   if (gated) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center', fontFamily: "'Poppins',sans-serif", background: 'linear-gradient(160deg,#FFA500,#ff7a00)' }}>
-        <style>{`@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800;900&display=swap');@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}.cs-logo{width:min(380px,82vw);height:auto;display:block;margin:0 auto}@media(max-width:820px){.cs-logo{width:min(250px,64vw)}}`}</style>
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center', fontFamily: "'Poppins',sans-serif", background: 'linear-gradient(160deg,#A94A4A,#7E3434)' }}>
+        <style>{`@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800;900&family=DynaPuff:wght@400..700&display=swap');@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}.cs-logo{width:min(380px,82vw);height:auto;display:block;margin:0 auto}@media(max-width:820px){.cs-logo{width:min(250px,64vw)}}`}</style>
         <div style={{ color: '#fff', maxWidth: 460 }}>
           <div style={{ fontSize: 60, marginBottom: 10, animation: 'bob 2s ease-in-out infinite' }}>🧸</div>
           <h1 style={{ margin: '0 0 18px', lineHeight: 0 }}><Logo className="cs-logo" /></h1>
@@ -178,7 +178,7 @@ export default function Shop() {
           <p style={{ fontSize: 14.5, opacity: 0.92, lineHeight: 1.6, margin: 0 }}>
             We're putting the finishing touches on something joyful. In the meantime, find us on Instagram to shop our toys, sets & gifts.
           </p>
-          {settings.instagram && <a href={settings.instagram} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 20, background: '#fff', color: '#d97800', fontWeight: 800, padding: '11px 22px', borderRadius: 12, textDecoration: 'none' }}>Visit our Instagram</a>}
+          {settings.instagram && <a href={settings.instagram} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 20, background: '#fff', color: '#7E3434', fontWeight: 800, padding: '11px 22px', borderRadius: 12, textDecoration: 'none' }}>Visit our Instagram</a>}
         </div>
       </div>
     )
@@ -187,16 +187,16 @@ export default function Shop() {
   // ── setup gate (owner only, until SQL is run) ─────────────────────────────────
   if (needsSetup) {
     return (
-      <div style={{ fontFamily: "'Poppins',sans-serif", background: '#faf7f2', minHeight: '100vh', padding: 24 }}>
+      <div style={{ fontFamily: "'Poppins',sans-serif", background: '#FFF1DA', minHeight: '100vh', padding: 24 }}>
         <ShopStyles />
-        <div style={{ maxWidth: 640, margin: '40px auto', background: '#fff', border: '1px solid #f0ebe3', borderRadius: 18, padding: '28px 26px' }}>
-          <ShoppingBag size={30} color="#FFA500" />
+        <div style={{ maxWidth: 640, margin: '40px auto', background: '#fff', border: '1px solid #F0D9C0', borderRadius: 18, padding: '28px 26px' }}>
+          <ShoppingBag size={30} color="#A94A4A" />
           <h2 style={{ margin: '14px 0 8px', fontSize: 20 }}>Website setup needed</h2>
           <p style={{ color: '#667', fontSize: 14, lineHeight: 1.6, margin: 0 }}>
             Run the “PUBLIC WEBSITE / STOREFRONT” section from <code>supabase_schema.sql</code> in your Supabase SQL editor
             (it creates the <b>shop_products</b> view, reviews, coupons and the public order policies), then refresh.
           </p>
-          <button onClick={load} style={{ marginTop: 20, background: 'linear-gradient(135deg,#FFA500,#ff8c00)', color: '#fff', border: 'none', borderRadius: 12, padding: '12px 22px', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer' }}>I've run it — refresh</button>
+          <button onClick={load} style={{ marginTop: 20, background: 'linear-gradient(135deg,#A94A4A,#7E3434)', color: '#fff', border: 'none', borderRadius: 12, padding: '12px 22px', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer' }}>I've run it — refresh</button>
         </div>
       </div>
     )
@@ -242,7 +242,7 @@ export default function Shop() {
       <ShopContext.Provider value={ctx}>
         <div className="sh">
           <ShopStyles />
-          <Suspense fallback={<div style={{ position: 'fixed', inset: 0, background: '#17110e', color: '#c9a77a', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontFamily: 'Poppins,sans-serif' }}>Opening the showroom…</div>}>
+          <Suspense fallback={<div style={{ position: 'fixed', inset: 0, background: '#6B2A2A', color: '#F08C84', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontFamily: 'Poppins,sans-serif' }}>Opening the showroom…</div>}>
             <Showroom />
           </Suspense>
         </div>
@@ -269,7 +269,7 @@ export default function Shop() {
         <ShopStyles />
         {settings.announcement && <div className="sh-announce">{settings.announcement}</div>}
         {!settings.live && preview && (
-          <div style={{ background: '#b8740a', color: '#fff', textAlign: 'center', fontSize: 12.5, fontWeight: 600, padding: '6px 14px' }}>
+          <div style={{ background: '#A94A4A', color: '#fff', textAlign: 'center', fontSize: 12.5, fontWeight: 600, padding: '6px 14px' }}>
             👀 Staff preview — the public still sees “coming soon”. Publish from the back office → Website tab.
           </div>
         )}

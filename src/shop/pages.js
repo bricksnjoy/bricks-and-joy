@@ -54,8 +54,8 @@ function Loading() { return <div className="sh-wrap"><div className="sh-spin" />
 
 // Customer loyalty tiers (points = MVR spent). Perks are cosmetic/marketing.
 const ORDER_STATUS = {
-  review: ['Under review', '#b8740a'], created: ['Order confirmed', '#6a1b9a'], pending: ['Pending', '#b8740a'],
-  transit: ['On the way', '#1565c0'], delivered: ['Delivered', '#1D9E75'], cancelled: ['Cancelled', '#c62828'],
+  review: ['Under review', '#A94A4A'], created: ['Order confirmed', '#6a1b9a'], pending: ['Pending', '#A94A4A'],
+  transit: ['On the way', '#1565c0'], delivered: ['Delivered', '#1D9E75'], cancelled: ['Cancelled', '#CF4440'],
 }
 
 // ── Home ───────────────────────────────────────────────────────────────────────
@@ -216,7 +216,7 @@ export function ByAge() {
   return (
     <div className="sh-wrap">
       <h1 className="sh-h2" style={{ fontSize: 26 }}>Shop by age 🎈</h1>
-      <p style={{ color: '#77706a', margin: '0 0 22px', maxWidth: 560, lineHeight: 1.6 }}>Not sure what to get? Pick the child's age and we'll show toys that are just right.</p>
+      <p style={{ color: '#9B6F6C', margin: '0 0 22px', maxWidth: 560, lineHeight: 1.6 }}>Not sure what to get? Pick the child's age and we'll show toys that are just right.</p>
       {ages.length === 0 ? <div className="sh-empty">No products yet.</div> : (
         <div className="sh-tiles" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(170px,1fr))' }}>
           {ages.map(([a, n], i) => (
@@ -643,7 +643,7 @@ export function ProductPage() {
             <div className="pd-top">
               <span className="pd-code">{p.sku || p.brand || p.category || ''}</span>
               <button className="pd-heart" title={wished ? 'Remove from wishlist' : 'Save to wishlist'} onClick={e => toggleWish(p.id, e)}>
-                <Heart size={18} color={wished ? '#C64F2D' : '#1d1a16'} fill={wished ? '#C64F2D' : 'none'} strokeWidth={1.5} />
+                <Heart size={18} color={wished ? '#CF4440' : '#3D1414'} fill={wished ? '#CF4440' : 'none'} strokeWidth={1.5} />
               </button>
             </div>
             <h1>{p.name}</h1>
@@ -1230,8 +1230,8 @@ export function CheckoutPage() {
 
             {/* The method is a choice — the transfer details only open once it's picked. */}
             <button type="button" onClick={() => setPayMethod('bank')}
-              style={{ width: '100%', textAlign: 'left', border: `1.5px solid ${payMethod === 'bank' ? '#111' : '#ddd'}`, borderRadius: 8, padding: '14px 15px', display: 'flex', alignItems: 'center', gap: 10, background: '#fff', cursor: 'pointer', fontFamily: 'inherit' }}>
-              <span style={{ width: 16, height: 16, borderRadius: '50%', border: payMethod === 'bank' ? '5px solid #111' : '1.5px solid #bbb', flexShrink: 0 }} />
+              style={{ width: '100%', textAlign: 'left', border: `1.5px solid ${payMethod === 'bank' ? '#3D1414' : '#EBCFB4'}`, borderRadius: 8, padding: '14px 15px', display: 'flex', alignItems: 'center', gap: 10, background: '#fff', cursor: 'pointer', fontFamily: 'inherit' }}>
+              <span style={{ width: 16, height: 16, borderRadius: '50%', border: payMethod === 'bank' ? '5px solid #3D1414' : '1.5px solid #bbb', flexShrink: 0 }} />
               <div><div style={{ fontWeight: 700, fontSize: 14 }}>Bank transfer</div><div style={{ fontSize: 12.5, color: '#888' }}>Transfer now and attach the slip.</div></div>
             </button>
 
@@ -1261,44 +1261,44 @@ export function CheckoutPage() {
             {/* The slip. Required — an order with no proof of payment is one
                 somebody has to chase. */}
             <div style={{ marginTop: 10 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>Transfer slip <span style={{ color: '#E24B4A' }}>*</span></div>
+              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>Transfer slip <span style={{ color: '#CF4440' }}>*</span></div>
               {slips.map((sl, i) => (
                 <div key={sl.url} style={{ display: 'flex', alignItems: 'center', gap: 12, border: '1px solid #cfe8db', background: '#f4fbf7', borderRadius: 10, padding: '10px 12px', marginBottom: 8 }}>
                   {sl.type?.startsWith('image/')
-                    ? <img src={sl.url} alt="" style={{ width: 54, height: 54, objectFit: 'contain', background: '#fff', borderRadius: 8, border: '1px solid #e6e0d6' }} />
+                    ? <img src={sl.url} alt="" style={{ width: 54, height: 54, objectFit: 'contain', background: '#fff', borderRadius: 8, border: '1px solid #EBCFB4' }} />
                     : <span style={{ fontSize: 24 }}>📄</span>}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 600, color: '#1D8A5B' }}>{slips.length > 1 ? `Slip ${i + 1} attached` : 'Slip attached'}</div>
-                    <div style={{ fontSize: 11.5, color: '#8a8278', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sl.name}</div>
-                    {sl.amount != null && <div style={{ fontSize: 11.5, fontWeight: 700, color: '#8a8278', marginTop: 2 }}>Reads {money(sl.amount)}</div>}
+                    <div style={{ fontSize: 11.5, color: '#9B6F6C', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sl.name}</div>
+                    {sl.amount != null && <div style={{ fontSize: 11.5, fontWeight: 700, color: '#9B6F6C', marginTop: 2 }}>Reads {money(sl.amount)}</div>}
                   </div>
                   <button type="button" onClick={() => setSlips(a => a.filter(x => x.url !== sl.url))}
-                    style={{ background: 'none', border: '1px solid #e6e0d6', borderRadius: 7, padding: '5px 10px', cursor: 'pointer', fontSize: 12, color: '#888', fontFamily: 'inherit' }}>Remove</button>
+                    style={{ background: 'none', border: '1px solid #EBCFB4', borderRadius: 7, padding: '5px 10px', cursor: 'pointer', fontSize: 12, color: '#888', fontFamily: 'inherit' }}>Remove</button>
                 </div>
               ))}
               {slips.length > 0 && slips.every(x => x.amount != null) && (() => {
                 const paid = slips.reduce((t, x) => t + num(x.amount), 0)
                 return Math.abs(paid - total) < 1
                   ? <div style={{ fontSize: 11.5, fontWeight: 700, color: '#1D8A5B', marginBottom: 8 }}>✓ Amount matches your total</div>
-                  : <div style={{ fontSize: 11.5, fontWeight: 700, color: '#b8740a', marginBottom: 8 }}>Slips read {money(paid)} of {money(total)} — we'll double-check</div>
+                  : <div style={{ fontSize: 11.5, fontWeight: 700, color: '#A94A4A', marginBottom: 8 }}>Slips read {money(paid)} of {money(total)} — we'll double-check</div>
               })()}
               {slips.length < 5 && (
                 <label style={{ display: 'block', border: '1.5px dashed #d9cfc0', borderRadius: 10, padding: slips.length ? '10px 14px' : '16px 14px', textAlign: 'center', cursor: slipBusy ? 'wait' : 'pointer', background: '#fff' }}>
                   <input type="file" accept="image/*,application/pdf" style={{ display: 'none' }} disabled={slipBusy}
                     onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) attachSlip(f) }} />
-                  <div style={{ fontSize: 13.5, fontWeight: 700, color: '#8a6a2a' }}>{slipBusy ? 'Uploading…' : slips.length ? '+ Add another slip' : 'Attach your transfer slip'}</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 700, color: '#A94A4A' }}>{slipBusy ? 'Uploading…' : slips.length ? '+ Add another slip' : 'Attach your transfer slip'}</div>
                   <div style={{ fontSize: 12, color: '#a79a80', marginTop: 3 }}>{slips.length ? 'If you paid in more than one transfer' : 'A screenshot or PDF from your banking app'}</div>
                 </label>
               )}
-              {slipError && <div style={{ fontSize: 12, color: '#E24B4A', marginTop: 6 }}>{slipError}</div>}
+              {slipError && <div style={{ fontSize: 12, color: '#CF4440', marginTop: 6 }}>{slipError}</div>}
               {!slips.length && <div style={{ fontSize: 12, color: '#a79a80', marginTop: 6 }}>Your order can't be placed until the slip is attached.</div>}
             </div>
             </>}
 
             {/* Cash — no slip; paid in person on delivery or at pickup. */}
             <button type="button" onClick={() => setPayMethod('cash')}
-              style={{ width: '100%', textAlign: 'left', border: `1.5px solid ${payMethod === 'cash' ? '#111' : '#ddd'}`, borderRadius: 8, padding: '14px 15px', display: 'flex', alignItems: 'center', gap: 10, background: '#fff', cursor: 'pointer', fontFamily: 'inherit', marginTop: 8 }}>
-              <span style={{ width: 16, height: 16, borderRadius: '50%', border: payMethod === 'cash' ? '5px solid #111' : '1.5px solid #bbb', flexShrink: 0 }} />
+              style={{ width: '100%', textAlign: 'left', border: `1.5px solid ${payMethod === 'cash' ? '#3D1414' : '#EBCFB4'}`, borderRadius: 8, padding: '14px 15px', display: 'flex', alignItems: 'center', gap: 10, background: '#fff', cursor: 'pointer', fontFamily: 'inherit', marginTop: 8 }}>
+              <span style={{ width: 16, height: 16, borderRadius: '50%', border: payMethod === 'cash' ? '5px solid #3D1414' : '1.5px solid #bbb', flexShrink: 0 }} />
               <div><div style={{ fontWeight: 700, fontSize: 14 }}>Pay with cash</div><div style={{ fontSize: 12.5, color: '#888' }}>{pickup ? 'Pay when you collect from the store.' : 'Pay in cash when your order arrives.'}</div></div>
             </button>
             {payMethod === 'cash' && (
@@ -1315,17 +1315,17 @@ export function CheckoutPage() {
           </div>
 
           {tried && !detailsComplete && (
-            <div style={{ fontSize: 12.5, color: '#b8740a', textAlign: 'center', margin: '2px 0 -4px' }}>
+            <div style={{ fontSize: 12.5, color: '#A94A4A', textAlign: 'center', margin: '2px 0 -4px' }}>
               Please add your {[...missing, ...(payMethod ? [] : ['payment method'])].join(', ').replace(/, ([^,]*)$/, ' and $1')} to continue.
             </div>
           )}
           {tried && detailsComplete && !payMethod && (
-            <div style={{ fontSize: 12.5, color: '#b8740a', textAlign: 'center', margin: '2px 0 -4px' }}>
+            <div style={{ fontSize: 12.5, color: '#A94A4A', textAlign: 'center', margin: '2px 0 -4px' }}>
               Select a payment method to continue.
             </div>
           )}
           {detailsComplete && payMethod === 'bank' && !slips.length && (
-            <div style={{ fontSize: 12.5, color: '#b8740a', textAlign: 'center', margin: '2px 0 -4px' }}>
+            <div style={{ fontSize: 12.5, color: '#A94A4A', textAlign: 'center', margin: '2px 0 -4px' }}>
               Attach your transfer slip to place the order.
             </div>
           )}
@@ -1348,7 +1348,7 @@ export function CheckoutPage() {
           </div>
           {cart.map(it => (
             <div key={it.id} className="co-item">
-              <div className="th" onClick={() => navigate(`/product/${it.id}`)} style={{ cursor: 'pointer' }}><ProductImage src={it.photo_url} name={it.name} style={{ width: 118, height: 118, borderRadius: 12, border: '1px solid #e6e0d6' }} /><span className="qb">{it.qty}</span></div>
+              <div className="th" onClick={() => navigate(`/product/${it.id}`)} style={{ cursor: 'pointer' }}><ProductImage src={it.photo_url} name={it.name} style={{ width: 118, height: 118, borderRadius: 12, border: '1px solid #EBCFB4' }} /><span className="qb">{it.qty}</span></div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 14, fontWeight: 600, cursor: 'pointer' }} onClick={() => navigate(`/product/${it.id}`)}>{it.name}</div>
                 <button type="button" className="co-remove" onClick={() => removeFromOrder(it.id)}><Trash2 size={13} /> Remove</button>
@@ -1361,7 +1361,7 @@ export function CheckoutPage() {
             <input value={coupon} onChange={e => setCoupon(e.target.value)} placeholder="Gift card or discount code" />
             <button disabled={checking || !coupon.trim()} onClick={() => applyCoupon()}>{checking ? '…' : 'APPLY'}</button>
           </div>
-          {couponMsg && <div style={{ fontSize: 12, margin: '-10px 0 14px', color: applied || couponMsg.startsWith('✓') ? '#1D9E75' : '#E24B4A', fontWeight: 600 }}>{applied ? `✓ ${applied.code} applied` : couponMsg}</div>}
+          {couponMsg && <div style={{ fontSize: 12, margin: '-10px 0 14px', color: applied || couponMsg.startsWith('✓') ? '#1D9E75' : '#CF4440', fontWeight: 600 }}>{applied ? `✓ ${applied.code} applied` : couponMsg}</div>}
 
           {/* Joy Club vouchers — tick to use, or an invitation to join */}
           {joyRules?.enabled && joy.vouchers.length > 0 && (
@@ -1402,8 +1402,8 @@ export function CheckoutPage() {
           {/* Where it is going, as it will be saved against the customer — so a
               wrong number or a missing landmark is caught before ordering. */}
           {(fullName || form.address || form.phone || form.boatName) && (
-            <div style={{ borderTop: '1px solid #e6e0d6', marginTop: 16, paddingTop: 14 }}>
-              <div style={{ fontSize: 11.5, fontWeight: 800, color: '#8a8278', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 8 }}>
+            <div style={{ borderTop: '1px solid #EBCFB4', marginTop: 16, paddingTop: 14 }}>
+              <div style={{ fontSize: 11.5, fontWeight: 800, color: '#9B6F6C', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 8 }}>
                 {boat ? 'Deliver to boat' : 'Deliver to'}
               </div>
               {[
@@ -1414,8 +1414,8 @@ export function CheckoutPage() {
                   : [['Address', [form.address, form.island].filter(Boolean).join(', ')], ['Landmark', form.landmark]]),
               ].map(([k, v]) => (
                 <div key={k} style={{ display: 'flex', gap: 12, justifyContent: 'space-between', padding: '3px 0', fontSize: 13 }}>
-                  <span style={{ color: '#8a8278', flexShrink: 0 }}>{k}</span>
-                  <span style={{ textAlign: 'right', fontWeight: 600, color: v ? '#0d1b2a' : '#c4bcb0' }}>{v || '—'}</span>
+                  <span style={{ color: '#9B6F6C', flexShrink: 0 }}>{k}</span>
+                  <span style={{ textAlign: 'right', fontWeight: 600, color: v ? '#3D1414' : '#c4bcb0' }}>{v || '—'}</span>
                 </div>
               ))}
             </div>
@@ -1440,9 +1440,9 @@ function receiptHtml(o, biz) {
     `<tr><td>${e(l.name)} <span class="m">× ${Number(l.qty) || 1}</span></td><td class="r">${e(money(l.line))}</td></tr>`).join('')
   return `<!doctype html><html><head><meta charset="utf-8"><title>Receipt ${e(o.invoice)}</title>
 <style>body{font-family:-apple-system,'Segoe UI',Arial,sans-serif;color:#1a1206;max-width:560px;margin:30px auto;padding:0 20px}
-h1{font-size:20px;margin:18px 0 4px}.m{color:#8a8278}table{width:100%;border-collapse:collapse;margin-top:14px}
-td{padding:7px 0;font-size:14px;border-bottom:1px solid #f0ebe3}.r{text-align:right}.t td{font-weight:800;border:0;padding-top:12px;font-size:15px}
-.box{background:#faf7f2;border-radius:10px;padding:6px 14px;margin-top:16px}.box td{border:0}.f{margin-top:28px;font-size:12px;color:#8a8278;text-align:center}</style></head>
+h1{font-size:20px;margin:18px 0 4px}.m{color:#9B6F6C}table{width:100%;border-collapse:collapse;margin-top:14px}
+td{padding:7px 0;font-size:14px;border-bottom:1px solid #F0D9C0}.r{text-align:right}.t td{font-weight:800;border:0;padding-top:12px;font-size:15px}
+.box{background:#FFF1DA;border-radius:10px;padding:6px 14px;margin-top:16px}.box td{border:0}.f{margin-top:28px;font-size:12px;color:#9B6F6C;text-align:center}</style></head>
 <body><img src="${window.location.origin}/logo-full.png" alt="" style="width:140px">
 <h1>Receipt — ${e(o.invoice)}</h1><div class="m">${e(prettyDay(o.date))}</div>
 <table class="box"><tr><td class="m">Customer</td><td class="r">${e(o.name)}</td></tr>
@@ -1576,7 +1576,7 @@ export function UploadSlipPage() {
             {slips.map((sl, i) => (
               <div key={sl.url} className="oc-drop on" style={{ justifyContent: 'space-between' }}>
                 <span>Slip {i + 1}: <b>{sl.name || 'slip'}</b></span>
-                <button type="button" onClick={() => setSlips(a => a.filter(x => x.url !== sl.url))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#c62828', fontWeight: 700, fontFamily: 'inherit' }}>Remove</button>
+                <button type="button" onClick={() => setSlips(a => a.filter(x => x.url !== sl.url))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#CF4440', fontWeight: 700, fontFamily: 'inherit' }}>Remove</button>
               </div>
             ))}
             {slips.length < 5 && (
@@ -1629,18 +1629,18 @@ const WISHLIST_CSS = `
   .wl{ max-width:1240px; margin:0 auto; padding:34px 40px 90px; }
   @media(max-width:880px){ .wl{ padding:24px 20px 60px; } }
   .wl-top{ display:flex; align-items:baseline; gap:14px; margin:6px 0 26px; }
-  .wl-h{ font-size:20px; font-weight:900; text-transform:uppercase; letter-spacing:-.2px; margin:0; transform:scaleY(1.12); transform-origin:left; color:#0d1b2a; }
-  .wl-n{ font-size:13px; color:#8a8278; }
+  .wl-h{ font-size:20px; font-weight:900; text-transform:uppercase; letter-spacing:-.2px; margin:0; transform:scaleY(1.12); transform-origin:left; color:#3D1414; }
+  .wl-n{ font-size:13px; color:#9B6F6C; }
   .wl-empty{ background:#fff; border:1px solid #e8e3db; padding:56px 24px 60px; text-align:center; }
   .wl-art{ position:relative; display:inline-block; margin-bottom:18px; }
   .wl-art svg:last-child{ filter:drop-shadow(0 10px 16px rgba(0,0,0,.12)); }
   .wl-heart{ position:absolute; top:-6px; right:-18px; animation:wlBeat 1.6s ease-in-out infinite; }
   @keyframes wlBeat{ 0%,100%{ transform:scale(1) rotate(12deg); } 15%{ transform:scale(1.18) rotate(12deg); } 30%{ transform:scale(1) rotate(12deg); } 45%{ transform:scale(1.12) rotate(12deg); } }
-  .wl-t{ font-size:17px; font-weight:900; text-transform:uppercase; color:#0d1b2a; margin-bottom:8px; }
+  .wl-t{ font-size:17px; font-weight:900; text-transform:uppercase; color:#3D1414; margin-bottom:8px; }
   .wl-empty p{ font-size:14px; color:#6f6860; margin:0 0 24px; }
   .wl-btns{ display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
-  .wl-btn{ background:#111; color:#fff; border:1px solid #111; padding:13px 30px; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; transition:opacity .15s, transform .12s; }
-  .wl-btn.ghost{ background:#fff; color:#111; }
+  .wl-btn{ background:#3D1414; color:#fff; border:1px solid #3D1414; padding:13px 30px; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; transition:opacity .15s, transform .12s; }
+  .wl-btn.ghost{ background:#fff; color:#3D1414; }
   .wl-btn:hover{ opacity:.85; } .wl-btn:active{ transform:scale(.97); }
   @media (prefers-reduced-motion: reduce){ .wl-heart{ animation:none; } }
 `
@@ -1823,7 +1823,7 @@ export function AccountPage() {
           {err && <p className="sh-err">{err}</p>}
           <button className="sh-authbtn" disabled={busy} onClick={saveNewPassword}>{busy ? 'Saving…' : 'Save new password'}</button>
           {/expired/i.test(err) && (
-            <p style={{ fontSize: 13, color: '#77706a', marginTop: 16 }}>
+            <p style={{ fontSize: 13, color: '#9B6F6C', marginTop: 16 }}>
               <button className="sh-toggle-link" onClick={() => { setResetting(false); setErr(''); setMode('login') }}>Back to login</button> to ask for a new link.
             </p>
           )}
@@ -1847,7 +1847,7 @@ export function AccountPage() {
           {err && <p className="sh-err">{err}</p>}
           {info && <p className="sh-info">{info}</p>}
           <button className="sh-authbtn" disabled={busy || code.length !== 6} onClick={checkCode}>{busy ? 'Checking…' : 'Confirm'}</button>
-          <p style={{ fontSize: 13, color: '#77706a', marginTop: 16, lineHeight: 1.6 }}>
+          <p style={{ fontSize: 13, color: '#9B6F6C', marginTop: 16, lineHeight: 1.6 }}>
             Can’t find it? Check your spam folder, or <button className="sh-toggle-link" disabled={busy} onClick={resendConfirmation}>send a new code</button>.
             <br /><button className="sh-toggle-link" onClick={() => { setCodeFor(''); setErr(''); setInfo(''); setMode('login') }}>Back to login</button>
           </p>
@@ -1878,7 +1878,7 @@ export function AccountPage() {
             an email that may well have been lost. */}
         {needsConfirm && (
           <button type="button" onClick={resendConfirmation} disabled={busy}
-            style={{ background: 'none', border: 'none', padding: 0, marginTop: 6, color: '#E24B4A', fontWeight: 700, fontSize: 13, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit' }}>
+            style={{ background: 'none', border: 'none', padding: 0, marginTop: 6, color: '#CF4440', fontWeight: 700, fontSize: 13, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit' }}>
             Email me a code to finish signing up
           </button>
         )}
@@ -1890,14 +1890,14 @@ export function AccountPage() {
         {/* Google needs its keys on the server; until then it says so instead of failing */}
         <button className="sh-google" onClick={() => providers.google ? signIn() : (setInfo(''), setErr('Signing in with Google is coming soon — please use your email for now.'))}><GoogleG /> {signup ? 'Sign up' : 'Log in'} with Google</button>
 
-        <p style={{ fontSize: 13.5, color: '#77706a', marginTop: 18 }}>
+        <p style={{ fontSize: 13.5, color: '#9B6F6C', marginTop: 18 }}>
           {signup ? 'Already have an account? ' : "Don't have an account? "}
           <button className="sh-toggle-link" onClick={() => { setMode(signup ? 'login' : 'signup'); setErr(''); setInfo('') }}>{signup ? 'Log in' : 'Sign up'}</button>
         </p>
         </>)}
         </div>
         <p style={{ marginTop: 14 }}>
-          <button className="sh-toggle-link" style={{ color: '#b8740a' }} onClick={() => navigate('/products')}>Or keep shopping as a guest →</button>
+          <button className="sh-toggle-link" style={{ color: '#A94A4A' }} onClick={() => navigate('/products')}>Or keep shopping as a guest →</button>
         </p>
       </div>
     )
@@ -2016,8 +2016,8 @@ export function AccountPage() {
             </button>
           )}
           <button className="acctp-panel acctp-row" onClick={signOut}>
-            <div><div className="t" style={{ color: '#E24B4A' }}>Sign out</div><div className="s">{/@phone\./.test(user.email || '') ? user.user_metadata?.phone || '' : user.email}</div></div>
-            <LogOut size={17} color="#E24B4A" />
+            <div><div className="t" style={{ color: '#CF4440' }}>Sign out</div><div className="s">{/@phone\./.test(user.email || '') ? user.user_metadata?.phone || '' : user.email}</div></div>
+            <LogOut size={17} color="#CF4440" />
           </button>
         </div>
       </div>

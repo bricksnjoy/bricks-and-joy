@@ -70,7 +70,7 @@ function shell({ title, preheader, body, footer, biz = {} }) {
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${INK}">${esc(preheader)}&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;&#8202;&#847;&zwnj;&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${INK}" style="background:${INK}"><tr><td align="center" style="padding:0 0 10px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
-  <tr><td align="center" style="padding:26px 24px 20px"><a href="${site}"><img src="${site}/logo-full.png" alt="${esc(shopName)}" width="120" style="display:block;width:120px;height:auto;border:0"></a></td></tr>
+  <tr><td align="center" style="padding:26px 24px 20px"><a href="${site}" style="display:inline-block;background:#A94A4A;border-radius:14px;padding:16px 22px"><img src="${site}/logo-full.png" alt="${esc(shopName)}" width="120" style="display:block;width:120px;height:auto;border:0"></a></td></tr>
   ${body}
   <tr><td class="px" style="padding:34px 32px 8px"><div style="height:1px;background:${LINE};line-height:1px;font-size:1px">&nbsp;</div></td></tr>
   <tr><td align="center" style="padding:10px 24px 4px">
