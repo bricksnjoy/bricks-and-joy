@@ -1804,3 +1804,28 @@ alter table purchase_orders add column if not exists sell_price numeric(10,2);
 update purchase_orders po set sell_price = i.sell_price
   from order_analysis_items i
  where po.analysis_item_id = i.id and po.sell_price is null and coalesce(i.sell_price, 0) > 0;
+
+
+-- Website orders get 24 hours to be checked. review_until is when an order still
+-- "under review" is cancelled on its own; sending a slip back, or a new slip
+-- arriving, starts another 24 hours. Staff-made orders never have one.
+alter table orders add column if not exists review_until timestamptz;
+update orders set review_until = now() + interval '24 hours'
+ where channel = 'Website' and status = 'review' and review_until is null;
+create index if not exists orders_review_until_idx on orders (review_until) where status = 'review';
+
+-- A slip request is either a replacement for a slip that was no good ('replace')
+-- or one more slip on top of those already sent, e.g. the transfer was short ('add').
+alter table slip_requests add column if not exists kind text default 'replace';
+
+-- Every slip after the first on an order (the first stays on orders.transfer_slip_url),
+-- and slips that were sent back, kept so nothing is lost.
+create table if not exists order_slips (
+  id uuid primary key default gen_random_uuid(),
+  invoice_number text not null,
+  url text not null,
+  state text default 'review',       -- review | ok | rejected
+  created_at timestamptz default now()
+);
+create index if not exists order_slips_invoice_idx on order_slips (invoice_number);
+create index if not exists order_slips_url_idx on order_slips (url);

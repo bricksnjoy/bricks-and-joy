@@ -860,13 +860,22 @@ export default function Orders() {
   const [slipAsk, setSlipAsk] = useState(null)       // invoice being asked about
   const [slipReason, setSlipReason] = useState('')
   const [slipBusy, setSlipBusy] = useState(false)
-  async function reviewSlip(invoice, action, reason = '') {
+  const [slipMode, setSlipMode] = useState('replace')   // 'replace' a bad slip, or ask for an extra one ('add')
+  const [extraSlips, setExtraSlips] = useState([])
+  useEffect(() => {
+    const inv = viewModal?.invoice_number
+    if (!inv) { setExtraSlips([]); return }
+    let live = true
+    supabase.from('order_slips').select('*').eq('invoice_number', inv).order('created_at').then(({ data }) => { if (live) setExtraSlips(data || []) }, () => {})
+    return () => { live = false }
+  }, [viewModal?.invoice_number])
+  async function reviewSlip(invoice, action, reason = '', mode = 'replace') {
     setSlipBusy(true)
-    const { data, error } = await supabase.shop('slip-review', { invoice, action, reason })
+    const { data, error } = await supabase.shop('slip-review', { invoice, action, reason, mode })
     setSlipBusy(false)
     if (error) { toast.error(error.message || 'Could not update'); return }
-    logAudit('payment', 'order', `${invoice} — ${action === 'ok' ? 'payment confirmed' : 'new slip requested'}`, { reason })
-    const msg = action === 'ok' ? 'Payment confirmed' : 'New slip requested'
+    logAudit('payment', 'order', `${invoice} — ${action === 'ok' ? 'payment confirmed' : mode === 'add' ? 'extra slip requested' : 'new slip requested'}`, { reason })
+    const msg = action === 'ok' ? 'Payment confirmed' : mode === 'add' ? 'Extra slip requested' : 'New slip requested'
     const n = data?.notified || ''
     if (/^Not sent/.test(n)) toast.error(`${msg} — but the customer was not told: ${n}`)
     else toast.success(`${msg} · ${n}`)
@@ -1506,10 +1515,31 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
                     ? <a href={slipUrl} target="_blank" rel="noreferrer" style={{ color: '#378ADD', fontSize: 13, fontWeight: 600 }}>Open PDF slip</a>
                     : <img src={slipUrl} alt="slip" style={{ maxWidth: '100%', maxHeight: 320, borderRadius: 10, border: '1px solid #eee', display: 'block', objectFit: 'contain', marginBottom: 8 }} />
                 )}
+                {extraSlips.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                    {extraSlips.map((sl, i) => (
+                      <a key={sl.id} href={sl.url} target="_blank" rel="noreferrer" title={sl.state === 'rejected' ? 'Sent back' : 'Open slip'} style={{ textDecoration: 'none', width: 92, fontSize: 11, color: sl.state === 'rejected' ? '#c62828' : '#555', textAlign: 'center' }}>
+                        {/\.pdf(\?|$)/i.test(sl.url)
+                          ? <div style={{ height: 70, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #eee', borderRadius: 8, background: '#fff', fontSize: 22 }}>📄</div>
+                          : <img src={sl.url} alt="" style={{ width: 92, height: 70, objectFit: 'cover', borderRadius: 8, border: '1px solid #eee', opacity: sl.state === 'rejected' ? 0.5 : 1 }} />}
+                        <div>{sl.state === 'rejected' ? 'Sent back' : `Slip ${i + 2}`}</div>
+                      </a>
+                    ))}
+                  </div>
+                )}
                 {!slipUrl && <div style={{ fontSize: 12.5, color: '#999', marginBottom: 8 }}>No slip attached yet.</div>}
+                {(() => {
+                  const until = group.find(x => x.status === 'review' && x.review_until)?.review_until
+                  if (!until) return null
+                  const ms = new Date(until).getTime() - Date.now()
+                  const hrs = Math.floor(Math.abs(ms) / 3600000), mins = Math.floor((Math.abs(ms) % 3600000) / 60000)
+                  return <div style={{ fontSize: 12, fontWeight: 700, color: ms < 4 * 3600000 ? '#c62828' : '#b8740a', marginBottom: 8 }}>
+                    {ms > 0 ? `⏱ Check within ${hrs}h ${mins}m — then it is cancelled automatically` : '⏱ Time is up — this order is about to be cancelled automatically'}
+                  </div>
+                })()}
                 {slipAsk === viewModal.invoice_number ? (
                   <div>
-                    <div style={{ fontSize: 12.5, color: '#555', marginBottom: 6 }}>Why can't it be accepted? The customer sees this.</div>
+                    <div style={{ fontSize: 12.5, color: '#555', marginBottom: 6 }}>{slipMode === 'add' ? 'What is still missing? The customer sees this and is asked for one more slip — the slips already sent are kept.' : "Why can't it be accepted? The customer sees this."}</div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
                       {SLIP_REASONS.map(r => (
                         <button key={r} onClick={() => setSlipReason(r)} style={{ fontSize: 11.5, padding: '5px 9px', borderRadius: 99, cursor: 'pointer', fontFamily: 'inherit', border: '1px solid ' + (slipReason === r ? '#c62828' : '#ddd'), background: slipReason === r ? '#FDECEC' : '#fff', color: slipReason === r ? '#c62828' : '#555' }}>{r}</button>
@@ -1519,13 +1549,14 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
                       style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #ddd', borderRadius: 8, padding: '8px 10px', fontFamily: 'inherit', fontSize: 13, resize: 'vertical' }} />
                     <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
                       <Button variant="ghost" onClick={() => { setSlipAsk(null); setSlipReason('') }}>Back</Button>
-                      <Button variant="danger" disabled={slipBusy || !slipReason.trim()} onClick={() => reviewSlip(viewModal.invoice_number, 'resend', slipReason)}>{slipBusy ? 'Sending…' : 'Send request to customer'}</Button>
+                      <Button variant="danger" disabled={slipBusy || !slipReason.trim()} onClick={() => reviewSlip(viewModal.invoice_number, 'resend', slipReason, slipMode)}>{slipBusy ? 'Sending…' : 'Send request to customer'}</Button>
                     </div>
                   </div>
                 ) : (
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     {st !== 'ok' && <Button disabled={slipBusy} onClick={() => { if (window.confirm(`Confirm MVR ${owed.toFixed(2)} received for ${viewModal.invoice_number}? The customer is told their payment is confirmed.`)) reviewSlip(viewModal.invoice_number, 'ok') }}>✓ Payment OK</Button>}
-                    <Button variant="ghost" disabled={slipBusy} onClick={() => { setSlipAsk(viewModal.invoice_number); setSlipReason('') }}>✗ Slip not valid — ask for a new one</Button>
+                    <Button variant="ghost" disabled={slipBusy} onClick={() => { setSlipMode('replace'); setSlipAsk(viewModal.invoice_number); setSlipReason('') }}>✗ Slip not valid — ask for a new one</Button>
+                    <Button variant="ghost" disabled={slipBusy} onClick={() => { setSlipMode('add'); setSlipAsk(viewModal.invoice_number); setSlipReason('Paid too little — please send another slip for the rest') }}>➕ Paid too little — ask for another slip</Button>
                   </div>
                 )}
               </div>
@@ -1536,6 +1567,13 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
               {viewModal.created_by_email ? `Created by ${creatorName(viewModal.created_by_email)}` : ''}
             </span>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
+              {viewModal.status !== 'cancelled' && (
+                <Button variant="ghost" onClick={async () => {
+                  if (!window.confirm(`Cancel ${viewModal.invoice_number || 'this order'}? Its stock is released and the order stays on file as cancelled.`)) return
+                  await updateStatus(viewModal.id, 'cancelled'); setViewModal(null)
+                }}><X size={13} /> Cancel order</Button>
+              )}
+              <Button variant="danger" onClick={async () => { await del(viewModal.id); setViewModal(null) }}><Trash2 size={13} /> Delete</Button>
               <Button variant="ghost" onClick={() => printReceipt(viewModal)}><Printer size={13} /> Print</Button>
               <Button variant="ghost" onClick={() => { openEdit(viewModal); setViewModal(null) }}><Edit2 size={13} /> Edit</Button>
               <Button variant="ghost" onClick={() => setViewModal(null)}>Close</Button>

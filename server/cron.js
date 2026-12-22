@@ -10,6 +10,7 @@ const { runMonthlyReport } = require('./jobs/monthlyReport')
 const db = require('./db')
 const loyalty = require('./lib/loyalty')
 const { runThankYou } = require('./jobs/thankYou')
+const shop = require('./routes/shop')
 
 const TZ = process.env.TZ || 'Indian/Maldives'
 
@@ -58,6 +59,11 @@ function start() {
 
   // A thank-you email once an order is paid and delivered
   cron.schedule('*/15 * * * *', () => safely('thank-you', runThankYou), { timezone: TZ })
+
+  // Website orders nobody has checked within 24 hours are cancelled, and the
+  // shopper is told. Orders get another 24 hours when a slip is sent back or a
+  // new one arrives.
+  cron.schedule('*/15 * * * *', () => safely('expire-reviews', shop.expireStaleReviews), { timezone: TZ })
 
   console.log(`[cron] scheduled (timezone ${TZ})`)
 }

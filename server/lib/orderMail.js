@@ -29,7 +29,7 @@ const COPY = {
     subject: o => `Order ${o.invoice} — payment under review`,
     title: 'Payment under review',
     tone: '#b8740a', toneBg: '#fdf3e2', status: 'Payment under review',
-    lead: o => `Thank you, ${first(o.name)}! We've received your order and your transfer slip. Our team will check the payment and confirm your order shortly.`,
+    lead: o => `Thank you, ${first(o.name)}! We've received your order and your transfer slip. Our team will check the payment and confirm your order within 24 hours.`,
     sms: o => `Brick's & Joy: thank you! Order ${o.invoice} (${money(o.total)}) is received. We're checking your transfer slip and will confirm shortly.`,
   },
   placed_cash: {
@@ -45,6 +45,20 @@ const COPY = {
     tone: '#c62828', toneBg: '#fdecec', status: 'New slip needed',
     lead: o => `Hi ${first(o.name)}, we couldn't confirm the payment for your order from the slip you sent. Please upload a clear slip for ${money(o.total)} using the button below.`,
     sms: o => `Brick's & Joy: we couldn't confirm the transfer for order ${o.invoice}${o.reason ? ` (${o.reason})` : ''}. Please upload your slip again: ${o.link}`,
+  },
+  more: {
+    subject: o => `Order ${o.invoice} — one more transfer slip needed`,
+    title: 'We need another slip',
+    tone: '#c62828', toneBg: '#fdecec', status: 'Another slip needed',
+    lead: o => `Hi ${first(o.name)}, the transfer we've seen doesn't cover the full ${money(o.total)} for your order. Please upload one more slip for the rest using the button below — the slips you already sent are kept.`,
+    sms: o => `Brick's & Joy: the transfer for order ${o.invoice}${o.reason ? ` (${o.reason})` : ''} doesn't cover the full amount. Please upload one more slip: ${o.link}`,
+  },
+  cancelled: {
+    subject: o => `Order ${o.invoice} — cancelled`,
+    title: 'Order cancelled',
+    tone: '#6b6258', toneBg: '#f1ede6', status: 'Cancelled',
+    lead: o => `Hi ${first(o.name)}, we couldn't confirm the payment for your order within 24 hours, so it has been cancelled and the toys have gone back on the shelf. If you have already paid, please message us on WhatsApp with your transfer slip and we'll sort it out straight away.`,
+    sms: o => `Brick's & Joy: order ${o.invoice} was cancelled because we couldn't confirm the payment within 24 hours. Already paid? Message us on WhatsApp with your slip and we'll fix it.`,
   },
   received: {
     subject: o => `Order ${o.invoice} — new slip received`,
@@ -69,10 +83,10 @@ function html(kind, o, biz) {
     `<tr><td style="padding:6px 0;font-size:14px;color:#1a1206">${esc(l.name)} <span style="color:#9a9084">× ${Number(l.qty) || 1}</span></td><td style="padding:6px 0;text-align:right;font-size:14px;color:#1a1206">${money(l.line ?? l.price * l.qty)}</td></tr>`
   ).join('')
   const contact = [biz.phone && esc(biz.phone), biz.email && `<a href="mailto:${esc(biz.email)}" style="color:#7a7166">${esc(biz.email)}</a>`].filter(Boolean).join(' · ')
-  const button = kind === 'resend' && o.link
+  const button = (kind === 'resend' || kind === 'more') && o.link
     ? `<tr><td style="padding:22px 0 4px;text-align:center"><a href="${esc(o.link)}" style="display:inline-block;background:#1a1206;color:#fff;text-decoration:none;font-weight:700;font-size:15px;padding:13px 28px;border-radius:10px">Upload transfer slip</a></td></tr>`
     : ''
-  const reason = kind === 'resend' && o.reason
+  const reason = (kind === 'resend' || kind === 'more') && o.reason
     ? `<tr><td style="padding:14px 16px;background:#fdecec;border-radius:10px;font-size:14px;color:#8a1f1f"><b>Reason:</b> ${esc(o.reason)}</td></tr>`
     : ''
   return `<!doctype html><html><body style="margin:0;background:#f6f3ee;font-family:-apple-system,'Segoe UI',Arial,sans-serif">
@@ -99,8 +113,8 @@ function text(kind, o, biz) {
   const c = COPY[kind]
   return [
     c.title, '', c.lead(o), '',
-    kind === 'resend' && o.reason ? `Reason: ${o.reason}\n` : '',
-    kind === 'resend' && o.link ? `Upload your slip: ${o.link}\n` : '',
+    (kind === 'resend' || kind === 'more') && o.reason ? `Reason: ${o.reason}\n` : '',
+    (kind === 'resend' || kind === 'more') && o.link ? `Upload your slip: ${o.link}\n` : '',
     `Order number: ${o.invoice}`,
     `Amount: ${money(o.total)}`,
     o.method ? `Payment method: ${o.method}` : '',

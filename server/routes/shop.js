@@ -47,6 +47,8 @@ const couponLimit = rateLimit({
 })
 
 const GIFT_WRAP_FEE_DEFAULT = 30
+const REVIEW_HOURS = 24           // how long staff have to check a website order
+const MAX_SLIPS = 5
 const ISLANDS = ['Malé', 'Hulhumalé', 'Villimalé']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // web-<uuid> is what a shopper's upload is named; web-slip-<uuid> is the same
@@ -137,6 +139,23 @@ async function insert(client, table, row) {
 }
 
 // ── read the request ────────────────────────────────────────────────────────
+// One slip, or several: a transfer that came out short is paid with a second.
+function readSlipUrls(b) {
+  const list = Array.isArray(b.slipUrls) ? b.slipUrls : [b.slipUrl]
+  return list.filter(u => typeof u === 'string' && u.trim()).map(u => u.trim().slice(0, 600)).slice(0, MAX_SLIPS)
+}
+
+// A transfer slip pays for one order. The same file sent twice would pass for
+// two payments.
+async function slipsUnused(client, urls) {
+  if (!urls.length) return
+  const q = db.hasTable('order_slips')
+    ? 'select 1 from orders where transfer_slip_url = any($1) union all select 1 from order_slips where url = any($1) limit 1'
+    : 'select 1 from orders where transfer_slip_url = any($1) limit 1'
+  const used = await client.query(q, [urls])
+  if (used.rows.length) throw new Refusal('That slip has already been used for another payment — please attach the slip for this one')
+}
+
 function readOrder(body) {
   const b = body && typeof body === 'object' ? body : {}
 
@@ -173,7 +192,7 @@ function readOrder(body) {
     // Joy Club voucher codes the shopper ticked
     vouchers: (Array.isArray(b.vouchers) ? b.vouchers : []).slice(0, 5).map(v => text(v, 20)).filter(Boolean),
     payMethod: b.payMethod === 'cash' ? 'cash' : b.payMethod === 'bank' ? 'bank' : '',
-    slipUrl: typeof b.slipUrl === 'string' ? b.slipUrl.slice(0, 600) : '',
+    slipUrls: readSlipUrls(b),
     slipAmount: b.slipAmount == null || b.slipAmount === '' ? null : num(b.slipAmount),
   }
 
@@ -290,16 +309,15 @@ router.post('/checkout', placeLimit, async (req, res) => {
     // way past this.
     if (conf.live !== true && role !== 'staff') throw new Refusal('The shop is not open for orders yet', 403)
     const cash = o.payMethod === 'cash'
-    const slipUrl = cash ? null : await checkSlip(o.slipUrl)
+    if (!cash && !o.slipUrls.length) throw new Refusal('Please attach your transfer slip first')
+    const slipUrls = cash ? [] : await Promise.all(o.slipUrls.map(checkSlip))
+    if (new Set(slipUrls).size !== slipUrls.length) throw new Refusal('The same slip was attached twice')
+    const slipUrl = slipUrls[0] || null
+    const reviewUntil = new Date(Date.now() + REVIEW_HOURS * 3600 * 1000)
     const wrapFee = o.giftWrap ? Math.max(0, num(conf.gift_wrap_fee ?? GIFT_WRAP_FEE_DEFAULT)) : 0
 
     const run = once(attemptKey, () => db.withTransaction(async client => {
-      // One transfer slip pays for one order. The same file sent with a second
-      // order would pass for a second payment.
-      if (slipUrl) {
-        const used = await client.query('select 1 from orders where transfer_slip_url = $1 limit 1', [slipUrl])
-        if (used.rows.length) throw new Refusal('That slip has already been used for another order — please attach the slip for this payment')
-      }
+      await slipsUnused(client, slipUrls)
       const { lines, subtotal } = await priceCart(client, o.items, true)
       const { discount: couponOff, applied } = await couponDiscount(client, o.coupon, subtotal)
       // Joy Club vouchers come off the toys, like a coupon, and are held by the
@@ -398,6 +416,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
           invoice_number: invoice, payment_status: 'unpaid', payment_method: payLabel,
           transfer_slip_url: i === 0 ? slipUrl : null,
           slip_status: cash ? null : 'review',
+          review_until: reviewUntil,
           fulfilment: 'delivery',
           delivery_fee: 0, delivery_fee_covered: false,
           special_request: i === 0 && o.giftWrap ? (o.giftNote ? `Gift wrapping — ${o.giftNote}` : 'Gift wrapping') : '',
@@ -411,9 +430,12 @@ router.post('/checkout', placeLimit, async (req, res) => {
           product_id: null, product_name: 'Gift wrapping', qty: 1, unit_price: wrapFee, discount: 0,
           channel: 'Website', status: 'review', order_date: orderDate,
           invoice_number: invoice, payment_status: 'unpaid', payment_method: payLabel,
-          slip_status: cash ? null : 'review',
+          slip_status: cash ? null : 'review', review_until: reviewUntil,
           fulfilment: 'delivery',
         })
+      }
+      for (const extra of slipUrls.slice(1)) {
+        await insert(client, 'order_slips', { invoice_number: invoice, url: extra, state: 'review' })
       }
 
       // A signed-in shopper's details, remembered for next time.
@@ -509,6 +531,7 @@ router.post('/slip-review', async (req, res) => {
     const invoice = text(req.body?.invoice, 40)
     const action = req.body?.action
     const reason = text(req.body?.reason, 300)
+    const mode = req.body?.mode === 'add' ? 'add' : 'replace'
     if (!invoice) throw new Refusal('Which order?')
     if (action !== 'ok' && action !== 'resend') throw new Refusal('Unknown action')
     const conf = await settings()
@@ -516,8 +539,9 @@ router.post('/slip-review', async (req, res) => {
     if (action === 'ok') {
       await db.query(
         `update orders set slip_status = 'ok', payment_status = 'paid', paid_at = coalesce(paid_at, now()),
-                status = case when status = 'review' then 'created' else status end
+                status = case when status = 'review' then 'created' else status end, review_until = null
           where invoice_number = $1 and status <> 'cancelled'`, [invoice])
+      if (db.hasTable('order_slips')) await db.query(`update order_slips set state = 'ok' where invoice_number = $1 and state = 'review'`, [invoice])
       const { facts } = await invoiceFacts(db, invoice)
       const n = await notifyShopper('confirmed', facts, conf.business || {})
       return res.json({ data: { invoice, slip_status: 'ok', notified: sentWhere(n) }, error: null })
@@ -529,15 +553,16 @@ router.post('/slip-review', async (req, res) => {
       const f = await invoiceFacts(client, invoice)
       // An older link for the same order stops working: only the newest counts.
       await client.query('update slip_requests set used_at = now() where invoice_number = $1 and used_at is null', [invoice])
-      await client.query('insert into slip_requests (token, invoice_number, reason) values ($1, $2, $3)', [token, invoice, reason])
+      await client.query('insert into slip_requests (token, invoice_number, reason, kind) values ($1, $2, $3, $4)', [token, invoice, reason, mode])
       await client.query(
-        `update orders set slip_status = 'resend', payment_status = 'unpaid', paid_at = null
+        `update orders set slip_status = 'resend', payment_status = 'unpaid', paid_at = null,
+                review_until = now() + interval '${REVIEW_HOURS} hours'
           where invoice_number = $1 and status <> 'cancelled'`, [invoice])
       return f
     })
     const link = `${SITE()}/upload-slip?t=${token}`
-    const n = await notifyShopper('resend', { ...facts, reason, link }, conf.business || {})
-    res.json({ data: { invoice, slip_status: 'resend', link, notified: sentWhere(n) }, error: null })
+    const n = await notifyShopper(mode === 'add' ? 'more' : 'resend', { ...facts, reason, link }, conf.business || {})
+    res.json({ data: { invoice, slip_status: 'resend', mode, link, notified: sentWhere(n) }, error: null })
   } catch (e) { fail(res, e, 'slip review') }
 })
 
@@ -580,27 +605,44 @@ router.post('/slip-info', slipLimit, async (req, res) => {
   try {
     const r = await openRequest(db, req.body?.token)
     const { facts } = await invoiceFacts(db, r.invoice_number)
-    res.json({ data: { invoice: facts.invoice, total: facts.total, reason: r.reason, name: String(facts.name || '').split(/\s+/)[0] }, error: null })
+    res.json({ data: { invoice: facts.invoice, total: facts.total, reason: r.reason, kind: r.kind || 'replace', name: String(facts.name || '').split(/\s+/)[0] }, error: null })
   } catch (e) { fail(res, e, 'slip link') }
 })
 
 // Shopper: the new slip.
 router.post('/slip-upload', slipLimit, async (req, res) => {
   try {
-    const slipUrl = await checkSlip(typeof req.body?.slipUrl === 'string' ? req.body.slipUrl.slice(0, 600) : '')
+    const raw = readSlipUrls(req.body || {})
+    if (!raw.length) throw new Refusal('Please attach your transfer slip first')
+    const urls = await Promise.all(raw.map(checkSlip))
+    if (new Set(urls).size !== urls.length) throw new Refusal('The same slip was attached twice')
     const amt = req.body?.slipAmount == null || req.body.slipAmount === '' ? null : num(req.body.slipAmount)
     const conf = await settings()
     const facts = await db.withTransaction(async client => {
       const r = await openRequest(client, req.body?.token, true)
+      await slipsUnused(client, urls)
       const { rows, facts } = await invoiceFacts(client, r.invoice_number)
       const target = rows.find(x => x.transfer_slip_url) || rows.find(x => x.product_id) || rows[0]
       const stamp = new Date().toLocaleString('en-GB', { timeZone: 'Indian/Maldives', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
-      const note = `New slip uploaded ${stamp}${amt != null ? ` — shopper's device read ${money(amt)}${Math.abs(amt - facts.total) < 1 ? '' : ' (does not match the total)'}` : ''}; check the slip`
+      const more = r.kind === 'add' && !!target.transfer_slip_url
+      const note = `${more ? 'Extra slip' : 'New slip'}${urls.length > 1 ? 's' : ''} uploaded ${stamp}${amt != null ? ` — shopper's device read ${money(amt)}${Math.abs(amt - facts.total) < 1 ? '' : ' (does not match the total)'}` : ''}; check ${urls.length > 1 ? 'them' : 'it'}`
+      // A replacement takes the place of the slip that was sent back (which is kept,
+      // marked rejected). An extra slip goes alongside the ones already there.
+      const primary = more ? null : urls[0]
+      const rest = more ? urls : urls.slice(1)
+      if (primary && target.transfer_slip_url && target.transfer_slip_url !== primary) {
+        await client.query(`insert into order_slips (invoice_number, url, state) values ($1, $2, 'rejected')`, [r.invoice_number, target.transfer_slip_url])
+      }
       await client.query(
-        `update orders set transfer_slip_url = $2,
+        `update orders set transfer_slip_url = coalesce($2::text, transfer_slip_url),
                 notes = case when coalesce(notes, '') = '' then $3 else notes || ' · ' || $3 end
-          where id = $1`, [target.id, slipUrl, note])
-      await client.query(`update orders set slip_status = 'review' where invoice_number = $1 and status <> 'cancelled'`, [r.invoice_number])
+          where id = $1`, [target.id, primary, note])
+      for (const u of rest) {
+        await client.query(`insert into order_slips (invoice_number, url, state) values ($1, $2, 'review')`, [r.invoice_number, u])
+      }
+      await client.query(
+        `update orders set slip_status = 'review', review_until = now() + interval '${REVIEW_HOURS} hours'
+          where invoice_number = $1 and status <> 'cancelled'`, [r.invoice_number])
       await client.query('update slip_requests set used_at = now() where token = $1', [r.token])
       return facts
     })
@@ -608,6 +650,41 @@ router.post('/slip-upload', slipLimit, async (req, res) => {
     notifyShopper('received', facts, conf.business || {}).catch(() => {})
   } catch (e) { fail(res, e, 'slip upload') }
 })
+
+// Website orders still "under review" after their 24 hours are cancelled, and
+// the shopper is told. Nothing was taken off the shelf for them, so there is no
+// stock to give back; Joy Club vouchers return on their own once an order is
+// cancelled. Run every few minutes by the scheduler.
+async function expireStaleReviews() {
+  const { rows } = await db.query(
+    `select distinct invoice_number from orders
+      where channel = 'Website' and status = 'review' and invoice_number is not null
+        and review_until is not null and review_until < now()`)
+  let cancelled = 0
+  const conf = rows.length ? await settings() : {}
+  for (const { invoice_number: inv } of rows) {
+    try {
+      const facts = await db.withTransaction(async client => {
+        const still = await client.query(
+          `select id from orders where invoice_number = $1 and status = 'review' and review_until < now() for update`, [inv])
+        if (!still.rows.length) return null
+        const f = await invoiceFacts(client, inv)
+        const why = `Auto-cancelled: payment not confirmed within ${REVIEW_HOURS} hours`
+        await client.query(
+          `update orders set status = 'cancelled', stock_deducted = false,
+                  notes = case when coalesce(notes, '') = '' then $2 else notes || ' · ' || $2 end
+            where invoice_number = $1 and status = 'review'`, [inv, why])
+        await client.query('update slip_requests set used_at = now() where invoice_number = $1 and used_at is null', [inv])
+        return f.facts
+      })
+      if (facts) {
+        cancelled++
+        notifyShopper('cancelled', facts, conf.business || {}).catch(() => {})
+      }
+    } catch (e) { console.error(`[shop] could not expire ${inv}:`, e.message) }
+  }
+  return { cancelled }
+}
 
 // ── Product photos kept on other sites ─────────────────────────────────────────
 // The shop cuts each toy out of its white background in the browser, which
@@ -658,4 +735,5 @@ router.get('/img', imgLimit, async (req, res) => {
 })
 
 module.exports = router
+module.exports.expireStaleReviews = expireStaleReviews
 module.exports._test = { readOrder, effPrice, SLIP_KEY }

@@ -112,6 +112,7 @@ const TABLES = {
   // The coupon list itself is staff-only. Shoppers never read it — they call
   // the validate_coupon function instead, which answers yes/no about one code.
   coupons:               backOffice,
+  order_slips:           backOffice,
 
   // Append-only. No update, no delete, for anyone: a log that can be edited is
   // not a log.

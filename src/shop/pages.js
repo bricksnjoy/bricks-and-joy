@@ -995,7 +995,7 @@ export function CheckoutPage() {
     // One key per attempt: a retry of the same attempt cannot make a second order
     if (!attemptKey.current) attemptKey.current = (window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '')
     const cash = payMethod === 'cash'
-    if (!cash && !slip?.url) { placingNow.current = false; setSlipError('Please attach your transfer slip first'); return }
+    if (!cash && !slips.length) { placingNow.current = false; setSlipError('Please attach your transfer slip first'); return }
     setPlacing(true)
     try {
       const { data, error } = await supabase.shop('checkout', {
@@ -1008,7 +1008,8 @@ export function CheckoutPage() {
         giftWrap: !!giftWrap, giftNote: giftNote || '',
         coupon: applied?.code || '',
         vouchers: joyOff > 0 ? picked : [],
-        payMethod, slipUrl: cash ? '' : slip?.url, slipAmount: cash ? null : slip?.amount ?? null,
+        payMethod, slipUrls: cash ? [] : slips.map(x => x.url),
+        slipAmount: cash || !slips.length || !slips.every(x => x.amount != null) ? null : slips.reduce((t, x) => t + num(x.amount), 0),
       })
       if (error || !data) throw new Error(error?.message || 'Please try again')
       if (user && saveAddr && form.address.trim() && !addresses.some(a => a.address === form.address.trim() && a.island === form.island.trim())) {
@@ -1035,7 +1036,7 @@ export function CheckoutPage() {
   // ── Payment proof ──────────────────────────────────────────────────────────
   // The slip goes to storage as it is picked, so by the time the order is placed
   // its address is already known and nothing has to be uploaded mid-checkout.
-  const [slip, setSlip] = useState(null)          // { url, name, type }
+  const [slips, setSlips] = useState([])          // [{ url, name, type, amount }] — a short transfer can be paid with a second slip
   const [slipBusy, setSlipBusy] = useState(false)
   const [slipError, setSlipError] = useState('')
   const [copied, setCopied] = useState('')
@@ -1045,12 +1046,12 @@ export function CheckoutPage() {
     try {
       const { url, name, type } = await uploadImage(file, { prefix: 'web-slip', preset: SLIP })
       if (!url) throw new Error('Could not read that file')
-      setSlip({ url, name, type })
+      setSlips(a => (a.length >= 5 ? a : [...a, { url, name, type }]))
       // Read the amount off the slip so we can confirm it matches the total. OCR
       // reads images only (PDFs are left for a manual check); it never blocks the
       // attach, so a failed read just leaves the amount unknown.
       readSlip(file).then(r => {
-        if (r?.amount != null) setSlip(s => (s && s.url === url ? { ...s, amount: r.amount } : s))
+        if (r?.amount != null) setSlips(a => a.map(x => (x.url === url ? { ...x, amount: r.amount } : x)))
       }).catch(() => {})
     } catch (e) {
       setSlipError(e?.message || 'Could not upload the slip — please try again')
@@ -1063,7 +1064,7 @@ export function CheckoutPage() {
   }
 
   // Bank transfer needs the slip attached; cash is settled in person, so it doesn't.
-  const canPlace = detailsComplete && cart.length && (payMethod === 'cash' || (payMethod === 'bank' && slip))
+  const canPlace = detailsComplete && cart.length && (payMethod === 'cash' || (payMethod === 'bank' && slips.length))
   // The button always answers: it places the order, or shows what is missing
   // and takes them to the first gap.
   function tryPay() {
@@ -1261,33 +1262,36 @@ export function CheckoutPage() {
                 somebody has to chase. */}
             <div style={{ marginTop: 10 }}>
               <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>Transfer slip <span style={{ color: '#E24B4A' }}>*</span></div>
-              {slip ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, border: '1px solid #cfe8db', background: '#f4fbf7', borderRadius: 10, padding: '10px 12px' }}>
-                  {slip.type?.startsWith('image/')
-                    ? <img src={slip.url} alt="" style={{ width: 54, height: 54, objectFit: 'contain', background: '#fff', borderRadius: 8, border: '1px solid #e6e0d6' }} />
+              {slips.map((sl, i) => (
+                <div key={sl.url} style={{ display: 'flex', alignItems: 'center', gap: 12, border: '1px solid #cfe8db', background: '#f4fbf7', borderRadius: 10, padding: '10px 12px', marginBottom: 8 }}>
+                  {sl.type?.startsWith('image/')
+                    ? <img src={sl.url} alt="" style={{ width: 54, height: 54, objectFit: 'contain', background: '#fff', borderRadius: 8, border: '1px solid #e6e0d6' }} />
                     : <span style={{ fontSize: 24 }}>📄</span>}
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: '#1D8A5B' }}>Slip attached</div>
-                    <div style={{ fontSize: 11.5, color: '#8a8278', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{slip.name}</div>
-                    {slip.amount != null && (
-                      Math.abs(num(slip.amount) - total) < 1
-                        ? <div style={{ fontSize: 11.5, fontWeight: 700, color: '#1D8A5B', marginTop: 2 }}>✓ Amount matches your total</div>
-                        : <div style={{ fontSize: 11.5, fontWeight: 700, color: '#b8740a', marginTop: 2 }}>Reads {money(slip.amount)} — we'll double-check it</div>
-                    )}
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#1D8A5B' }}>{slips.length > 1 ? `Slip ${i + 1} attached` : 'Slip attached'}</div>
+                    <div style={{ fontSize: 11.5, color: '#8a8278', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sl.name}</div>
+                    {sl.amount != null && <div style={{ fontSize: 11.5, fontWeight: 700, color: '#8a8278', marginTop: 2 }}>Reads {money(sl.amount)}</div>}
                   </div>
-                  <button type="button" onClick={() => setSlip(null)}
-                    style={{ background: 'none', border: '1px solid #e6e0d6', borderRadius: 7, padding: '5px 10px', cursor: 'pointer', fontSize: 12, color: '#888', fontFamily: 'inherit' }}>Change</button>
+                  <button type="button" onClick={() => setSlips(a => a.filter(x => x.url !== sl.url))}
+                    style={{ background: 'none', border: '1px solid #e6e0d6', borderRadius: 7, padding: '5px 10px', cursor: 'pointer', fontSize: 12, color: '#888', fontFamily: 'inherit' }}>Remove</button>
                 </div>
-              ) : (
-                <label style={{ display: 'block', border: '1.5px dashed #d9cfc0', borderRadius: 10, padding: '16px 14px', textAlign: 'center', cursor: slipBusy ? 'wait' : 'pointer', background: '#fff' }}>
+              ))}
+              {slips.length > 0 && slips.every(x => x.amount != null) && (() => {
+                const paid = slips.reduce((t, x) => t + num(x.amount), 0)
+                return Math.abs(paid - total) < 1
+                  ? <div style={{ fontSize: 11.5, fontWeight: 700, color: '#1D8A5B', marginBottom: 8 }}>✓ Amount matches your total</div>
+                  : <div style={{ fontSize: 11.5, fontWeight: 700, color: '#b8740a', marginBottom: 8 }}>Slips read {money(paid)} of {money(total)} — we'll double-check</div>
+              })()}
+              {slips.length < 5 && (
+                <label style={{ display: 'block', border: '1.5px dashed #d9cfc0', borderRadius: 10, padding: slips.length ? '10px 14px' : '16px 14px', textAlign: 'center', cursor: slipBusy ? 'wait' : 'pointer', background: '#fff' }}>
                   <input type="file" accept="image/*,application/pdf" style={{ display: 'none' }} disabled={slipBusy}
                     onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) attachSlip(f) }} />
-                  <div style={{ fontSize: 13.5, fontWeight: 700, color: '#8a6a2a' }}>{slipBusy ? 'Uploading…' : 'Attach your transfer slip'}</div>
-                  <div style={{ fontSize: 12, color: '#a79a80', marginTop: 3 }}>A screenshot or PDF from your banking app</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 700, color: '#8a6a2a' }}>{slipBusy ? 'Uploading…' : slips.length ? '+ Add another slip' : 'Attach your transfer slip'}</div>
+                  <div style={{ fontSize: 12, color: '#a79a80', marginTop: 3 }}>{slips.length ? 'If you paid in more than one transfer' : 'A screenshot or PDF from your banking app'}</div>
                 </label>
               )}
               {slipError && <div style={{ fontSize: 12, color: '#E24B4A', marginTop: 6 }}>{slipError}</div>}
-              {!slip && <div style={{ fontSize: 12, color: '#a79a80', marginTop: 6 }}>Your order can't be placed until the slip is attached.</div>}
+              {!slips.length && <div style={{ fontSize: 12, color: '#a79a80', marginTop: 6 }}>Your order can't be placed until the slip is attached.</div>}
             </div>
             </>}
 
@@ -1320,7 +1324,7 @@ export function CheckoutPage() {
               Select a payment method to continue.
             </div>
           )}
-          {detailsComplete && payMethod === 'bank' && !slip && (
+          {detailsComplete && payMethod === 'bank' && !slips.length && (
             <div style={{ fontSize: 12.5, color: '#b8740a', textAlign: 'center', margin: '2px 0 -4px' }}>
               Attach your transfer slip to place the order.
             </div>
@@ -1471,7 +1475,7 @@ export function OrderConfirmed() {
         <p className="oc-sub">
           {cash
             ? <>Thank you{o.name ? `, ${String(o.name).split(' ')[0]}` : ''}! Please have <b>{money(o.total)}</b> ready in cash for the delivery. We'll confirm your order shortly.</>
-            : <>Thank you{o.name ? `, ${String(o.name).split(' ')[0]}` : ''}! We've received your order and transfer slip. We'll check the payment and confirm your order shortly.</>}
+            : <>Thank you{o.name ? `, ${String(o.name).split(' ')[0]}` : ''}! We've received your order and transfer slip. We'll check the payment and confirm your order within 24 hours.</>}
         </p>
 
         <div className="oc-detail">
@@ -1505,7 +1509,7 @@ export function UploadSlipPage() {
   const token = new URLSearchParams(loc.search || '').get('t') || ''
   const [info, setInfo] = useState(null)
   const [err, setErr] = useState('')
-  const [slip, setSlip] = useState(null)
+  const [slips, setSlips] = useState([])
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
 
@@ -1523,16 +1527,17 @@ export function UploadSlipPage() {
     try {
       const { url, name } = await uploadImage(file, { prefix: 'web-slip', preset: SLIP })
       if (!url) throw new Error('Could not read that file')
-      setSlip({ url, name })
-      readSlip(file).then(r => { if (r?.amount != null) setSlip(s => (s && s.url === url ? { ...s, amount: r.amount } : s)) }).catch(() => {})
+      setSlips(a => (a.length >= 5 ? a : [...a, { url, name }]))
+      readSlip(file).then(r => { if (r?.amount != null) setSlips(a => a.map(x => (x.url === url ? { ...x, amount: r.amount } : x))) }).catch(() => {})
     } catch (e) { setErr(e?.message || 'Could not upload the slip — please try again') }
     finally { setBusy(false) }
   }
 
   async function send() {
-    if (!slip) return
+    if (!slips.length) return
     setBusy(true); setErr('')
-    const { error } = await supabase.shop('slip-upload', { token, slipUrl: slip.url, slipAmount: slip.amount ?? null })
+    const known = slips.every(x => x.amount != null)
+    const { error } = await supabase.shop('slip-upload', { token, slipUrls: slips.map(x => x.url), slipAmount: known ? slips.reduce((t, x) => t + (Number(x.amount) || 0), 0) : null })
     setBusy(false)
     if (error) setErr(error.message || 'Please try again')
     else setDone(true)
@@ -1558,7 +1563,9 @@ export function UploadSlipPage() {
           <>
             <div className="oc-icon bad"><Upload size={32} strokeWidth={2.2} /></div>
             <h1 className="oc-title bad">Upload your transfer slip</h1>
-            <p className="oc-sub">Hi {info.name || 'there'}, we couldn't confirm the payment for your order from the slip you sent. Please upload a clear slip.</p>
+            {info.kind === 'add'
+              ? <p className="oc-sub">Hi {info.name || 'there'}, the transfer we've seen doesn't cover the full amount. Please upload one more slip for the rest — the slips you already sent are kept.</p>
+              : <p className="oc-sub">Hi {info.name || 'there'}, we couldn't confirm the payment for your order from the slip you sent. Please upload a clear slip.</p>}
             {info.reason && <div className="oc-reason"><b>Reason:</b> {info.reason}</div>}
             <div className="oc-detail">
               <div className="oc-row oc-amt"><span>Amount</span><b>{money(info.total)}</b></div>
@@ -1566,13 +1573,21 @@ export function UploadSlipPage() {
               <div className="oc-row"><span>Account number</span><b>{BANK.account}</b></div>
               <div className="oc-row"><span>Account name</span><b>{BANK.name}</b></div>
             </div>
-            <label className={'oc-drop' + (slip ? ' on' : '')}>
-              <input type="file" accept="image/*,.pdf" hidden disabled={busy} onChange={e => pick(e.target.files?.[0])} />
-              <Upload size={18} />
-              {busy && !slip ? 'Uploading…' : slip ? <>Attached: <b>{slip.name || 'slip'}</b> — tap to change</> : 'Choose slip (photo or PDF)'}
-            </label>
+            {slips.map((sl, i) => (
+              <div key={sl.url} className="oc-drop on" style={{ justifyContent: 'space-between' }}>
+                <span>Slip {i + 1}: <b>{sl.name || 'slip'}</b></span>
+                <button type="button" onClick={() => setSlips(a => a.filter(x => x.url !== sl.url))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#c62828', fontWeight: 700, fontFamily: 'inherit' }}>Remove</button>
+              </div>
+            ))}
+            {slips.length < 5 && (
+              <label className="oc-drop">
+                <input type="file" accept="image/*,.pdf" hidden disabled={busy} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; pick(f) }} />
+                <Upload size={18} />
+                {busy && !slips.length ? 'Uploading…' : slips.length ? '+ Add another slip' : 'Choose slip (photo or PDF)'}
+              </label>
+            )}
             {err && <div className="oc-err">{err}</div>}
-            <button className="oc-btn" disabled={!slip || busy} onClick={send}>{busy && slip ? 'Sending…' : 'Send slip'}</button>
+            <button className="oc-btn" disabled={!slips.length || busy} onClick={send}>{busy && slips.length ? 'Sending…' : slips.length > 1 ? `Send ${slips.length} slips` : 'Send slip'}</button>
           </>
         )}
       </div>
