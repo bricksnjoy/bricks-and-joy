@@ -294,6 +294,12 @@ router.post('/checkout', placeLimit, async (req, res) => {
     const wrapFee = o.giftWrap ? Math.max(0, num(conf.gift_wrap_fee ?? GIFT_WRAP_FEE_DEFAULT)) : 0
 
     const run = once(attemptKey, () => db.withTransaction(async client => {
+      // One transfer slip pays for one order. The same file sent with a second
+      // order would pass for a second payment.
+      if (slipUrl) {
+        const used = await client.query('select 1 from orders where transfer_slip_url = $1 limit 1', [slipUrl])
+        if (used.rows.length) throw new Refusal('That slip has already been used for another order — please attach the slip for this payment')
+      }
       const { lines, subtotal } = await priceCart(client, o.items, true)
       const { discount: couponOff, applied } = await couponDiscount(client, o.coupon, subtotal)
       // Joy Club vouchers come off the toys, like a coupon, and are held by the
