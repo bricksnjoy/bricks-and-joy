@@ -154,7 +154,12 @@ const setMeta = (html, attr, key, value) => html.replace(
 async function render(req, file) {
   let html = readTemplate(file)
   const url = req.path.replace(/\/+$/, '') || '/'
-  if (url === '/backoffice' || url.startsWith('/backoffice/')) return html
+  // The back office tab has its own name and a darker heart, so it is easy to
+  // tell from the shop's
+  if (url === '/backoffice' || url.startsWith('/backoffice/')) {
+    return setMeta(setTitle(html, 'BJ Backoffice'), 'name', 'apple-mobile-web-app-title', 'BJ Backoffice')
+      .replace(/\/((?:favicon|icon)-\d+\.png)/g, '/bo-$1')
+  }
 
   const s = await readSettings()
   const graph = [store(s), website()]
@@ -176,7 +181,7 @@ async function render(req, file) {
     }
   }
 
-  const full = title ? `${title} — ${BRAND}` : `${NAME} — Toys, sets & gifts`
+  const full = title ? `${title} — ${BRAND}` : BRAND
   html = setTitle(html, full)
   html = setMeta(html, 'property', 'og:title', title ? full : NAME)
   if (desc) {

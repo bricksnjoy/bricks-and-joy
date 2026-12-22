@@ -199,11 +199,11 @@ export const ShopContext = createContext(null)
 
 // The tab title and the description search engines show under it. Each page
 // that matters for search says what it is; anything left blank falls back to
-// the shop's own line.
+// the shop's name.
 export const SHOP_DESCRIPTION = 'Toys, building sets & gifts that spark joy — delivered across the Maldives.'
 export function usePageMeta(title, description) {
   useEffect(() => {
-    document.title = title ? `${title} — ${BRAND}` : `${BRAND} — Toys, sets & gifts`
+    document.title = title ? `${title} — ${BRAND}` : BRAND
     let tag = document.querySelector('meta[name="description"]')
     if (!tag) { tag = document.createElement('meta'); tag.name = 'description'; document.head.appendChild(tag) }
     const text = String(description || SHOP_DESCRIPTION).replace(/\s+/g, ' ').trim()
