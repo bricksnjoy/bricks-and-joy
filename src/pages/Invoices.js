@@ -107,7 +107,7 @@ export default function Invoices() {
     const discountTotal = items.reduce((s, it) => s + Number(it.discount || 0), 0)
     const payStatus = inv.payment_status
     const payColor = payColors[payStatus] || '#888'
-    const logoUrl = window.location.origin + '/logo-full.png'
+    const logoUrl = window.location.origin + '/logo-full.png?v=2'
     // Anything a shopper could have typed is escaped before it goes into HTML.
     customer = escObj(customer); items = items.map(escObj); inv = escObj(inv)
     printHtml(`

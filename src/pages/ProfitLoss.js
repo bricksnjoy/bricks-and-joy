@@ -492,7 +492,7 @@ export default function Accounting() {
   }
 
   function printIncomeStatement() {
-    const logoUrl = window.location.origin + '/logo-full.png'
+    const logoUrl = window.location.origin + '/logo-full.png?v=2'
     const esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     const cols = prev ? 4 : 2
     const body = incomeRows.map(x => {

@@ -561,7 +561,7 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
 
 export const CAR_REVEAL_CSS = `
   .cr-stage{ --car-w:min(1340px, 72vw); --floor:78%; position:relative; overflow:hidden; height:100vh; height:100svh; min-height:600px; max-height:1100px; background:#07080b; color:#fff; isolation:isolate; }
-  .cr-stage.cr-empty{ height:auto; min-height:420px; background:linear-gradient(135deg,#A94A4A,#7E3434); display:flex; align-items:flex-end; justify-content:center; }
+  .cr-stage.cr-empty{ height:auto; min-height:420px; background:linear-gradient(135deg,#FFA500,#ff7a00); display:flex; align-items:flex-end; justify-content:center; }
 
   /* backdrops: one per car, crossfading, each moving slowly */
   .cr-bg{ position:absolute; inset:0; z-index:-2; opacity:0; transition:opacity 1.6s ease; overflow:hidden; }
@@ -656,8 +656,8 @@ export const CAR_REVEAL_CSS = `
   .cr-caption h1{ margin:0; font-size:clamp(34px, 3.9vw, 56px); font-weight:600; letter-spacing:-.01em; line-height:1.07; text-shadow:0 2px 30px rgba(0,0,0,.45); }
   .cr-caption p{ margin:6px auto 0; max-width:720px; font-size:clamp(18px, 1.95vw, 28px); font-weight:400; line-height:1.15; letter-spacing:.005em; color:rgba(255,255,255,.88); text-wrap:balance; }
   .cr-cta{ display:flex; justify-content:center; flex-wrap:wrap; gap:14px; margin-top:clamp(16px, 1.6vw, 22px); }
-  .cr-cta button{ background:#CF4440; color:#fff; border:1px solid #CF4440; border-radius:980px; padding:11px 22px; font:inherit; font-size:17px; font-weight:500; line-height:1.18; cursor:pointer; transition:background .2s, border-color .2s; }
-  .cr-cta button:hover{ background:#A8302D; border-color:#A8302D; }
+  .cr-cta button{ background:#FF8C00; color:#fff; border:1px solid #FF8C00; border-radius:980px; padding:11px 22px; font:inherit; font-size:17px; font-weight:500; line-height:1.18; cursor:pointer; transition:background .2s, border-color .2s; }
+  .cr-cta button:hover{ background:#FFA500; border-color:#FFA500; }
   .cr-cta button:focus-visible{ outline:2px solid #fff; outline-offset:3px; }
   .cr-hint{ position:absolute; z-index:2; left:50%; top:calc(var(--floor) + clamp(18px, 4vh, 40px)); translate:-50% 0; font-size:12px; font-weight:600; color:rgba(255,255,255,.75); padding:6px 14px; border-radius:99px; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.16); backdrop-filter:blur(8px); white-space:nowrap; pointer-events:none; animation:crFade .8s 1.2s ease both; }
 

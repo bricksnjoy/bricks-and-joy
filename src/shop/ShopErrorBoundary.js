@@ -18,18 +18,18 @@ export default class ShopErrorBoundary extends React.Component {
   render() {
     if (!this.state.error) return this.props.children
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, background: '#FFF1DA', fontFamily: "'Poppins', sans-serif", textAlign: 'center' }}>
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, background: '#faf7f2', fontFamily: "'Poppins', sans-serif", textAlign: 'center' }}>
         <div style={{ maxWidth: 420 }}>
           <div style={{ fontSize: 46, marginBottom: 8 }}>🧸</div>
-          <h1 style={{ fontSize: 20, margin: '0 0 8px', color: '#3D1414' }}>Oops — something went wrong</h1>
+          <h1 style={{ fontSize: 20, margin: '0 0 8px', color: '#1d1d1f' }}>Oops — something went wrong</h1>
           <p style={{ color: '#667', fontSize: 14.5, lineHeight: 1.6, margin: '0 0 20px' }}>
             Sorry about that. We've been told and will fix it. Your cart is saved — reloading usually sorts it out.
           </p>
           <button onClick={() => window.location.reload()}
-            style={{ background: 'linear-gradient(135deg,#A94A4A,#7E3434)', color: '#fff', border: 'none', borderRadius: 12, padding: '12px 22px', fontWeight: 700, fontFamily: 'inherit', fontSize: 14.5, cursor: 'pointer', marginRight: 8 }}>
+            style={{ background: 'linear-gradient(135deg,#FFA500,#ff8c00)', color: '#fff', border: 'none', borderRadius: 12, padding: '12px 22px', fontWeight: 700, fontFamily: 'inherit', fontSize: 14.5, cursor: 'pointer', marginRight: 8 }}>
             Reload
           </button>
-          <a href="/" style={{ color: '#A94A4A', fontWeight: 700, fontSize: 14.5 }}>Go to the homepage</a>
+          <a href="/" style={{ color: '#b8740a', fontWeight: 700, fontSize: 14.5 }}>Go to the homepage</a>
         </div>
       </div>
     )

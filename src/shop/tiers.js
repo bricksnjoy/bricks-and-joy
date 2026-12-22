@@ -7,7 +7,7 @@ import React from 'react'
 import { num } from './core'
 
 export const TIER_LOOKS = [
-  { bg: '#ecebe8', ink: '#dcdad5', text: '#1b1b1b', body: '#FFF1DA', side: '#d9d6cf', stud: '#ffffff', face: '#2a2a2a', cheek: '#f3c9c0' },  // Smile
+  { bg: '#ecebe8', ink: '#dcdad5', text: '#1b1b1b', body: '#fbfaf7', side: '#d9d6cf', stud: '#ffffff', face: '#2a2a2a', cheek: '#f3c9c0' },  // Smile
   { bg: '#0f3b31', ink: '#16503f', text: '#ffffff', body: '#35b98d', side: '#1f8a66', stud: '#5fd3aa', face: '#0d2b23', cheek: '#7fe0bd' },  // Grin
   { bg: '#2337a8', ink: '#2e47c4', text: '#ffffff', body: '#5d8dff', side: '#3a63d8', stud: '#8fb0ff', face: '#14205e', cheek: '#ffb3c7' },  // Beam
   { bg: '#5a1c3c', ink: '#74264f', text: '#ffffff', body: '#ef5f9f', side: '#bb3a77', stud: '#ff8fc0', face: '#3a0f25', cheek: '#ffd0e4' },  // Overjoyed
@@ -58,7 +58,7 @@ export function TierBrick({ level = 0, size = 120, style }) {
         <radialGradient id={`${id}s`} cx="0.35" cy="0.3" r="0.8"><stop offset="0" stopColor={c.stud} /><stop offset="1" stopColor={c.body} /></radialGradient>
       </defs>
       {/* shadow */}
-      <ellipse cx="60" cy="122" rx="40" ry="6" fill="#3D1414" opacity="0.18" />
+      <ellipse cx="60" cy="122" rx="40" ry="6" fill="#000" opacity="0.18" />
       {/* crown for the top tier */}
       {level >= 3 && <path d="M38 14 L46 26 L60 10 L74 26 L82 14 L80 32 H40 Z" fill="#ffd23f" stroke="#c99a00" strokeWidth="1.5" strokeLinejoin="round" />}
       {/* studs */}
@@ -118,18 +118,18 @@ export function TierCards({ rules, current = -1, pointsName = 'points' }) {
 export const TIER_CSS = `
   .tierc-wrap{ max-width:min(2200px, 96%); margin:0 auto; padding:40px 40px 0; }
   @media(max-width:880px){ .tierc-wrap{ padding:30px 0 0 22px; } }
-  .tierc-h{ font-size:13px; font-weight:900; letter-spacing:1px; text-transform:uppercase; color:#3D1414; margin-bottom:14px; }
+  .tierc-h{ font-size:13px; font-weight:900; letter-spacing:1px; text-transform:uppercase; color:#0d1b2a; margin-bottom:14px; }
   .tierc-row{ display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; }
   @media(max-width:880px){ .tierc-row{ display:flex; overflow-x:auto; scroll-snap-type:x mandatory; padding-right:22px; scrollbar-width:none; } .tierc-row::-webkit-scrollbar{ display:none; } .tierc{ flex:0 0 72%; scroll-snap-align:start; } }
   .tierc-art{ position:relative; aspect-ratio:3/4; display:flex; align-items:center; justify-content:center; overflow:hidden; container-type:inline-size; }
   .tierc-word{ position:absolute; top:5%; left:0; right:0; text-align:center; font-weight:900; line-height:0.85; letter-spacing:-0.04em; transform:scaleY(1.35); transform-origin:top; white-space:nowrap; }
   .tierc-art svg{ margin-top:22%; filter:drop-shadow(0 10px 18px rgba(0,0,0,.18)); transition:transform .25s; }
   .tierc:hover .tierc-art svg{ transform:translateY(-4px) rotate(-3deg); }
-  .tierc.on .tierc-art{ outline:3px solid #3D1414; outline-offset:-3px; }
-  .tierc-you{ position:absolute; top:10px; right:10px; background:#3D1414; color:#fff; font-size:10px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; padding:5px 9px; border-radius:99px; }
-  .tierc-range{ font-size:11px; color:#9B6F6C; margin-top:10px; }
-  .tierc-name{ font-size:14px; font-weight:800; color:#3D1414; margin:2px 0 6px; }
-  .tierc-perks{ list-style:none; margin:0; padding:0; font-size:12.5px; color:#6B3A3A; line-height:1.55; }
+  .tierc.on .tierc-art{ outline:3px solid #0d1b2a; outline-offset:-3px; }
+  .tierc-you{ position:absolute; top:10px; right:10px; background:#0d1b2a; color:#fff; font-size:10px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; padding:5px 9px; border-radius:99px; }
+  .tierc-range{ font-size:11px; color:#8a8278; margin-top:10px; }
+  .tierc-name{ font-size:14px; font-weight:800; color:#0d1b2a; margin:2px 0 6px; }
+  .tierc-perks{ list-style:none; margin:0; padding:0; font-size:12.5px; color:#4b453f; line-height:1.55; }
   .tierc-perks li{ display:flex; gap:6px; }
-  .tierc-perks span{ width:12px; flex:none; color:#3D1414; }
+  .tierc-perks span{ width:12px; flex:none; color:#0d1b2a; }
 `

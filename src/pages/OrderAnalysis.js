@@ -999,7 +999,7 @@ export default function OrderAnalysis() {
   function printSupplierOrder() {
     if (!rows.length) { toast.error('Nothing to send'); return }
     const shop = getSettings().businessName || "Brick's & Joy"
-    const logo = window.location.origin + '/logo-full.png'
+    const logo = window.location.origin + '/logo-full.png?v=2'
     const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
     const totalUnits = rows.reduce((s, r) => s + num(r.qty), 0)
     const year = new Date().getFullYear()

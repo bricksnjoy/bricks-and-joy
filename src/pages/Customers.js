@@ -127,7 +127,7 @@ export default function Customers() {
     const discountTotal = items.reduce((s, it) => s + Number(it.discount || 0), 0)
     const payStatus = o.payment_status || 'unpaid'
     const payColor = payStatus === 'paid' ? '#1D9E75' : payStatus === 'partial' ? '#f57f17' : '#c62828'
-    const logoUrl = window.location.origin + '/logo-full.png'
+    const logoUrl = window.location.origin + '/logo-full.png?v=2'
     // Anything a shopper could have typed is escaped before it goes into HTML.
     customer = escObj(customer); items = items.map(escObj); o = escObj(o)
     printHtml(`

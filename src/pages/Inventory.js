@@ -389,7 +389,7 @@ export default function Inventory() {
 
   // Print barcode label
   function printBarcode() {
-    const logoUrl = window.location.origin + '/logo-full.png'
+    const logoUrl = window.location.origin + '/logo-full.png?v=2'
     const isQR = barcodeType === 'qr'
     let imgSrc = ''
     

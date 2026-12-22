@@ -118,35 +118,35 @@ export function HomeReviews({ navigate }) {
 }
 
 export const REVIEWS_CSS = `
-  .rv-stars{ display:inline-flex; gap:1px; color:#EBCFB4; vertical-align:middle; }
-  .rv-stars .on{ color:#F7B9B0; }
-  .rv-by{ font-size:12.5px; color:#9B6F6C; margin-top:8px; }
-  .rv-by b{ color:#3D1414; }
+  .rv-stars{ display:inline-flex; gap:1px; color:#d8d3cb; vertical-align:middle; }
+  .rv-stars .on{ color:#FFB627; }
+  .rv-by{ font-size:12.5px; color:#8a8278; margin-top:8px; }
+  .rv-by b{ color:#0d1b2a; }
   .rv-ok{ color:#1D9E75; font-weight:600; white-space:nowrap; }
 
-  .rvp{ max-width:min(1200px, 94%); margin:10px auto 0; padding:34px 0 10px; border-top:1px solid #F0D9C0; scroll-margin-top:84px; }
+  .rvp{ max-width:min(1200px, 94%); margin:10px auto 0; padding:34px 0 10px; border-top:1px solid #ece6dc; scroll-margin-top:84px; }
   .rvp-head{ display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px; }
   .rvp-head .sh-h2{ margin:0; }
-  .rvp-sum{ display:flex; align-items:center; gap:8px; font-size:13px; color:#6B3A3A; }
-  .rvp-sum b{ font-size:22px; color:#3D1414; }
+  .rvp-sum{ display:flex; align-items:center; gap:8px; font-size:13px; color:#6b6258; }
+  .rvp-sum b{ font-size:22px; color:#0d1b2a; }
   .rvp-list{ display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:14px; }
-  .rvp-card{ display:flex; gap:14px; padding:16px; border:1px solid #F0D9C0; border-radius:14px; background:#fff; }
-  .rvp-pic{ flex:none; width:112px; height:112px; padding:0; border:0; border-radius:10px; overflow:hidden; cursor:zoom-in; background:#FFE8C8; }
+  .rvp-card{ display:flex; gap:14px; padding:16px; border:1px solid #ece6dc; border-radius:14px; background:#fff; }
+  .rvp-pic{ flex:none; width:112px; height:112px; padding:0; border:0; border-radius:10px; overflow:hidden; cursor:zoom-in; background:#f4f1ec; }
   .rvp-pic img{ width:100%; height:100%; object-fit:cover; display:block; }
   .rvp-body{ min-width:0; flex:1; }
-  .rvp-body p, .rvh-body p{ margin:8px 0 0; font-size:14px; line-height:1.55; color:#3D1414; overflow-wrap:anywhere; }
+  .rvp-body p, .rvh-body p{ margin:8px 0 0; font-size:14px; line-height:1.55; color:#2c2620; overflow-wrap:anywhere; }
   @media(max-width:600px){ .rvp-list{ grid-template-columns:1fr; } .rvp-pic{ width:92px; height:92px; } }
 
   .rvh{ text-align:center; padding:56px 0 40px; }
   .rvh h2{ margin:6px 0 22px; }
   .rvh-row{ display:flex; justify-content:safe center; gap:14px; overflow-x:auto; scroll-snap-type:x mandatory; padding:4px max(3vw, 18px) 14px; scrollbar-width:none; text-align:left; }
   .rvh-row::-webkit-scrollbar{ display:none; }
-  .rvh-card{ flex:0 0 clamp(230px, 26vw, 300px); scroll-snap-align:start; background:#fff; border:1px solid #F0D9C0; border-radius:16px; overflow:hidden; display:flex; flex-direction:column; }
-  .rvh-pic{ display:block; width:100%; aspect-ratio:1; padding:0; border:0; background:#FFE8C8; cursor:zoom-in; overflow:hidden; }
+  .rvh-card{ flex:0 0 clamp(230px, 26vw, 300px); scroll-snap-align:start; background:#fff; border:1px solid #ece6dc; border-radius:16px; overflow:hidden; display:flex; flex-direction:column; }
+  .rvh-pic{ display:block; width:100%; aspect-ratio:1; padding:0; border:0; background:#f4f1ec; cursor:zoom-in; overflow:hidden; }
   .rvh-pic img{ width:100%; height:100%; object-fit:cover; display:block; }
   .rvh-body{ padding:14px 16px 16px; display:flex; flex-direction:column; flex:1; }
   .rvh-body p{ display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
-  .rvh-toy{ margin-top:auto; padding:10px 0 0; border:0; background:none; text-align:left; font-size:13px; font-weight:700; color:#3D1414; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
+  .rvh-toy{ margin-top:auto; padding:10px 0 0; border:0; background:none; text-align:left; font-size:13px; font-weight:700; color:#0d1b2a; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
   @media(max-width:600px){ .rvh-card{ flex-basis:72%; } }
 
   .rv-lb{ position:fixed; inset:0; z-index:100000; background:rgba(10,10,10,.88); display:flex; align-items:center; justify-content:center; padding:24px; cursor:zoom-out; }

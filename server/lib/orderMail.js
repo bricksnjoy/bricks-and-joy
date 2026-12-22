@@ -92,7 +92,7 @@ function html(kind, o, biz) {
   return `<!doctype html><html><body style="margin:0;background:#f6f3ee;font-family:-apple-system,'Segoe UI',Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f3ee;padding:28px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fff;border:1px solid #ece6dc;border-radius:16px;padding:32px 28px">
-<tr><td style="text-align:center;padding-bottom:18px"><div style="background:#A94A4A;border-radius:14px;padding:22px 10px"><img src="${SITE()}/logo-full.png" alt="${esc(biz.name)}" width="150" style="width:150px;height:auto"></div></td></tr>
+<tr><td style="text-align:center;padding-bottom:18px"><img src="${SITE()}/logo-full.png?v=2" alt="${esc(biz.name)}" width="150" style="width:150px;height:auto"></td></tr>
 <tr><td style="text-align:center"><div style="display:inline-block;font-size:12px;font-weight:700;color:${c.tone};background:${c.toneBg};padding:5px 12px;border-radius:99px">${c.status}</div></td></tr>
 <tr><td style="text-align:center;padding:14px 0 6px;font-size:24px;font-weight:800;color:${c.tone}">${c.title}</td></tr>
 <tr><td style="text-align:center;padding-bottom:22px;font-size:15px;line-height:1.6;color:#6b6258">${esc(c.lead(o))}</td></tr>
