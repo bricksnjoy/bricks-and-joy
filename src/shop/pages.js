@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import {
   BANK, money, num, dropMissingCol, onSale, effPrice,
-  useShop, usePageMeta, ProductImage, ProductCard, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo, readRecent, noteViewed, PayLogos,
+  useShop, usePageMeta, ProductImage, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo, readRecent, noteViewed, PayLogos,
   isSoldOut, inStockFirst
 } from './core'
 import { printHtml } from '../lib/printWindow'
@@ -109,8 +109,9 @@ export function Home() {
 // the first 8, and Show more opens the whole list on its own page
 const SHELF_STEP = 8
 // One product tile, as on the shelves. On hover two small buttons appear over
-// the picture: the heart for the wishlist and + to drop it in the cart.
-function Tile({ p, style, className = '' }) {
+// the picture: the heart for the wishlist and + to drop it in the cart. With
+// `cart` (the wishlist) the cart button sits under the price instead.
+function Tile({ p, style, className = '', cart = false }) {
   const { navigate, wishlist, toggleWish, addToCart } = useShop()
   const loved = (wishlist || []).includes(p.id)
   const stop = fn => e => { e.stopPropagation(); fn() }
@@ -125,13 +126,16 @@ function Tile({ p, style, className = '' }) {
             aria-label={loved ? 'Remove from wishlist' : 'Add to wishlist'} title={loved ? 'In your wishlist' : 'Add to wishlist'}>
             <Heart size={15} strokeWidth={1.8} fill={loved ? 'currentColor' : 'none'} />
           </button>
-          {!out && <button className="na-act" onClick={stop(() => addToCart(p, 1))} aria-label={`Add ${p.name} to cart`} title="Add to cart">
+          {!out && !cart && <button className="na-act" onClick={stop(() => addToCart(p, 1))} aria-label={`Add ${p.name} to cart`} title="Add to cart">
             <Plus size={16} strokeWidth={2} />
           </button>}
         </div>
       </div>
       <div className="na-name">{p.name}</div>
       <div className="na-price">{money(effPrice(p))}{onSale(p) && <s>{money(p.sell_price)}</s>}</div>
+      {cart && <button className="wl-cart" disabled={out} onClick={stop(() => addToCart(p, 1))} aria-label={out ? `${p.name} is sold out` : `Add ${p.name} to cart`} title={out ? 'Sold out' : 'Add to cart'}>
+        <ShoppingCart size={19} strokeWidth={1.9} />
+      </button>}
     </div>
   )
 }
@@ -1604,7 +1608,6 @@ export function Wishlist() {
       <style>{WISHLIST_CSS}</style>
       <div className="wl-top">
         <h1 className="wl-h">Wishlist</h1>
-        {items.length > 0 && <span className="wl-n">{items.length} {items.length === 1 ? 'toy' : 'toys'} saved</span>}
       </div>
       {items.length === 0 ? (
         <div className="wl-empty">
@@ -1619,17 +1622,23 @@ export function Wishlist() {
             <button className="wl-btn ghost" onClick={() => navigate('/new-arrivals')}>New arrivals</button>
           </div>
         </div>
-      ) : <div className="sh-rack"><div className="sh-grid">{items.map(p => <ProductCard key={p.id} p={p} />)}</div></div>}
+      ) : <div className="na-grid">{items.map(p => <Tile key={p.id} p={p} cart />)}</div>}
     </div>
   )
 }
 
 const WISHLIST_CSS = `
-  .wl{ max-width:1240px; margin:0 auto; padding:34px 40px 90px; }
-  @media(max-width:880px){ .wl{ padding:24px 20px 60px; } }
+  /* as wide as the home page's shelves, so the toys are the same size */
+  .wl{ width:min(1660px, 84%); margin:0 auto; padding:34px 0 90px; }
+  @media(max-width:1024px){ .wl{ width:92%; padding:24px 0 60px; } }
+  @media(max-width:640px){ .wl{ width:94%; } }
+  .wl .na-grid{ width:100%; margin:0; row-gap:28px; }
+  .wl .na-acts{ opacity:1; transform:none; }
+  .wl-cart{ width:44px; height:44px; margin-top:10px; padding:0; border:0; border-radius:50%; background:#111; color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; transition:opacity .15s, transform .12s; }
+  .wl-cart:hover{ opacity:.85; } .wl-cart:active{ transform:scale(.94); }
+  .wl-cart:disabled{ background:#e7e1d6; color:#7a7268; cursor:not-allowed; opacity:1; transform:none; }
   .wl-top{ display:flex; align-items:baseline; gap:14px; margin:6px 0 26px; }
   .wl-h{ font-size:20px; font-weight:900; text-transform:uppercase; letter-spacing:-.2px; margin:0; transform:scaleY(1.12); transform-origin:left; color:#0d1b2a; }
-  .wl-n{ font-size:13px; color:#8a8278; }
   .wl-empty{ background:#fff; border:1px solid #e8e3db; padding:56px 24px 60px; text-align:center; }
   .wl-art{ position:relative; display:inline-block; margin-bottom:18px; }
   .wl-art svg:last-child{ filter:drop-shadow(0 10px 16px rgba(0,0,0,.12)); }
