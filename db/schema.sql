@@ -1879,3 +1879,19 @@ create table if not exists site_wishlists (
   seen_at    timestamptz not null default now()                  -- last time the shopper was here
 );
 create index if not exists site_wishlists_seen_idx on site_wishlists(seen_at desc);
+
+-- ── STAFF LOGINS ────────────────────────────────────────────────────────────
+-- What the back office calls somebody ("Welcome …"), their job, and which login
+-- looks after the others (server/routes/staff.js).
+alter table app_users add column if not exists short_name text;
+alter table app_users add column if not exists title      text;
+alter table app_users add column if not exists is_admin   boolean not null default false;
+
+-- Passwords the back office made, so the Admin login can look one up. Encrypted
+-- with a key that is not in the database, and not reachable through /api/db.
+-- Gone the moment the person picks a password of their own.
+create table if not exists staff_passwords (
+  user_id    uuid primary key references app_users(id) on delete cascade,
+  sealed     text not null,
+  created_at timestamptz not null default now()
+);

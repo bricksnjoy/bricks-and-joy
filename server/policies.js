@@ -173,7 +173,8 @@ const TABLES = {
   // could pay whatever they liked. A signed-in shopper reads their history.
   orders: {
     select: STAFF, insert: STAFF, update: STAFF, delete: STAFF,
-    own: { role: 'customer', column: 'customer_id', ops: ['select'] },
+    // Not what the toy cost us, nor which of us typed the order in.
+    own: { role: 'customer', column: 'customer_id', ops: ['select'], hide: ['unit_cost', 'extra_cost', 'created_by', 'created_by_email'] },
   },
 
   // Saved delivery details. Yours and only yours.
@@ -221,7 +222,7 @@ const EDGE = {
  *   the server decides.
  */
 function authorize(table, op, role, userId) {
-  const rule = TABLES[table]
+  const rule = Object.hasOwn(TABLES, table) ? TABLES[table] : null
   if (!rule) return { ok: false, reason: `Table '${table}' is not available through the API` }
 
   // Staff are trusted with every column; everyone else writes through a guard
@@ -236,7 +237,7 @@ function authorize(table, op, role, userId) {
   const own = rule.own
   if (own && [].concat(own.role).includes(role) && own.ops.includes(op)) {
     if (!userId) return { ok: false, reason: 'Sign in to do that' }
-    return { ok: true, force: { column: own.column, value: userId }, guard: guardFor }
+    return { ok: true, force: { column: own.column, value: userId }, guard: guardFor, hide: own.hide || null }
   }
 
   return {

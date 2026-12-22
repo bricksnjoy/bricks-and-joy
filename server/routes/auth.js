@@ -26,36 +26,39 @@ const no = (res, status, message) => res.status(status).json({ data: { user: nul
 
 // ── password sign-in ────────────────────────────────────────────────────────
 // Per account as well as per address: `tight` stops one computer guessing,
-// this stops many computers guessing at one account. Ten wrong passwords and
-// that account rests for 15 minutes (its owner can still reset by email).
+// this stops many computers guessing at one account. Ten wrong passwords from
+// one place and that place is refused for 15 minutes; fifty from everywhere and
+// the account rests. Two numbers so that a stranger who knows an address cannot
+// keep its owner locked out by typing nonsense.
 const FAILS = new Map()   // email → { n, until }
-const FAIL_MAX = 10, FAIL_WINDOW = 15 * 60_000
+const FAIL_MAX = 10, FAIL_MAX_ALL = 50, FAIL_WINDOW = 15 * 60_000
 const failKey = e => String(e || '').trim().toLowerCase()
-function lockedOut(email) {
-  const f = FAILS.get(failKey(email))
-  if (!f) return false
-  if (Date.now() > f.until) { FAILS.delete(failKey(email)); return false }
-  return f.n >= FAIL_MAX
-}
-function noteFail(email) {
-  const k = failKey(email), f = FAILS.get(k)
-  if (!f || Date.now() > f.until) FAILS.set(k, { n: 1, until: Date.now() + FAIL_WINDOW })
-  else f.n++
+const over = (k, max) => { const f = FAILS.get(k); return !!f && Date.now() <= f.until && f.n >= max }
+const lockedOut = (email, ip) => over(`${failKey(email)}|${ip}`, FAIL_MAX) || over(failKey(email), FAIL_MAX_ALL)
+function noteFail(email, ip) {
+  for (const k of [failKey(email), `${failKey(email)}|${ip}`]) {
+    const f = FAILS.get(k)
+    if (!f || Date.now() > f.until) FAILS.set(k, { n: 1, until: Date.now() + FAIL_WINDOW })
+    else f.n++
+  }
   if (FAILS.size > 50_000) FAILS.clear()   // never grows without end
 }
 
 router.post('/signin', tight, async (req, res) => {
   const { email, password } = req.body || {}
-  if (lockedOut(email)) return no(res, 429, 'Too many wrong passwords for this account — wait 15 minutes, or use “Forgot password?”')
+  const began = Date.now()
+  if (lockedOut(email, req.ip)) return no(res, 429, 'Too many wrong passwords for this account — wait 15 minutes, or use “Forgot password?”')
   const user = await auth.findUserByEmail(email)
 
   // Same answer either way: which of the two was wrong is not the caller's
   // business, and telling them turns a login form into an account-checker.
-  if (!user || !(await auth.verifyPassword(user, password))) {
-    noteFail(email)
+  if (!(await auth.verifyPassword(user, password))) {
+    noteFail(email, req.ip)
+    // Older accounts check faster than newer ones; a no always takes this long
+    await new Promise(r => setTimeout(r, Math.max(0, 700 - (Date.now() - began))))
     return no(res, 400, 'Wrong email or password')
   }
-  FAILS.delete(failKey(email))
+  FAILS.delete(failKey(email)); FAILS.delete(`${failKey(email)}|${req.ip}`)
 
   // An account whose address was never confirmed is not an account anybody has
   // proved they own. Said plainly, with a code the shop uses to offer another
@@ -76,6 +79,11 @@ router.post('/signin', tight, async (req, res) => {
 // `npm run create-staff`; there is no path to one through the API.
 router.post('/signup', tight, async (req, res) => {
   const { email, password, data } = req.body || {}
+  // Before looking the address up: answered only for new addresses, this told
+  // a stranger which ones were taken
+  if (typeof password !== 'string' || password.length < 8) return no(res, 400, 'Password must be at least 8 characters')
+  // Our own addresses are for the team, never a shop account waiting for one
+  if (/@([a-z0-9-]+\.)*bricksandjoy\.com$/i.test(String(email || '').trim())) return no(res, 400, 'Please use your personal email address')
 
   // Answer the same whether or not this address is already registered.
   //
@@ -271,7 +279,7 @@ router.post('/reset', tight, async (req, res) => {
 })
 
 // Changing your own password while signed in.
-router.post('/password', auth.requireUser, async (req, res) => {
+router.post('/password', tight, auth.requireUser, async (req, res) => {
   const { current_password, password } = req.body || {}
   const user = await auth.findUserById(req.auth.userId)
   if (user.password_hash && !(await auth.verifyPassword(user, current_password))) {

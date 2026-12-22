@@ -37,11 +37,15 @@ function publicUser(row) {
     role: row.role,
     created_at: row.created_at,
     last_sign_in_at: row.last_sign_in,
+    is_admin: !!row.is_admin,
     app_metadata: { provider: row.provider || 'password', role: row.role },
     user_metadata: {
       ...(row.metadata || {}),
       full_name: row.full_name || (row.metadata && row.metadata.full_name) || null,
       role: row.role,
+      // what the back office greets them by, set by the Admin login
+      short_name: row.short_name || null,
+      title: row.title || null,
     },
   }
 }
@@ -139,14 +143,21 @@ async function createUser({ email, password, fullName, role = 'customer', provid
   return rows[0]
 }
 
+// Checking a password takes a moment; saying "no such account" took none, so a
+// stopwatch could tell which addresses have one. Now both take the same time.
+const NOBODY = bcrypt.hashSync(randomToken(), 12)
 async function verifyPassword(user, password) {
-  if (!user || !user.password_hash) return false
+  if (!user || !user.password_hash) { await bcrypt.compare(String(password || ''), NOBODY); return false }
   return bcrypt.compare(String(password || ''), user.password_hash)
 }
 
 async function setPassword(userId, password) {
-  if (!password || password.length < 8) throw new Error('Password must be at least 8 characters')
+  if (typeof password !== 'string' || password.length < 8) throw new Error('Password must be at least 8 characters')
+  const who = await findUserById(userId)
+  if (who?.role === 'staff' && password.length < 10) throw new Error('Back office passwords need at least 10 characters')
   const hash = await hashPassword(password)
+  // The copy the Admin login can look up is of the old one
+  await db.query('delete from staff_passwords where user_id = $1', [userId])
   await db.query('update app_users set password_hash = $1 where id = $2', [hash, userId])
   // Changing a password signs every other device out — the point of changing it.
   await endAllSessions(userId)
@@ -208,6 +219,17 @@ async function consumeVerificationToken(token) {
 
 const isConfirmed = user => Boolean(user && user.confirmed_at)
 
+// Who a token belongs to right now, or null. The signature only proves we issued
+// it once; the row says whether it still means anything.
+async function whoIs(token) {
+  let claims
+  try { claims = jwt.verify(token, SECRET, { issuer: 'bricksandjoy' }) } catch { return null }
+  const user = await findUserById(claims.sub)
+  if (!user) return null
+  const validFrom = user.tokens_valid_from ? new Date(user.tokens_valid_from).getTime() / 1000 : 0
+  return claims.iat && claims.iat < validFrom ? null : user
+}
+
 // ── "who is asking" ─────────────────────────────────────────────────────────
 // Runs on every request. A missing or expired token is not an error: it just
 // means the caller is anonymous, which is a perfectly ordinary thing to be on
@@ -219,27 +241,12 @@ async function identify(req, _res, next) {
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : null
   if (!token) return next()          // the shop is public; anonymous is normal
 
-  let claims
+  // Expired, forged, signed out everywhere, or a deleted account: all treated as
+  // anonymous. The shim sees the 401 that follows on a protected call and
+  // refreshes. One lookup by primary key, only for requests that carry a token.
   try {
-    claims = jwt.verify(token, SECRET, { issuer: 'bricksandjoy' })
-  } catch {
-    // Expired or forged — treated as anonymous. The shim sees the 401 that
-    // follows on a protected call and refreshes.
-    return next()
-  }
-
-  // A signature alone only proves we issued this token once, not that it still
-  // means anything. The account may have been signed out everywhere, had its
-  // password changed, lost the staff role, or been deleted since — and the
-  // token would say none of it. So the row is read, and it is the row that
-  // decides. One lookup by primary key, and only for requests that actually
-  // carry a token.
-  try {
-    const user = await findUserById(claims.sub)
-    if (!user) return next()                       // deleted account
-
-    const validFrom = user.tokens_valid_from ? new Date(user.tokens_valid_from).getTime() / 1000 : 0
-    if (claims.iat && claims.iat < validFrom) return next()   // issued before a sign-out-everywhere
+    const user = await whoIs(token)
+    if (!user) return next()
 
     req.auth = {
       // The role comes from the row, not the token, so losing staff takes
@@ -247,6 +254,7 @@ async function identify(req, _res, next) {
       role: user.role === 'staff' ? 'staff' : 'customer',
       userId: user.id,
       email: user.email || null,
+      admin: user.role === 'staff' && !!user.is_admin,
     }
   } catch (e) {
     // The database is the thing that says who you are. If it cannot answer,
@@ -268,6 +276,6 @@ module.exports = {
   findUserByEmail, findUserById, createUser, verifyPassword, setPassword,
   createResetToken, consumeResetToken,
   createVerificationToken, consumeVerificationToken, isConfirmed, VERIFY_TTL_HOURS,
-  identify, requireStaff, requireUser,
+  whoIs, identify, requireStaff, requireUser,
   ACCESS_TTL_SECONDS, RESET_TTL_MINUTES,
 }

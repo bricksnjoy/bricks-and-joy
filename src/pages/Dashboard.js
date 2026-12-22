@@ -158,6 +158,8 @@ function TrendLine({ data, valueKey, seriesLabel, format }) {
 }
 
 export default function Dashboard() {
+  const [user, setUser] = useState(null)
+  useEffect(() => { supabase.auth.getUser().then(({ data }) => setUser(data?.user || null)) }, [])
   const [stats, setStats] = useState(null)
   const [lowStock, setLowStock] = useState([])
   const [recentOrders, setRecentOrders] = useState([])
@@ -296,6 +298,7 @@ export default function Dashboard() {
 
   if (loading) return <Spinner />
 
+  const me = user?.user_metadata || {}
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
@@ -415,7 +418,8 @@ export default function Dashboard() {
       {/* Header */}
       <div style={{ marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 10 }}>
         <div>
-          <h1 style={{ fontSize: 26, fontWeight: 800, margin: 0, color: '#0d1b2a', letterSpacing: '-0.6px' }}>{greeting}</h1>
+          <h1 style={{ fontSize: 26, fontWeight: 800, margin: 0, color: '#0d1b2a', letterSpacing: '-0.6px' }}>{me.short_name ? `Welcome ${me.short_name}` : greeting}</h1>
+          {me.title && <p style={{ margin: '3px 0 0', color: '#77706a', fontSize: 13, fontWeight: 600 }}>{me.title}</p>}
           <p style={{ margin: '4px 0 0', color: '#bbb', fontSize: 12, fontWeight: 500 }}>{today}</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

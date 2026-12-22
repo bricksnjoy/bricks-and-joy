@@ -234,6 +234,7 @@ router.use((err, _req, res, _next) => {
     return fail(res, 413, `That file is larger than ${Math.round(MAX_BYTES / 1024 / 1024)} MB`)
   }
   console.error('[storage]', err?.message || err)
+  if (res.headersSent) return res.end()
   return fail(res, 500, 'Upload failed')
 })
 

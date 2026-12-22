@@ -7,6 +7,7 @@ import { Check, Copy, ExternalLink, Eye, EyeOff, Link2, MessageSquare, Star, Tra
 import { supabase } from '../lib/supabase'
 import { Badge, Button, Card, Input, Modal } from './UI'
 import { picsOf } from '../shop/reviews'
+import { webLink } from '../lib/webLink'
 
 const LINK_DAYS = 90   // the server stops accepting a link after this (routes/shop.js)
 const heading = { fontSize: 14, fontWeight: 700, margin: '0 0 4px', display: 'flex', alignItems: 'center', gap: 7 }
@@ -127,7 +128,7 @@ export default function ReviewsTab({ toast, origin }) {
               const off = (r.hidden_photos || []).includes(u)
               return (
                 <div key={u} style={{ width: 170 }}>
-                  <a href={u} target="_blank" rel="noreferrer" title="Open full size"><img src={u} alt="" style={{ width: 170, height: 212, objectFit: 'cover', borderRadius: 10, display: 'block', background: '#f4f1ec', opacity: off ? 0.35 : 1 }} /></a>
+                  <a href={webLink(u)} target="_blank" rel="noreferrer" title="Open full size"><img src={u} alt="" style={{ width: 170, height: 212, objectFit: 'cover', borderRadius: 10, display: 'block', background: '#f4f1ec', opacity: off ? 0.35 : 1 }} /></a>
                   {(picsOf(r).length > 1 || off) && (
                     <Button variant="ghost" size="sm" style={{ width: '100%', marginTop: 6, justifyContent: 'center' }} onClick={() => hidePic(r, u)}>{off ? <><Eye size={13} /> Show picture</> : <><EyeOff size={13} /> Hide picture</>}</Button>
                   )}

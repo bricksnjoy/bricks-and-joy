@@ -18,7 +18,7 @@
 // header component reads it unchanged.
 
 const { WebSocketServer } = require('ws')
-const jwt = require('jsonwebtoken')
+const { whoIs } = require('./auth')
 
 // channel name -> Map(presence key -> { meta, sockets:Set })
 const channels = new Map()
@@ -68,22 +68,15 @@ function attach(server, { path = '/realtime' } = {}) {
     // away at the handshake with a 401 and never becomes a socket at all.
     verifyClient(info, done) {
       const token = new URL(info.req.url, 'http://x').searchParams.get('token')
-      try {
-        const claims = jwt.verify(token, process.env.JWT_SECRET, { issuer: 'bricksandjoy' })
-
-        // A valid token is not enough, which is what this used to settle for.
-        // Anyone can hold one: signing up on the shop is free and instant. And
-        // the channel name is in the front-end bundle, so it is not a secret
-        // either. A shopper could therefore sit and watch which colleague was
-        // on which back-office page, with their name and email beside it.
-        // Only the back office belongs in here.
-        if (claims.role !== 'staff') return done(false, 403, 'Forbidden')
-
-        info.req.claims = claims
+      // A valid token is not enough: any shopper can hold one, and one handed
+      // out before somebody lost their access would still verify. So the account
+      // is looked up, and only staff, as of now, may listen.
+      whoIs(token).then(user => {
+        if (!user) return done(false, 401, 'Unauthorized')
+        if (user.role !== 'staff') return done(false, 403, 'Forbidden')
+        info.req.claims = { sub: user.id, email: user.email }
         done(true)
-      } catch {
-        done(false, 401, 'Unauthorized')
-      }
+      }).catch(() => done(false, 401, 'Unauthorized'))
     },
   })
 

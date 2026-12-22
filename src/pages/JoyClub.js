@@ -8,6 +8,7 @@ import { TierBrick, tierLook } from '../shop/tiers'
 import { REGION_NAMES } from '../shop/account'
 import { PageHeader, Card, Button, Input, Select, Badge, Spinner, Modal, useToast, Toasts } from '../components/UI'
 import { Search, RefreshCw, Gift, Check, X, Users, Image, BarChart2, Settings2, Power } from 'lucide-react'
+import { webLink } from '../lib/webLink'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const mvr = n => `MVR ${(Number(n) || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`
@@ -255,7 +256,7 @@ function MemberReviews({ id }) {
       <div style={{ border: '1px solid #f0ebe3', borderRadius: 10, marginBottom: 16 }}>
         {list.map(r => (
           <div key={r.id} style={{ display: 'flex', gap: 12, padding: '10px 12px', borderTop: '1px solid #f5f1ea', fontSize: 12.5 }}>
-            {r.photo_url && <a href={r.photo_url} target="_blank" rel="noreferrer"><img src={r.photo_url} alt="" style={{ width: 64, height: 80, objectFit: 'cover', borderRadius: 8, display: 'block' }} /></a>}
+            {r.photo_url && <a href={webLink(r.photo_url)} target="_blank" rel="noreferrer"><img src={r.photo_url} alt="" style={{ width: 64, height: 80, objectFit: 'cover', borderRadius: 8, display: 'block' }} /></a>}
             <div style={{ minWidth: 0 }}>
               <b>{r.product || 'A toy'}</b> <span style={{ color: '#FFA500' }}>{'★'.repeat(r.rating)}</span>
               <div style={{ color: '#77706a' }}>{day(r.created_at)} · {!r.approved ? 'waiting for approval' : r.hidden ? 'hidden' : 'on the shop'}</div>
@@ -288,7 +289,7 @@ function Photos({ toast, onCount }) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12 }}>
           {list.map(x => (
             <div key={x.id} style={{ border: '1px solid #f0ebe3', borderRadius: 12, overflow: 'hidden' }}>
-              <a href={x.photo_url} target="_blank" rel="noreferrer"><img src={x.photo_url} alt="" style={{ width: '100%', height: 200, objectFit: 'cover', display: 'block', background: '#f4f1ec' }} /></a>
+              <a href={webLink(x.photo_url)} target="_blank" rel="noreferrer"><img src={x.photo_url} alt="" style={{ width: '100%', height: 200, objectFit: 'cover', display: 'block', background: '#f4f1ec' }} /></a>
               <div style={{ padding: 10, fontSize: 12.5 }}>
                 <b>{x.name || x.phone}</b> · {day(x.created_at)}
                 {x.kind === 'review' && (

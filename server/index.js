@@ -18,6 +18,7 @@ const express = require('express')
 const cors = require('cors')
 const rateLimit = require('express-rate-limit')
 
+require('./lib/asyncGuard')
 const db = require('./db')
 const { identify } = require('./auth')
 const realtime = require('./realtime')
@@ -103,6 +104,7 @@ app.use('/api/functions', require('./routes/functions'))
 app.use('/api/shop',      require('./routes/shop'))
 app.use('/api/visits',    require('./routes/visits'))
 app.use('/api/loyalty', require('./routes/loyalty'))
+app.use('/api/staff',     require('./routes/staff'))
 
 app.get('/api/health', async (_req, res) => {
   try {
@@ -121,8 +123,9 @@ app.use('/api', (_req, res) => res.status(404).json({ data: null, error: { messa
 // eslint-disable-next-line no-unused-vars
 app.use('/api', (err, _req, res, _next) => {
   console.error('[api]', err?.stack || err?.message || err)
-  const status = /not allowed/i.test(err?.message || '') ? 403 : 500
-  res.status(status).json({ data: null, error: { message: status === 403 ? err.message : 'Something went wrong on the server' } })
+  if (res.headersSent) return res.end()
+  const status = /not allowed/i.test(err?.message || '') ? 403 : err?.status >= 400 && err.status < 500 ? err.status : 500
+  res.status(status).json({ data: null, error: { message: status === 403 ? err.message : status < 500 ? 'That request could not be read' : 'Something went wrong on the server' } })
 })
 
 // ── search engines ──────────────────────────────────────────────────────────
@@ -168,6 +171,7 @@ async function main() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set (see server/.env.example)')
 
   await db.loadSchema()      // must succeed: every query is checked against it
+  await require('./lib/staffAccounts').setup().catch(e => console.error('[staff] could not set up the accounts:', e.message))
   realtime.attach(server)
   cronJobs.start()
 

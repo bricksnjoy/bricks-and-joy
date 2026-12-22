@@ -35,7 +35,10 @@ const missingColumn = (table, col) =>
 // ── select list ─────────────────────────────────────────────────────────────
 // Accepts "*", "id, name", or a supabase embed like "*, suppliers(name)".
 // Returns the SQL fragment plus any joins the embed needs.
-function buildSelectList(table, columns) {
+// `mayRead` says which other tables this caller may pull in alongside. Without
+// it, any table with a link to app_users was a way to read everyone's password
+// hash. `hide` names columns this caller must not see, filter or sort by.
+function buildSelectList(table, columns, { mayRead = () => false, hide = null } = {}) {
   const raw = (columns == null || columns === '') ? '*' : String(columns)
   const base = db.quote(table)
   const parts = splitTopLevel(raw)
@@ -47,7 +50,7 @@ function buildSelectList(table, columns) {
     const embed = part.match(/^([a-z_][a-z0-9_]*)\s*\((.*)\)$/i)
     if (embed) {
       const [, relation, inner] = embed
-      if (!db.hasTable(relation)) {
+      if (!db.hasTable(relation) || !mayRead(relation)) {
         throw new QueryError(`Could not find a relationship between '${table}' and '${relation}'`, { code: 'PGRST200' })
       }
       const fk = db.foreignKey(table, relation)
@@ -72,10 +75,14 @@ function buildSelectList(table, columns) {
       continue
     }
 
-    if (part === '*') { pieces.push(`${base}.*`); continue }
+    if (part === '*') {
+      if (hide) pieces.push(...[...db.columnsOf(table)].filter(c => !hide.includes(c)).map(c => `${base}.${db.quote(c)}`))
+      else pieces.push(`${base}.*`)
+      continue
+    }
 
     const col = part.replace(/^"|"$/g, '')
-    if (!db.hasColumn(table, col)) throw missingColumn(table, col)
+    if (!db.hasColumn(table, col) || hide?.includes(col)) throw missingColumn(table, col)
     pieces.push(`${base}.${db.quote(col)}`)
   }
 
@@ -128,7 +135,7 @@ function buildWhere(table, filters, params) {
       throw new QueryError(`Unsupported value for is(): ${String(value)}`, { code: 'PGRST100' })
     }
 
-    const build = FILTER_SQL[op]
+    const build = Object.hasOwn(FILTER_SQL, op) ? FILTER_SQL[op] : null
     if (!build) throw new QueryError(`Unsupported filter '${op}'`, { code: 'PGRST100' })
 
     if (op === 'in') {
@@ -240,12 +247,19 @@ function compile(q, opts = {}) {
 
   const params = []
   const base = db.quote(table)
+  if (q.filters != null && !Array.isArray(q.filters)) throw new QueryError('filters must be a list', { code: 'PGRST100' })
+  if (q.order != null && !Array.isArray(q.order)) throw new QueryError('order must be a list', { code: 'PGRST100' })
+  for (const x of [...(q.filters || []), ...(q.order || [])]) {
+    if (!x || typeof x !== 'object') throw new QueryError('Bad filter or order', { code: 'PGRST100' })
+    const col = Array.isArray(x) ? (q.filters || []).includes(x) ? x[1] : x[0] : x.column
+    if (opts.hide?.includes(col)) throw missingColumn(table, col)
+  }
   const wantsRows = op === 'select' || q.returning !== false
 
   // A select list is needed for `returning` too, but embeds cannot be joined
   // onto a returning clause, so writes only ever return their own columns.
   const selectList = op === 'select'
-    ? buildSelectList(table, q.columns)
+    ? buildSelectList(table, q.columns, opts)
     : { list: writeReturningList(table, q.columns), joins: [] }
 
   if (op === 'select') {
@@ -276,7 +290,9 @@ function compile(q, opts = {}) {
       const updatable = keys.filter(k => !conflict.includes(k))
       text += ` on conflict (${conflict.map(c => db.quote(c)).join(', ')}) `
       text += updatable.length
-        ? `do update set ${updatable.map(k => `${db.quote(k)} = excluded.${db.quote(k)}`).join(', ')}`
+        ? `do update set ${updatable.map(k => `${db.quote(k)} = excluded.${db.quote(k)}`).join(', ')}${
+          // only ever over the caller's own row, whatever the conflict was on
+          locked ? ` where ${base}.${db.quote(locked.column)} = excluded.${db.quote(locked.column)}` : ''}`
         : 'do nothing'
     }
 

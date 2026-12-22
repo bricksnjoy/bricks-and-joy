@@ -12,7 +12,8 @@ const { FUNCTIONS } = require('../policies')
 const router = express.Router()
 
 router.post('/:name', async (req, res) => {
-  const spec = FUNCTIONS[req.params.name]
+  // hasOwn: 'constructor' and friends exist on every object and are not functions of ours
+  const spec = Object.hasOwn(FUNCTIONS, req.params.name) ? FUNCTIONS[req.params.name] : null
   if (!spec) {
     return res.status(404).json({ data: null, error: { message: `Function '${req.params.name}' is not available`, code: 'PGRST202' } })
   }

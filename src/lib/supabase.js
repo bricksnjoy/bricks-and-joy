@@ -605,6 +605,12 @@ export const supabase = {
     summary: days => apiFetch(`/visits/summary?days=${encodeURIComponent(days)}`, { method: 'GET' }),
   },
 
+  // Back-office logins (server/routes/staff.js)
+  staff: {
+    get: () => apiFetch('/staff', { method: 'GET' }),
+    post: (path, body = {}) => apiFetch(`/staff/${path}`, { body }),
+  },
+
   // The Joy Club (server/routes/loyalty.js): get(path) reads, post(path, body) writes
   loyalty: {
     get: path => apiFetch(`/loyalty/${path}`, { method: 'GET' }),

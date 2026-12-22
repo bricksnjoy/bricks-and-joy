@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Make a back-office account.
 //
-// This is the only way a staff account comes into existence. Signing up on the
+// Apart from the company logins made once at start-up (lib/staffAccounts.js), this
+// is the only way a staff account comes into existence. Signing up on the
 // shop always creates a customer, so nobody can give themselves the back office
 // by filling in a form — they need a shell on this server.
 //
@@ -49,8 +50,8 @@ async function main() {
     console.error('Those did not match. Nothing was changed.')
     process.exit(1)
   }
-  if (password.length < 8) {
-    console.error('Use at least 8 characters. Nothing was changed.')
+  if (password.length < 10) {
+    console.error('Use at least 10 characters. Nothing was changed.')
     process.exit(1)
   }
 

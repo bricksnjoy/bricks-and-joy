@@ -39,6 +39,7 @@ router.post('/query', async (req, res) => {
   const needed = op === 'upsert' ? ['insert', 'update'] : [op]
   let locked = null
   let guard = null
+  let hide = null
   for (const need of needed) {
     const verdict = authorize(table, need, role, userId)
     if (!verdict.ok) {
@@ -46,6 +47,7 @@ router.post('/query', async (req, res) => {
     }
     if (verdict.force) locked = verdict.force
     if (verdict.guard) guard = verdict.guard
+    if (verdict.hide) hide = verdict.hide
   }
 
   // An embed — select('*, products(*)') — joins a second table into the reply.
@@ -69,7 +71,7 @@ router.post('/query', async (req, res) => {
 
   let sql
   try {
-    sql = compile(query, { locked, guard })
+    sql = compile(query, { locked, guard, hide, mayRead: t => authorize(t, 'select', role, userId).ok })
   } catch (e) {
     if (e instanceof QueryError) return fail(res, e.status, e.message, e.code, e.details, e.hint)
     throw e

@@ -8,6 +8,7 @@ const express = require('express')
 const rateLimit = require('express-rate-limit')
 const db = require('../db')
 const L = require('../lib/loyalty')
+const { isShopperPhoto } = require('../lib/r2')
 
 const router = express.Router()
 
@@ -93,7 +94,7 @@ router.post('/showcase', limit, async (req, res) => {
     if (!rows[0]) throw new L.Refusal('Join first', 404)
     const url = text(req.body?.photo_url, 500)
     // Only a picture this site stored, never an address somebody typed
-    if (!/\/web-[0-9a-f-]{36}\.(jpg|png|webp|heic|heif|avif|gif)$/i.test(url)) throw new L.Refusal('Upload a photo of your build')
+    if (!isShopperPhoto(url)) throw new L.Refusal('Upload a photo of your build')
     const waiting = await db.query(`select count(*)::int as n from loyalty_submissions where member_id = $1 and status = 'pending'`, [rows[0].id])
     if (waiting.rows[0].n >= 5) throw new L.Refusal('You have 5 photos waiting already — we will look at them soon')
     await db.query(
@@ -107,7 +108,6 @@ router.post('/showcase', limit, async (req, res) => {
 // and delivered. It waits for staff (Back office → Website → Reviews); points
 // come once it is published. Every published review, photo and all, may be
 // shown on the shop's page: that is what a review is for.
-const PHOTO_RE = /\/web-[0-9a-f-]{36}\.(jpg|png|webp|heic|heif|avif|gif)$/i
 router.get('/reviews', async (req, res) => {
   try {
     const uid = signedIn(req)
@@ -128,7 +128,7 @@ router.post('/review', limit, async (req, res) => {
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new L.Refusal('Pick 1 to 5 stars')
     const photo = text(b.photo_url, 500)
     // Only a picture this site stored, never an address somebody typed
-    if (!PHOTO_RE.test(photo)) throw new L.Refusal('Take a picture of the final product')
+    if (!isShopperPhoto(photo)) throw new L.Refusal('Take a picture of the final product')
     const { rows: [o] } = await db.query(
       `select o.id, o.product_id, o.status, o.payment_status, c.name
          from orders o left join customers c on c.id = o.customer_id

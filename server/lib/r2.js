@@ -96,4 +96,15 @@ async function list(prefix = '', token) {
 const SAFE_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
 const isSafeKey = k => typeof k === 'string' && SAFE_KEY.test(k) && !k.includes('..')
 
-module.exports = { r2, configured, publicUrl, put, get, exists, remove, list, isSafeKey, BUCKET }
+// Is this address a picture a shopper uploaded here? The name has to be one our
+// upload endpoint gives out AND the whole address has to be ours. Checking only
+// how it ended let "javascript:…//web-<id>.jpg" through, which staff would then
+// have clicked on as a photo, from inside the back office.
+const SHOPPER_PHOTO = /^web-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif|heic|heif|avif)$/i
+function isShopperPhoto(url) {
+  if (typeof url !== 'string') return false
+  const key = url.split('/').pop()
+  return SHOPPER_PHOTO.test(key) && publicUrl(key) === url
+}
+
+module.exports = { isShopperPhoto, r2, configured, publicUrl, put, get, exists, remove, list, isSafeKey, BUCKET }
