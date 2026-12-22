@@ -48,6 +48,7 @@ function start() {
     // anyone after three.
     const v = await db.query("delete from site_events where at < now() - interval '13 months'")
     const c = await db.query("delete from site_carts where updated_at < now() - interval '90 days'")
+    await db.query("delete from site_wishlists where seen_at < now() - interval '90 days'")
     return { sessions: s.rowCount, resets: r.rowCount, events: v.rowCount, carts: c.rowCount }
   }), { timezone: TZ })
 

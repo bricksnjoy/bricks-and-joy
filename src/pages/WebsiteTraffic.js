@@ -4,14 +4,14 @@ import { PageHeader, Card, MetricCard, Spinner, Button, useToast, Toasts } from 
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
 import {
   Users, Eye, ShoppingBag, Percent, RefreshCw, Search, ShoppingCart, Smartphone, Gauge,
-  AlertTriangle, Check, Trash2, CheckCircle2, AlertCircle, XCircle, Radio,
+  AlertTriangle, Check, Trash2, CheckCircle2, AlertCircle, XCircle, Radio, Heart,
 } from 'lucide-react'
 
 // Website Traffic: who visits the shop, what they look at, and where they drop
 // off. The numbers come from server/routes/visits.js, which collects them from
 // the shop as people browse (src/lib/visits.js). Nobody is named — a visitor
 // is a random id their browser made up — except a signed-in shopper's own
-// abandoned cart, which shows their account so somebody can follow up.
+// cart and wishlist, which show their account so somebody can follow up.
 
 const ORANGE = '#FFA500'
 const INK = '#0d1b2a'
@@ -145,6 +145,7 @@ export default function WebsiteTraffic() {
   const [sortBy, setSortBy] = useState('views')
   const [showAllToys, setShowAllToys] = useState(false)
   const [cartTab, setCartTab] = useState('all')
+  const [wishTab, setWishTab] = useState('all')
   const toast = useToast()
 
   async function load(d = days) {
@@ -462,6 +463,51 @@ export default function WebsiteTraffic() {
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+            </>
+          )
+        })()}
+      </Card>
+
+      <Card style={{ marginBottom: 18 }}>
+        <SectionHead icon={Heart} title="Wishlists"
+          note="The toys each shopper has saved, for everybody who has been on the shop in this period. Members are in the Joy Club; customers have signed in or ordered before; everyone else is a guest." />
+        {(() => {
+          const all = (data.wishlists || []).map(w => ({ ...w, kind: !w.who ? 'guest' : w.who.member ? 'member' : 'customer' }))
+          if (!all.length) return <Empty>No wishlists in this period.</Empty>
+          const count = k => all.filter(w => w.kind === k).length
+          const shown = wishTab === 'all' ? all : all.filter(w => w.kind === wishTab)
+          return (
+            <>
+              <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
+                {[['all', `All · ${all.length}`], ['member', `Members · ${count('member')}`], ['customer', `Customers · ${count('customer')}`], ['guest', `Guests · ${count('guest')}`]].map(([k, label]) => (
+                  <button key={k} onClick={() => setWishTab(k)} aria-pressed={wishTab === k}
+                    style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid ' + (wishTab === k ? INK : '#e4e1dc'), background: wishTab === k ? INK : '#fff', color: wishTab === k ? '#fff' : '#556', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {shown.length === 0 ? <Empty>None in this period.</Empty> : (
+                <div style={{ maxHeight: 620, overflowY: 'auto' }}>
+                  {shown.map(w => (
+                    <div key={w.key} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 18px', padding: '13px 4px', borderTop: '1px solid #f3f1ed', fontSize: 13 }}>
+                      <div style={{ flex: '0 1 230px', minWidth: 190 }}>
+                        <Who who={w.who} device={w.device} source={w.source} />
+                        {w.kind === 'member' && <div style={{ fontSize: 11.5, fontWeight: 700, color: '#6a1b9a', marginTop: 2 }}>Joy Club member</div>}
+                        <div style={{ fontSize: 11.5, color: MUTED, marginTop: 4 }}>{many(w.items.length, 'toy')} · changed {ago(w.updated_at)}</div>
+                      </div>
+                      <div style={{ flex: '1 1 300px', display: 'flex', flexWrap: 'wrap', gap: 8, alignContent: 'flex-start' }}>
+                        {w.items.map(i => (
+                          <a key={i.id} href={`/product/${i.id}`} target="_blank" rel="noreferrer"
+                            style={{ display: 'flex', alignItems: 'center', gap: 9, maxWidth: 240, padding: '5px 12px 5px 5px', border: '1px solid #ece9e4', borderRadius: 10, background: '#fff', color: INK, textDecoration: 'none' }}>
+                            {i.photo ? <img src={i.photo} alt="" loading="lazy" style={{ width: 42, height: 42, objectFit: 'contain', flexShrink: 0 }} /> : <span style={{ width: 42, height: 42, borderRadius: 7, background: '#f4f1ec', flexShrink: 0 }} />}
+                            <span style={{ minWidth: 0, lineHeight: 1.35 }}>{i.name}{i.sold_out && <span style={{ display: 'block', fontSize: 11, fontWeight: 700, color: '#c0392b' }}>Sold out</span>}</span>
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </>

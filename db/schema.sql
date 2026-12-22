@@ -1867,3 +1867,15 @@ create index if not exists product_reviews_member_idx on product_reviews (member
 -- The email a customer gives with a review sent through a link. Never shown on the
 -- shop: it is how staff see that the reviewer has since become a member.
 alter table product_reviews add column if not exists author_email text;
+
+-- Each shopper's wishlist as it stands, for the back office's Website Traffic
+-- page. One row per browser; the ids are the same made-up ones as site_events.
+create table if not exists site_wishlists (
+  visitor    text primary key,
+  user_id    uuid references app_users(id) on delete set null,   -- once signed in
+  items      jsonb not null default '[]'::jsonb,                 -- product ids, newest last
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),                 -- last time it changed
+  seen_at    timestamptz not null default now()                  -- last time the shopper was here
+);
+create index if not exists site_wishlists_seen_idx on site_wishlists(seen_at desc);

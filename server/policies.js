@@ -134,6 +134,7 @@ const TABLES = {
   // with or cleared, the same as security reports.
   site_events:           { select: STAFF, insert: [], update: [], delete: [] },
   site_carts:            { select: STAFF, insert: [], update: [], delete: STAFF },
+  site_wishlists:        { select: STAFF, insert: [], update: [], delete: STAFF },
   site_errors:           { select: STAFF, insert: [], update: STAFF, delete: STAFF },
 
   // ── Shop ─────────────────────────────────────────────────────────────────

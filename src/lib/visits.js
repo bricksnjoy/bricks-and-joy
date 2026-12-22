@@ -160,6 +160,22 @@ export function syncCart(cart) {
   cartTimer = setTimeout(() => push({ t: 'cart', cart: cartToken(), items }), first ? 0 : 1500)
 }
 
+// The wishlist as it stands. Sent on each visit too, which is what tells the
+// back office that its shopper is still coming back.
+let wishTimer = null
+let lastWish = null
+export function syncWishlist(ids) {
+  if (!counting()) return
+  const items = (ids || []).slice(-100)
+  const key = JSON.stringify(items)
+  const first = lastWish === null
+  if (key === lastWish) return
+  lastWish = key
+  if (first && !items.length) return
+  clearTimeout(wishTimer)
+  wishTimer = setTimeout(() => push({ t: 'wishlist', items }), first ? 0 : 1500)
+}
+
 // An order went through: tie the cart to it, and start a fresh cart id.
 export function trackPurchase(invoice, total) {
   push({ t: 'purchase', cart: cartToken(), term: invoice, n: total })

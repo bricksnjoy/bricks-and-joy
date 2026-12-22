@@ -35,7 +35,7 @@ const errorLimit = rateLimit({
 // that as JSON too.
 const parse = express.json({ type: ['application/json', 'text/plain'], limit: '32kb' })
 
-const TYPES = new Set(['view', 'product', 'add', 'checkout', 'purchase', 'search', 'wish', 'perf', 'cart'])
+const TYPES = new Set(['view', 'product', 'add', 'checkout', 'purchase', 'search', 'wish', 'perf', 'cart', 'wishlist'])
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ID = /^[a-z0-9]{8,40}$/i
 
@@ -102,6 +102,7 @@ router.post('/', noteLimit, parse, async (req, res) => {
     if (!type) continue
     try {
       if (type === 'cart') { await saveCart(visitor, e, userId); continue }
+      if (type === 'wishlist') { await saveWishlist(visitor, e, userId); continue }
       const path = text(e.p, 200)
       const productId = UUID.test(e.id || '') ? e.id : null
       const source = type === 'view' && e.first ? sourceOf(e.utm, e.ref, ownHost) : null
@@ -148,6 +149,22 @@ async function saveCart(visitor, e, userId) {
                user_id = coalesce(excluded.user_id, site_carts.user_id)
          where not site_carts.ordered`,
     [token, visitor, UUID.test(userId || '') ? userId : null, JSON.stringify(items), value])
+}
+
+// The wishlist as it stands now; an emptied one is deleted.
+async function saveWishlist(visitor, e, userId) {
+  const items = [...new Set((Array.isArray(e.items) ? e.items : []).slice(0, 100).filter(i => UUID.test(i || '')))]
+  if (!items.length) {
+    await db.query('delete from site_wishlists where visitor = $1', [visitor])
+    return
+  }
+  await db.query(
+    `insert into site_wishlists (visitor, user_id, items) values ($1, $2, $3)
+     on conflict (visitor) do update
+           set items = excluded.items, seen_at = now(),
+               updated_at = case when excluded.items = site_wishlists.items then site_wishlists.updated_at else now() end,
+               user_id = coalesce(excluded.user_id, site_wishlists.user_id)`,
+    [visitor, userId, JSON.stringify(items)])
 }
 
 // ── something broke in a visitor's browser ──────────────────────────────────
@@ -219,18 +236,24 @@ async function identities(visitors) {
   const ids = [...new Set(visitors.filter(Boolean))]
   if (!ids.length) return new Map()
   const { rows } = await db.query(
-    `select distinct on (visitor) visitor, name, email, phone, how from (
+    `select distinct on (visitor) visitor, name, email, phone, how, user_id,
+            exists (select 1 from loyalty_members m where not m.closed
+                      and (m.user_id = x.user_id or m.phone = right(regexp_replace(x.phone, '\\D', '', 'g'), 7))) as member from (
        select e.visitor, u.full_name as name, u.email::text as email, null::text as phone,
-              'Signed in' as how, e.at
+              'Signed in' as how, e.at, u.id as user_id
          from site_events e join app_users u on u.id = e.user_id
         where e.visitor = any($1) and e.user_id is not null
        union all
-       select c.visitor, u.full_name, u.email::text, null, 'Signed in', c.updated_at
+       select c.visitor, u.full_name, u.email::text, null, 'Signed in', c.updated_at, u.id
          from site_carts c join app_users u on u.id = c.user_id
         where c.visitor = any($1)
        union all
+       select w.visitor, u.full_name, u.email::text, null, 'Signed in', w.seen_at, u.id
+         from site_wishlists w join app_users u on u.id = w.user_id
+        where w.visitor = any($1)
+       union all
        select e.visitor, coalesce(cu.name, o.customer_name), cu.email, cu.phone,
-              'Ordered before (' || e.term || ')', e.at
+              'Ordered before (' || e.term || ')', e.at, null::uuid
          from site_events e
          join orders o on o.invoice_number = e.term
          left join customers cu on cu.id = o.customer_id
@@ -238,7 +261,7 @@ async function identities(visitors) {
      ) x
      order by visitor, (how = 'Signed in') desc, at desc`,
     [ids])
-  return new Map(rows.map(r => [r.visitor, { name: r.name, email: r.email, phone: r.phone, how: r.how }]))
+  return new Map(rows.map(r => [r.visitor, { name: r.name, email: r.email, phone: r.phone, how: r.how, user_id: r.user_id, member: r.member }]))
 }
 
 // ── the back office's report ────────────────────────────────────────────────
@@ -265,7 +288,7 @@ router.get('/summary', async (req, res) => {
              count(distinct session) filter (where type = 'product')::int as product_sessions
         from site_events where ${range}`
 
-    const [totals, previous, daily, products, pages, sources, devices, searches, carts, speed, slowPages, onNow, newVisitors, errors] = await Promise.all([
+    const [totals, previous, daily, products, pages, sources, devices, searches, carts, speed, slowPages, onNow, newVisitors, errors, wishRows] = await Promise.all([
       q(totalsSql(inRange)),
       q(totalsSql(`at >= now() - 2 * $1::interval and at < now() - $1::interval`)),
       q(`select to_char(at at time zone '${TZ}', 'YYYY-MM-DD') as day,
@@ -329,10 +352,19 @@ router.get('/summary', async (req, res) => {
            select visitor, min(at) as first from site_events group by visitor
          ) f where f.first >= now() - $1::interval`),
       q(`select * from site_errors order by acknowledged, last_seen desc limit 50`, []),
+      // Wishlists of everybody who has been on the shop in this period
+      q(`select w.visitor, w.updated_at, w.seen_at,
+                (select device from site_events e where e.visitor = w.visitor order by at desc limit 1) as device,
+                (select source from site_events e where e.visitor = w.visitor and source is not null order by at desc limit 1) as source,
+                (select json_agg(json_build_object('id', p.id, 'name', p.name, 'photo', p.photo_url, 'sold_out', coalesce(p.stock_qty, 0) <= 0) order by i.n desc)
+                   from jsonb_array_elements_text(w.items) with ordinality i(id, n) join products p on p.id::text = i.id) as items
+           from site_wishlists w
+          where w.seen_at >= now() - $1::interval
+          order by w.updated_at desc limit 200`),
     ])
 
     // Who they are, where the shop knows; and what is in each live visitor's cart
-    const who = await identities([...carts.map(c => c.visitor), ...onNow.map(v => v.visitor)])
+    const who = await identities([...carts.map(c => c.visitor), ...onNow.map(v => v.visitor), ...wishRows.map(w => w.visitor)])
     const openCart = new Map()
     for (const c of carts) if (!openCart.has(c.visitor)) openCart.set(c.visitor, c)
     for (const c of carts) { c.who = who.get(c.visitor) || null; delete c.visitor }
@@ -342,9 +374,26 @@ router.get('/summary', async (req, res) => {
       visitor: undefined,
     }))
 
+    // Somebody signed in on a phone and a computer has one wishlist here, not two
+    const wishlists = [], byUser = new Map()
+    for (const w of wishRows) {
+      if (!w.items?.length) continue
+      const { visitor, ...row } = w
+      row.key = visitor.slice(0, 8) + wishlists.length
+      row.who = who.get(visitor) || null
+      const same = row.who?.user_id && byUser.get(row.who.user_id)
+      if (same) {
+        for (const i of row.items) if (!same.items.some(x => x.id === i.id)) same.items.push(i)
+        if (row.seen_at > same.seen_at) same.seen_at = row.seen_at
+        continue
+      }
+      if (row.who?.user_id) byUser.set(row.who.user_id, row)
+      wishlists.push(row)
+    }
+
     res.json({
       data: {
-        days, totals: totals[0], previous: previous[0], daily, products, pages, sources, devices,
+        wishlists, days, totals: totals[0], previous: previous[0], daily, products, pages, sources, devices,
         searches, carts, speed, slowPages, live: nowList.length, onNow: nowList, newVisitors: newVisitors[0]?.n || 0, errors,
       },
       error: null,

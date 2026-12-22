@@ -9,7 +9,7 @@ import {
 import { Home, ByAge, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, UploadSlipPage, AccountPage, Wishlist, LISTS, PolicyPage } from './pages'
 import { ReviewLinkPage } from './reviews'
 import { POLICY_PAGES } from './policies'
-import { trackView, track, syncCart, measureSpeed, watchErrors } from '../lib/visits'
+import { trackView, track, syncCart, syncWishlist, measureSpeed, watchErrors } from '../lib/visits'
 // The 3D showroom and three.js load only when it is opened
 const Showroom = lazy(() => import('./Showroom'))
 
@@ -97,7 +97,7 @@ export default function Shop() {
     if (m) track('product', { id: m[1] })
   }, [loc.path])
   useEffect(() => { syncCart(cart) }, [cart])
-  useEffect(() => { writeWish(wishlist) }, [wishlist])
+  useEffect(() => { writeWish(wishlist); syncWishlist(wishlist) }, [wishlist])
   // Saving a toy sends a heart from the button up to the wishlist icon, so
   // it is plain where it went
   const wishRef = useRef(wishlist); wishRef.current = wishlist
