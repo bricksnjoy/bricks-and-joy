@@ -1584,7 +1584,9 @@ export function ShopStyles() {
     .sh-footer button, .sh-footer a{ color:rgba(255,241,218,.86); }
     .sh-footer button:hover, .sh-footer a:hover{ color:#fff; }
     .sh-btn, .sh-buy{ border-radius:999px; font-weight:600; }
-    .sh-btn-o, .sh-buy{ background:#FFE16B; color:#3D1414; box-shadow:none; }
+    .sh-btn-o, .sh-buy{ background:#CF4440; color:#fff; box-shadow:none; }
+    .sh-btn-o:hover, .sh-buy:hover{ background:#A8302D; }
+    .sh-card.sold .sh-buy, .sh-buy:disabled, .sh-buy:disabled:hover{ background:#EBCFB4; color:#6B3A3A; }
     .sh-buy:hover{ box-shadow:0 6px 16px rgba(61,20,20,.22); }
     .sh-btn-d{ background:#A94A4A; color:#FFF1DA; }
     .sh-btn-w{ background:#FFF1DA; color:#7E3434; }
