@@ -228,6 +228,8 @@ function Member({ id, rules, toast, onClose }) {
         </div>
       )}
 
+      <MemberReviews id={id} />
+
       <h4 style={{ margin: '0 0 8px', fontSize: 13 }}>History</h4>
       <div style={{ maxHeight: 260, overflowY: 'auto', border: '1px solid #f0ebe3', borderRadius: 10 }}>
         {s.history.map(h => (
@@ -239,6 +241,30 @@ function Member({ id, rules, toast, onClose }) {
         {s.history.length === 0 && <div style={{ padding: 12, color: '#999', fontSize: 13 }}>Nothing yet.</div>}
       </div>
     </Modal>
+  )
+}
+
+// What they have reviewed, from their account or connected from a review link
+function MemberReviews({ id }) {
+  const [list, setList] = useState([])
+  useEffect(() => { supabase.loyalty.get(`admin/member/${id}/reviews`).then(({ data }) => setList(data || [])) }, [id])
+  if (!list.length) return null
+  return (
+    <>
+      <h4 style={{ margin: '0 0 8px', fontSize: 13 }}>Reviews</h4>
+      <div style={{ border: '1px solid #f0ebe3', borderRadius: 10, marginBottom: 16 }}>
+        {list.map(r => (
+          <div key={r.id} style={{ display: 'flex', gap: 12, padding: '10px 12px', borderTop: '1px solid #f5f1ea', fontSize: 12.5 }}>
+            {r.photo_url && <a href={r.photo_url} target="_blank" rel="noreferrer"><img src={r.photo_url} alt="" style={{ width: 64, height: 80, objectFit: 'cover', borderRadius: 8, display: 'block' }} /></a>}
+            <div style={{ minWidth: 0 }}>
+              <b>{r.product || 'A toy'}</b> <span style={{ color: '#FFA500' }}>{'★'.repeat(r.rating)}</span>
+              <div style={{ color: '#77706a' }}>{day(r.created_at)} · {!r.approved ? 'waiting for approval' : r.hidden ? 'hidden' : 'on the shop'}</div>
+              {r.comment && <div style={{ marginTop: 4, overflowWrap: 'anywhere' }}>{r.comment}</div>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
   )
 }
 

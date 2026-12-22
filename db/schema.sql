@@ -1846,3 +1846,24 @@ create index if not exists review_requests_product_idx on review_requests (produ
 -- staff can publish the stars and pictures without the words.
 alter table product_reviews add column if not exists photos jsonb not null default '[]';
 alter table product_reviews add column if not exists hide_comment boolean not null default false;
+
+-- A review link keeps hold of the review it brought in, so the customer can open
+-- it again to read it and change it once (edited_at). A change waits for staff again.
+alter table review_requests add column if not exists review_id uuid references product_reviews(id) on delete set null;
+alter table product_reviews add column if not exists edited_at timestamptz;
+-- links used before this was kept: both rows were written in one transaction, so
+-- they carry the very same time
+update review_requests q set review_id = r.id
+  from product_reviews r
+ where q.review_id is null and q.used_at is not null
+   and r.product_id = q.product_id and r.created_at = q.used_at;
+
+-- Single pictures staff keep off the shop, and the Joy Club member a review
+-- belongs to when it came through a link (Back office → Website → Reviews).
+alter table product_reviews add column if not exists hidden_photos jsonb not null default '[]';
+alter table product_reviews add column if not exists member_id uuid references loyalty_members(id) on delete set null;
+create index if not exists product_reviews_member_idx on product_reviews (member_id) where member_id is not null;
+
+-- The email a customer gives with a review sent through a link. Never shown on the
+-- shop: it is how staff see that the reviewer has since become a member.
+alter table product_reviews add column if not exists author_email text;

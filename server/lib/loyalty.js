@@ -389,10 +389,10 @@ async function syncActions(L) {
       if (m.opt_in && await award(client, L, m, 'optin', 'optin', 'Said yes to updates')) awarded++
 
       // Approved reviews, up to the yearly limit
-      if (m.user_id && int(L.actions.review) > 0) {
+      if (int(L.actions.review) > 0) {
         const { rows: reviews } = await client.query(
           `select r.id from product_reviews r
-            where r.author_id = $1 and r.approved and r.created_at >= $2
+            where (r.author_id = $1 or (r.member_id = $3 and r.photo_url is not null)) and r.approved and r.created_at >= $2
               and not exists (select 1 from loyalty_ledger l where l.member_id = $3 and l.ref = 'review:' || r.id)
             order by r.created_at`, [m.user_id, m.joined_at, m.id])
         for (const r of reviews) {

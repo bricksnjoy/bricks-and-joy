@@ -3,9 +3,9 @@
 // (/api/shop/reviews), with the writer's first name and initial. Nothing shows
 // where there are none yet.
 
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Camera, Check, Star, X } from 'lucide-react'
+import { Camera, Check, ChevronLeft, ChevronRight, Images, Pencil, Star, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { uploadImage } from '../lib/uploadImage'
 import { ProductImage, Logo } from './core'
@@ -39,20 +39,47 @@ export const picsOf = r => (Array.isArray(r.photos) && r.photos.length ? r.photo
 
 const when = d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 
-// A picture of the finished build, opened big
-function Lightbox({ src, onClose }) {
+// A review's pictures, opened big: arrows, keys or a swipe go to the next one
+function Lightbox({ pics, onClose }) {
+  const [i, setI] = useState(0)
+  const n = pics.length, x0 = useRef(null), swiped = useRef(false)
+  const step = d => setI(k => (k + d + n) % n)
   useEffect(() => {
-    const k = e => e.key === 'Escape' && onClose()
+    const k = e => { if (e.key === 'Escape') onClose(); else if (n > 1 && e.key === 'ArrowRight') setI(v => (v + 1) % n); else if (n > 1 && e.key === 'ArrowLeft') setI(v => (v - 1 + n) % n) }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [onClose])
+  }, [onClose, n])
+  const up = e => {
+    const dx = x0.current == null ? 0 : e.changedTouches[0].clientX - x0.current
+    x0.current = null; swiped.current = Math.abs(dx) > 40
+    if (n > 1 && swiped.current) step(dx < 0 ? 1 : -1)
+  }
   // On the page itself, above the header, whatever the review sits inside
   return createPortal(
-    <div className="rv-lb" onClick={onClose} role="dialog" aria-label="Customer photo">
+    <div className="rv-lb" onClick={() => { if (swiped.current) swiped.current = false; else onClose() }} role="dialog" aria-modal="true" aria-label="Customer photos"
+      onTouchStart={e => { x0.current = e.touches[0].clientX; swiped.current = false }} onTouchEnd={up}>
       <style>{REVIEWS_CSS}</style>
       <button className="rv-lb-x" aria-label="Close"><X size={22} /></button>
-      <img src={src} alt="A customer's finished build" onClick={e => e.stopPropagation()} />
+      <img src={pics[i]} alt="A customer's finished build" onClick={e => e.stopPropagation()} />
+      {n > 1 && (
+        <>
+          <button className="rv-lb-go back" aria-label="Previous picture" onClick={e => { e.stopPropagation(); step(-1) }}><ChevronLeft size={26} /></button>
+          <button className="rv-lb-go fwd" aria-label="Next picture" onClick={e => { e.stopPropagation(); step(1) }}><ChevronRight size={26} /></button>
+          <span className="rv-lb-n">{i + 1} / {n}</span>
+        </>
+      )}
     </div>, document.body)
+}
+
+// The first picture, filling the card; how many more there are sits in its corner
+function CardPic({ r, className, onOpen }) {
+  const pics = picsOf(r)
+  return (
+    <button className={className} onClick={() => onOpen(pics)} aria-label={pics.length > 1 ? `Open the ${pics.length} photos` : 'Open the photo'}>
+      <img src={pics[0]} alt="" loading="lazy" />
+      {pics.length > 1 && <span className="rv-count"><Images size={14} /> +{pics.length - 1} more</span>}
+    </button>
+  )
 }
 
 // Under a toy
@@ -76,21 +103,16 @@ export function ProductReviews({ productId }) {
       <div className="rvp-list">
         {list.map(r => (
           <article key={r.id} className="rvp-card">
-            {picsOf(r)[0] && <button className="rvp-pic" onClick={() => setBig(picsOf(r)[0])} aria-label="Open the photo"><img src={picsOf(r)[0]} alt="" loading="lazy" /></button>}
+            {picsOf(r)[0] && <CardPic r={r} className="rvp-pic" onOpen={setBig} />}
             <div className="rvp-body">
               <Stars n={Number(r.rating)} />
               {r.comment && <p>{r.comment}</p>}
-              {picsOf(r).length > 1 && (
-                <div className="rvp-more">
-                  {picsOf(r).slice(1).map(u => <button key={u} onClick={() => setBig(u)} aria-label="Open the photo"><img src={u} alt="" loading="lazy" /></button>)}
-                </div>
-              )}
               <div className="rv-by"><b>{r.name}</b> · {when(r.created_at)} · <span className="rv-ok">Verified buyer</span></div>
             </div>
           </article>
         ))}
       </div>
-      {big && <Lightbox src={big} onClose={() => setBig(null)} />}
+      {big && <Lightbox pics={big} onClose={() => setBig(null)} />}
     </section>
   )
 }
@@ -108,10 +130,11 @@ export function HomeReviews({ navigate }) {
       <div className="rvh-row">
         {list.map(r => (
           <article key={r.id} className="rvh-card">
-            <button className="rvh-pic" onClick={() => r.photo_url ? setBig(r.photo_url) : navigate(`/product/${r.product_id}`)} aria-label={r.photo_url ? 'Open the photo' : r.product_name}>
-              {r.photo_url ? <img src={r.photo_url} alt="" loading="lazy" />
-                : <ProductImage src={r.product_photo} name={r.product_name} style={{ width: '100%', height: '100%', padding: '10%' }} />}
-            </button>
+            {picsOf(r)[0] ? <CardPic r={r} className="rvh-pic" onOpen={setBig} /> : (
+              <button className="rvh-pic" onClick={() => navigate(`/product/${r.product_id}`)} aria-label={r.product_name}>
+                <ProductImage src={r.product_photo} name={r.product_name} style={{ width: '100%', height: '100%', padding: '10%' }} />
+              </button>
+            )}
             <div className="rvh-body">
               <Stars n={Number(r.rating)} />
               {r.comment && <p>{r.comment}</p>}
@@ -121,7 +144,7 @@ export function HomeReviews({ navigate }) {
           </article>
         ))}
       </div>
-      {big && <Lightbox src={big} onClose={() => setBig(null)} />}
+      {big && <Lightbox pics={big} onClose={() => setBig(null)} />}
     </section>
   )
 }
@@ -136,18 +159,23 @@ export function ReviewLinkPage({ token }) {
   const [rating, setRating] = useState(0)
   const [comment, setComment] = useState('')
   const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
   const [pics, setPics] = useState([])
   const [adding, setAdding] = useState(0)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const [done, setDone] = useState(false)
+  const [editing, setEditing] = useState(false)
 
-  useEffect(() => {
-    supabase.shop('review-info', { token }).then(({ data, error }) => {
-      if (error || !data) setBad(error?.message || 'This link is not valid')
-      else setInfo(data)
-    })
-  }, [token])
+  const load = useCallback(() => supabase.shop('review-info', { token }).then(({ data, error }) => {
+    if (error || !data) setBad(error?.message || 'This link is not valid')
+    else setInfo(data)
+  }), [token])
+  useEffect(() => { load() }, [load])
+
+  function edit() {
+    const r = info.review
+    setRating(r.rating); setComment(r.comment); setPics(r.photos); setErr(''); setEditing(true); window.scrollTo(0, 0)
+  }
 
   async function add(files) {
     const list = Array.from(files || []).slice(0, MAX_PICS - pics.length)
@@ -166,11 +194,13 @@ export function ReviewLinkPage({ token }) {
 
   async function send() {
     if (!rating) { setErr('Tap the stars to rate it'); return }
+    if (!editing && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setErr('Please write your email address'); return }
     setBusy(true); setErr('')
-    const { error } = await supabase.shop('review-submit', { token, rating, comment, name, photos: pics })
-    setBusy(false)
-    if (error) setErr(error.message || 'Please try again')
-    else { setDone(true); window.scrollTo(0, 0) }
+    const { error } = await supabase.shop('review-submit', { token, rating, comment, name, email: email.trim(), photos: pics, edit: editing })
+    if (error) { setBusy(false); setErr(error.message || 'Please try again'); return }
+    // The page now shows the review as it was saved
+    await load()
+    setBusy(false); setEditing(false); window.scrollTo(0, 0)
   }
 
   return (
@@ -178,17 +208,30 @@ export function ReviewLinkPage({ token }) {
       <style>{REVIEWS_CSS + REVIEW_LINK_CSS}</style>
       <div className="rl-logo"><Logo /></div>
       <div className="rl-card">
-        {done ? (
-          <div className="rl-msg">
-            <span className="rl-tick"><Check size={30} /></span>
-            <h1>Thank you!</h1>
-            <p>We’ve got your review of {info.product}.</p>
-          </div>
+        {info?.review && !editing ? (
+          <>
+            <div className="rl-msg top">
+              <span className="rl-tick"><Check size={30} /></span>
+              <h1>Thank you!</h1>
+              <p>Here’s your review of {info.product}.</p>
+            </div>
+            <div className="rl-mine">
+              <Stars n={Number(info.review.rating)} size={22} />
+              {info.review.comment && <p>{info.review.comment}</p>}
+              {info.review.photos.map(u => <img key={u} src={u} alt="From your review" loading="lazy" />)}
+            </div>
+            {info.canEdit && (
+              <>
+                <button className="rl-send ghost" onClick={edit}><Pencil size={16} /> Edit my review</button>
+                <p className="rl-fine">You can change it once.</p>
+              </>
+            )}
+          </>
         ) : !info ? (
           <div className="rl-msg"><h1>{bad ? 'Link not available' : 'Loading…'}</h1>{bad && <p>{bad}</p>}</div>
         ) : (
           <>
-            <h1>{info.name ? `Hi ${info.name}, review` : 'Review'} the product you bought from us</h1>
+            <h1>{editing ? 'Edit your review' : `${info.name ? `Hi ${info.name}, review` : 'Review'} the product you bought from us`}</h1>
             <div className="rl-toy">
               <ProductImage src={info.photo} name={info.product} style={{ width: 84, height: 84, flex: 'none' }} />
               <b>{info.product}</b>
@@ -216,15 +259,23 @@ export function ReviewLinkPage({ token }) {
                 </label>
               )}
             </div>
-            {!info.name && (
+            {!info.name && !editing && (
               <>
                 <label className="rl-label" htmlFor="rl-name">Your name</label>
                 <input id="rl-name" value={name} onChange={e => setName(e.target.value)} maxLength={120} autoComplete="name" />
               </>
             )}
+            {!editing && (
+              <>
+                <label className="rl-label" htmlFor="rl-email">Your email</label>
+                <input id="rl-email" type="email" inputMode="email" autoComplete="email" value={email} onChange={e => { setEmail(e.target.value); setErr('') }} maxLength={200} />
+                <div className="rl-note">Not shown on our website. It lets us link your review to your Joy Club account.</div>
+              </>
+            )}
             {err && <div className="rl-err" role="alert">{err}</div>}
-            <button className="rl-send" disabled={busy || adding > 0} onClick={send}>{busy ? 'Sending…' : 'Send review'}</button>
-            <p className="rl-fine">Your review and pictures may be shown on our website, with your first name.</p>
+            <button className="rl-send" disabled={busy || adding > 0} onClick={send}>{busy ? 'Sending…' : editing ? 'Save changes' : 'Send review'}</button>
+            {editing && <button className="rl-send ghost" disabled={busy} onClick={() => { setEditing(false); window.scrollTo(0, 0) }}>Cancel</button>}
+            <p className="rl-fine">{editing ? 'You can change your review once. We look at it again before it shows on our website.' : 'Your review and pictures may be shown on our website, with your first name.'}</p>
           </>
         )}
       </div>
@@ -253,8 +304,14 @@ const REVIEW_LINK_CSS = `
   .rl-pic.wait{ display:flex; align-items:center; justify-content:center; font-size:12.5px; color:#77706a; }
   .rl-add{ box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; border:1.5px dashed #cfc6b8; background:#faf8f4; font-size:12.5px; font-weight:600; cursor:pointer; }
   .rl-add:only-child{ grid-column:1 / -1; aspect-ratio:auto; min-height:92px; }
+  .rl-note{ margin-top:6px; font-size:12px; line-height:1.5; color:#77706a; }
   .rl-err{ margin-top:14px; font-size:13.5px; color:#c62828; }
   .rl-send{ width:100%; margin-top:20px; padding:15px; border:0; border-radius:11px; background:#0b0b14; color:#fff; font:inherit; font-size:15px; font-weight:700; cursor:pointer; }
+  .rl-send.ghost{ display:flex; align-items:center; justify-content:center; gap:8px; margin-top:10px; background:#fff; color:#0d1b2a; border:1px solid #d8d1c6; }
+  .rl-msg.top{ padding:6px 0 18px; }
+  .rl-mine{ border-top:1px solid #ece6dc; padding:18px 0 10px; }
+  .rl-mine p{ margin:10px 0 0; font-size:15px; line-height:1.6; overflow-wrap:anywhere; white-space:pre-line; }
+  .rl-mine img{ display:block; width:100%; margin-top:12px; border-radius:12px; background:#f4f1ec; }
   .rl-send:disabled{ opacity:.45; cursor:not-allowed; }
   .rl-fine{ margin:12px 0 0; font-size:12px; line-height:1.5; color:#77706a; text-align:center; }
   .rl-msg{ text-align:center; padding:18px 0; }
@@ -269,35 +326,39 @@ export const REVIEWS_CSS = `
   .rv-by b{ color:#0d1b2a; }
   .rv-ok{ color:#1D9E75; font-weight:600; white-space:nowrap; }
 
-  .rvp{ max-width:min(1200px, 94%); margin:10px auto 0; padding:34px 0 10px; border-top:1px solid #ece6dc; scroll-margin-top:84px; }
+  .rvp{ box-sizing:border-box; max-width:1660px; margin:10px auto 0; padding:34px 24px 10px; scroll-margin-top:84px; }
+  .rvp-head{ border-top:1px solid #ece6dc; padding-top:30px; }
   .rvp-head{ display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px; }
   .rvp-head .sh-h2{ margin:0; }
   .rvp-sum{ display:flex; align-items:center; gap:8px; font-size:13px; color:#6b6258; }
   .rvp-sum b{ font-size:22px; color:#0d1b2a; }
-  .rvp-list{ display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:14px; }
-  .rvp-card{ display:flex; gap:14px; padding:16px; border:1px solid #ece6dc; border-radius:14px; background:#fff; }
-  .rvp-pic{ flex:none; width:112px; height:112px; padding:0; border:0; border-radius:10px; overflow:hidden; cursor:zoom-in; background:#f4f1ec; }
+  .rvp-list{ display:grid; grid-template-columns:repeat(4, 1fr); gap:14px; align-items:start; }
+  @media(max-width:1280px){ .rvp-list{ grid-template-columns:repeat(3, 1fr); } }
+  @media(max-width:900px){ .rvp-list{ grid-template-columns:repeat(2, 1fr); } }
+  .rvp-card{ border:1px solid #ece6dc; border-radius:14px; background:#fff; overflow:hidden; }
+  .rvp-pic{ position:relative; display:block; width:100%; aspect-ratio:4/5; padding:0; border:0; overflow:hidden; cursor:zoom-in; background:#f4f1ec; }
   .rvp-pic img{ width:100%; height:100%; object-fit:cover; display:block; }
-  .rvp-more{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
-  .rvp-more button{ width:52px; height:52px; padding:0; border:0; border-radius:8px; overflow:hidden; cursor:zoom-in; background:#f4f1ec; }
-  .rvp-more img{ width:100%; height:100%; object-fit:cover; display:block; }
-  .rvp-body{ min-width:0; flex:1; }
+  .rvp-body{ padding:16px 18px 18px; }
   .rvp-body p, .rvh-body p{ margin:8px 0 0; font-size:14px; line-height:1.55; color:#2c2620; overflow-wrap:anywhere; }
-  @media(max-width:600px){ .rvp-list{ grid-template-columns:1fr; } .rvp-pic{ width:92px; height:92px; } }
+  @media(max-width:600px){ .rvp-list{ grid-template-columns:1fr; } }
+  .rv-count{ position:absolute; right:10px; bottom:10px; display:inline-flex; align-items:center; gap:6px; padding:6px 11px; border-radius:99px; background:rgba(13,27,42,.78); color:#fff; font-size:12.5px; font-weight:600; }
 
   .rvh{ text-align:center; padding:56px 0 40px; }
   .rvh h2{ margin:6px 0 22px; }
   .rvh-row{ display:flex; justify-content:safe center; gap:14px; overflow-x:auto; scroll-snap-type:x mandatory; padding:4px max(3vw, 18px) 14px; scrollbar-width:none; text-align:left; }
   .rvh-row::-webkit-scrollbar{ display:none; }
-  .rvh-card{ flex:0 0 clamp(230px, 26vw, 300px); scroll-snap-align:start; background:#fff; border:1px solid #ece6dc; border-radius:16px; overflow:hidden; display:flex; flex-direction:column; }
-  .rvh-pic{ display:block; width:100%; aspect-ratio:1; padding:0; border:0; background:#f4f1ec; cursor:zoom-in; overflow:hidden; }
+  .rvh-card{ flex:0 0 clamp(270px, 27vw, 400px); scroll-snap-align:start; background:#fff; border:1px solid #ece6dc; border-radius:16px; overflow:hidden; display:flex; flex-direction:column; }
+  .rvh-pic{ position:relative; display:block; width:100%; aspect-ratio:4/5; padding:0; border:0; background:#f4f1ec; cursor:zoom-in; overflow:hidden; }
   .rvh-pic img{ width:100%; height:100%; object-fit:cover; display:block; }
   .rvh-body{ padding:14px 16px 16px; display:flex; flex-direction:column; flex:1; }
   .rvh-body p{ display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
   .rvh-toy{ margin-top:auto; padding:10px 0 0; border:0; background:none; text-align:left; font-size:13px; font-weight:700; color:#0d1b2a; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
-  @media(max-width:600px){ .rvh-card{ flex-basis:72%; } }
+  @media(max-width:600px){ .rvh-card{ flex-basis:82%; } }
 
   .rv-lb{ position:fixed; inset:0; z-index:100000; background:rgba(10,10,10,.88); display:flex; align-items:center; justify-content:center; padding:24px; cursor:zoom-out; }
   .rv-lb img{ max-width:100%; max-height:100%; border-radius:12px; cursor:default; }
-  .rv-lb-x{ position:absolute; top:14px; right:14px; width:42px; height:42px; border-radius:50%; border:0; background:rgba(255,255,255,.14); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+  .rv-lb-x, .rv-lb-go{ position:absolute; width:44px; height:44px; padding:0; border-radius:50%; border:0; background:rgba(40,40,40,.7); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+  .rv-lb-x{ top:14px; right:14px; }
+  .rv-lb-go{ top:50%; margin-top:-22px; } .rv-lb-go.back{ left:14px; } .rv-lb-go.fwd{ right:14px; }
+  .rv-lb-n{ position:absolute; bottom:18px; left:50%; translate:-50% 0; padding:5px 12px; border-radius:99px; background:rgba(40,40,40,.7); color:#fff; font-size:13px; }
 `

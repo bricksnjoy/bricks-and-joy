@@ -591,7 +591,7 @@ router.post('/reviews', async (req, res) => {
     const one = UUID_RE.test(product)
     const { rows } = await db.query(
       `select r.id, r.product_id, r.rating, case when r.hide_comment then null else r.comment end as comment,
-              r.photo_url, r.photos, r.created_at, r.author_name,
+              r.photo_url, r.photos, r.hidden_photos, r.created_at, r.author_name,
               p.name as product_name, p.photo_url as product_photo
          from product_reviews r join products p on p.id = r.product_id
         where r.approved and not r.hidden and coalesce(p.discontinued, false) = false ${one ? 'and r.product_id = $1' : ''}
@@ -601,7 +601,11 @@ router.post('/reviews', async (req, res) => {
       const w = String(n || '').trim().split(/\s+/).filter(Boolean)
       return w.length ? w[0] + (w.length > 1 ? ` ${w[w.length - 1][0].toUpperCase()}.` : '') : 'Customer'
     }
-    res.json({ data: rows.map(({ author_name, ...r }) => ({ ...r, name: shortName(author_name) })), error: null })
+    res.json({ data: rows.map(({ author_name, hidden_photos, ...r }) => {
+      // Pictures staff have hidden never leave the server
+      const photos = (r.photos?.length ? r.photos : [r.photo_url]).filter(u => u && !(hidden_photos || []).includes(u))
+      return { ...r, photos, photo_url: photos[0] || null, name: shortName(author_name) }
+    }), error: null })
   } catch (e) { fail(res, e, 'reviews') }
 })
 
@@ -634,15 +638,24 @@ async function openReviewLink(client, token, lock = false) {
        from review_requests r join products p on p.id = r.product_id
       where r.token = $1 ${lock ? 'for update of r' : ''}`, [token])
   if (!r) throw new Refusal('This link is not valid', 404)
-  if (r.used_at) throw new Refusal('This link has already been used. Thank you for your review!', 410)
-  if (Date.now() - new Date(r.created_at).getTime() > REVIEW_LINK_DAYS * 864e5) throw new Refusal('This link has expired. Please message us for a new one', 410)
+  const old = Date.now() - new Date(r.created_at).getTime() > REVIEW_LINK_DAYS * 864e5
+  if (r.used_at) {
+    // Used: it now shows the review it brought in, which can be changed once
+    const { rows: [v] } = await client.query(
+      'select id, rating, comment, photo_url, photos, edited_at from product_reviews where id = $1', [r.review_id])
+    if (!v) throw new Refusal('This link has already been used. Thank you for your review!', 410)
+    return { ...r, review: v, canEdit: !v.edited_at && !old }
+  }
+  if (old) throw new Refusal('This link has expired. Please message us for a new one', 410)
   return r
 }
 
 router.post('/review-info', slipLimit, async (req, res) => {
   try {
     const r = await openReviewLink(db, req.body?.token)
-    res.json({ data: { product: r.product_name, photo: r.product_photo, name: String(r.customer_name || '').split(/\s+/)[0] }, error: null })
+    res.json({ data: { product: r.product_name, photo: r.product_photo, name: String(r.customer_name || '').split(/\s+/)[0],
+      review: r.review ? { rating: r.review.rating, comment: r.review.comment || '', photos: r.review.photos?.length ? r.review.photos : [r.review.photo_url].filter(Boolean) } : null,
+      canEdit: !!r.canEdit }, error: null })
   } catch (e) { fail(res, e, 'review link') }
 })
 
@@ -668,14 +681,27 @@ router.post('/review-submit', slipLimit, async (req, res) => {
     if (raw.length > MAX_REVIEW_PHOTOS) throw new Refusal(`Up to ${MAX_REVIEW_PHOTOS} pictures, please`)
     const comment = text(b.comment, 1000) || null
     const typed = text(b.name, 120)
+    const email = text(b.email, 200).toLowerCase()
     const photos = [...new Set(await Promise.all(raw.map(checkReviewPhoto)))]
     await db.withTransaction(async client => {
       const r = await openReviewLink(client, b.token, true)
-      await client.query(
-        `insert into product_reviews (product_id, author_name, rating, comment, photo_url, photos, may_use, approved)
-         values ($1, $2, $3, $4, $5, $6, true, false)`,
-        [r.product_id, r.customer_name || typed || 'Customer', rating, comment, photos[0] || null, JSON.stringify(photos)])
-      await client.query('update review_requests set used_at = now() where token = $1', [r.token])
+      if (r.review) {
+        // `edit` is asked for by name, so pressing Send twice can't use it up
+        if (b.edit !== true) throw new Refusal('This review has already been sent. Thank you!', 410)
+        if (!r.canEdit) throw new Refusal('This review can’t be changed any more', 410)
+        // Changed words and pictures are looked at again before the shop shows them
+        await client.query(
+          `update product_reviews set rating = $2, comment = $3, photo_url = $4, photos = $5, edited_at = now(),
+                  approved = false, hidden = false, hide_comment = false, hidden_photos = '[]' where id = $1`,
+          [r.review.id, rating, comment, photos[0] || null, JSON.stringify(photos)])
+        return
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Refusal('Please check your email address')
+      const { rows: [made] } = await client.query(
+        `insert into product_reviews (product_id, author_name, rating, comment, photo_url, photos, may_use, approved, author_email)
+         values ($1, $2, $3, $4, $5, $6, true, false, $7) returning id`,
+        [r.product_id, r.customer_name || typed || 'Customer', rating, comment, photos[0] || null, JSON.stringify(photos), email])
+      await client.query('update review_requests set used_at = now(), review_id = $2 where token = $1', [r.token, made.id])
     })
     res.json({ data: true, error: null })
   } catch (e) { fail(res, e, 'review') }

@@ -114,7 +114,7 @@ router.get('/reviews', async (req, res) => {
     if (!uid) return ok(res, [])
     const { rows } = await db.query(
       `select id, product_id, order_id, rating, comment, photo_url, approved, created_at
-         from product_reviews where author_id = $1 order by created_at desc`, [uid])
+         from product_reviews where (author_id = $1 or member_id = (select id from loyalty_members where user_id = $1)) order by created_at desc`, [uid])
     ok(res, rows)
   } catch (e) { fail(res, e, 'reviews') }
 })
@@ -135,7 +135,7 @@ router.post('/review', limit, async (req, res) => {
         where o.id = $1 and o.customer_id = $2`, [b.order_id, uid])
     if (!o || !o.product_id) throw new L.Refusal('That order isn’t one of yours', 404)
     if (o.status !== 'delivered' || o.payment_status !== 'paid') throw new L.Refusal('You can review a toy once its order is paid and delivered')
-    const had = await db.query('select 1 from product_reviews where author_id = $1 and product_id = $2', [uid, o.product_id])
+    const had = await db.query('select 1 from product_reviews where (author_id = $1 or member_id = (select id from loyalty_members where user_id = $1)) and product_id = $2', [uid, o.product_id])
     if (had.rows[0]) throw new L.Refusal('You’ve already reviewed this toy — thank you!')
     await db.query(
       `insert into product_reviews (product_id, author_id, author_name, rating, comment, photo_url, may_use, order_id, approved)
@@ -186,6 +186,18 @@ router.get('/admin/member/:id', staffOnly, async (req, res) => {
     if (!s) throw new L.Refusal('Member not found', 404)
     ok(res, s)
   } catch (e) { fail(res, e, 'member') }
+})
+
+router.get('/admin/member/:id/reviews', staffOnly, async (req, res) => {
+  try {
+    const { rows } = await db.query(
+      `select r.id, r.rating, r.comment, r.photo_url, r.approved, r.hidden, r.created_at, p.name as product
+         from product_reviews r left join products p on p.id = r.product_id
+         join loyalty_members m on m.id = $1
+        where r.member_id = m.id or r.author_id = m.user_id
+        order by r.created_at desc limit 50`, [req.params.id])
+    ok(res, rows)
+  } catch (e) { fail(res, e, 'member reviews') }
 })
 
 // Signing up a customer in the shop or from a DM
@@ -301,6 +313,46 @@ router.post('/admin/submission/:id', staffOnly, async (req, res) => {
     if (status === 'approved') await L.quick()
     ok(res, true)
   } catch (e) { fail(res, e, 'submission') }
+})
+
+// The members reviews have been connected to, for their names in that list, and
+// the members whose email is the one given with a review not connected yet. Only
+// a suggestion: anybody can type an address, so staff make the connection.
+router.get('/admin/review-members', staffOnly, async (_req, res) => {
+  try {
+    const { rows } = await db.query(
+      'select id, name, phone from loyalty_members where id in (select member_id from product_reviews where member_id is not null)')
+    const { rows: matches } = await db.query(
+      `select r.id as review_id, m.id, m.name, m.phone
+         from product_reviews r
+         join app_users u on lower(u.email::text) = r.author_email
+         join loyalty_members m on m.user_id = u.id and not m.closed
+        where r.member_id is null and r.author_id is null`)
+    ok(res, { members: rows, matches })
+  } catch (e) { fail(res, e, 'review members') }
+})
+
+// Connect a review that came through a link to the member who wrote it, or
+// disconnect it (member_id null). Points follow the club's own rule: only for a
+// review sent after they joined, with a picture.
+router.post('/admin/review/:id/member', staffOnly, async (req, res) => {
+  try {
+    const { rows: [r] } = await db.query('select id, product_id, author_id from product_reviews where id = $1', [req.params.id])
+    if (!r) throw new L.Refusal('Review not found', 404)
+    if (r.author_id) throw new L.Refusal('This review was written from a customer’s own account already')
+    const member = req.body?.member_id || null
+    if (member) {
+      const { rows: [m] } = await db.query('select id, user_id from loyalty_members where id = $1', [member])
+      if (!m) throw new L.Refusal('Member not found', 404)
+      const { rows: [had] } = await db.query(
+        `select 1 from product_reviews where product_id = $1 and id <> $2
+            and (member_id = $3 or author_id = $4)`, [r.product_id, r.id, m.id, m.user_id])
+      if (had) throw new L.Refusal('This member already has a review of this toy')
+    }
+    await db.query('update product_reviews set member_id = $2 where id = $1', [r.id, member])
+    if (member) await L.quick()
+    ok(res, true)
+  } catch (e) { fail(res, e, 'connect review') }
 })
 
 // What the programme owes: vouchers not yet used, and points not yet turned into vouchers
