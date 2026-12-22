@@ -73,12 +73,11 @@ function smsInfo(msg = '') {
   return { len: msg.length, segments: msg.length <= 70 ? 1 : Math.ceil(msg.length / 67), unicode: true }
 }
 
-// An order takes its product out of inventory once it is on its way to the
-// customer — dispatched or delivered — and gives it back if it never gets there.
-// A "created" order is only reserved on paper; the stock stays on the shelf until
-// it is dispatched.
-const CONSUMES_STOCK = new Set(['transit', 'delivered'])
-const consumesStock = s => CONSUMES_STOCK.has(s)
+// An order takes its product out of inventory the moment it is created — in the
+// back office or on the website — and keeps it out whatever status it moves
+// through. It is given back only if the order is cancelled or deleted (and taken
+// out again if a cancelled order is reopened).
+const consumesStock = s => s !== 'cancelled'
 
 export default function Orders() {
   const [orders, setOrders] = useState([])
@@ -547,9 +546,7 @@ export default function Orders() {
       let { error } = await supabase.from('orders').insert(payload)
       while (error && dropMissingCol(error, payload)) { error = (await supabase.from('orders').insert(payload)).error }
       if (error) { console.error(error); setSaving(false); toast.error('Failed to save: ' + error.message); return }
-      // Only take stock out now if the order is already on its way (dispatched or
-      // delivered). A plain "created" order leaves the stock on the shelf until it
-      // is dispatched. Before the migration, keep deducting at creation as before.
+      // Stock comes out as the order is created (unless it is created as cancelled).
       const deductNow = stockAtDispatch ? consumesStock(form.status) : true
       if (deductNow && item.product_id) {
         const moved = await adjustStock(item.product_id, -(parseInt(item.qty) || 0))

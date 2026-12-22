@@ -736,7 +736,7 @@ export default function Inventory() {
     { key: 'sizes', label: 'Sizes', render: r => r.sizes ? <span style={{ fontSize: 11, color: '#888' }}>{r.sizes}</span> : <span style={{ color: '#ddd' }}>—</span> },
     { key: 'stock_qty', label: 'Stock', render: r => {
         const held = heldByProduct[r.id] || 0
-        return <span><strong>{r.stock_qty}</strong>{held > 0 && <span title="Promised to orders that are not dispatched yet — stock comes off when they are dispatched" style={{ display: 'block', fontSize: 11, color: '#b45309', fontWeight: 600 }}>{held} held · {Math.max(0, (Number(r.stock_qty) || 0) - held)} free</span>}</span>
+        return <span><strong>{r.stock_qty}</strong>{held > 0 && <span title="Promised to older orders whose stock has not been taken out yet" style={{ display: 'block', fontSize: 11, color: '#b45309', fontWeight: 600 }}>{held} held · {Math.max(0, (Number(r.stock_qty) || 0) - held)} free</span>}</span>
       } },
     { key: 'sell_price', label: 'Price', render: r => `MVR ${Number(r.sell_price).toFixed(2)}` },
     { key: 'margin', label: 'Margin', render: r => { const m = r.sell_price > 0 ? Math.round((r.sell_price - r.cost_price) / r.sell_price * 100) : 0; return <span style={{ color: m >= 40 ? '#2e7d32' : m >= 20 ? '#f57f17' : '#c62828', fontWeight: 600 }}>{m}%</span> }},

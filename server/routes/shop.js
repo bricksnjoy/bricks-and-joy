@@ -319,6 +319,10 @@ router.post('/checkout', placeLimit, async (req, res) => {
     const run = once(attemptKey, () => db.withTransaction(async client => {
       await slipsUnused(client, slipUrls)
       const { lines, subtotal } = await priceCart(client, o.items, true)
+      // The toys leave the shelf as the order is placed (the rows are locked, so
+      // two shoppers cannot both take the last one). They go back if the order is
+      // cancelled or deleted.
+      for (const l of lines) await client.query('select * from adjust_stock($1::uuid, $2::int)', [l.id, -l.qty])
       const { discount: couponOff, applied } = await couponDiscount(client, o.coupon, subtotal)
       // Joy Club vouchers come off the toys, like a coupon, and are held by the
       // order until it is delivered (or given back if it is cancelled)
@@ -416,7 +420,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
           invoice_number: invoice, payment_status: 'unpaid', payment_method: payLabel,
           transfer_slip_url: i === 0 ? slipUrl : null,
           slip_status: cash ? null : 'review',
-          review_until: reviewUntil,
+          review_until: reviewUntil, stock_deducted: true,
           fulfilment: 'delivery',
           delivery_fee: 0, delivery_fee_covered: false,
           special_request: i === 0 && o.giftWrap ? (o.giftNote ? `Gift wrapping — ${o.giftNote}` : 'Gift wrapping') : '',
@@ -669,6 +673,11 @@ async function expireStaleReviews() {
           `select id from orders where invoice_number = $1 and status = 'review' and review_until < now() for update`, [inv])
         if (!still.rows.length) return null
         const f = await invoiceFacts(client, inv)
+        const held = await client.query(
+          `select product_id, sum(qty)::int as qty from orders
+            where invoice_number = $1 and status = 'review' and stock_deducted = true and product_id is not null
+            group by product_id`, [inv])
+        for (const h of held.rows) await client.query('select * from adjust_stock($1::uuid, $2::int)', [h.product_id, h.qty])
         const why = `Auto-cancelled: payment not confirmed within ${REVIEW_HOURS} hours`
         await client.query(
           `update orders set status = 'cancelled', stock_deducted = false,
