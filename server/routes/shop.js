@@ -227,10 +227,23 @@ async function priceCart(client, items, lock = false) {
     [ids]
   )
   const byId = new Map(rows.map(r => [r.id, r]))
+  // Stock only leaves the shelf when an order is dispatched, so toys that are
+  // already promised to orders still waiting (under review, or created) are not
+  // free to sell again. Counted while the product rows are locked, so two
+  // shoppers can never both get the last one.
+  const held = new Map()
+  if (lock && rows.length) {
+    const r = await client.query(
+      `select product_id, coalesce(sum(qty), 0)::int as qty from orders
+        where product_id = any($1::uuid[]) and status in ('review', 'created')
+          and coalesce(stock_deducted, false) = false
+        group by product_id`, [rows.map(x => x.id)])
+    for (const h of r.rows) held.set(h.product_id, Number(h.qty) || 0)
+  }
   const lines = items.map(it => {
     const p = byId.get(it.id)
     if (!p) throw new Refusal('One of the items in your cart is no longer available — please check your cart', 409)
-    const stock = Math.floor(num(p.stock_qty))
+    const stock = Math.max(0, Math.floor(num(p.stock_qty)) - (held.get(p.id) || 0))
     if (stock < it.qty) {
       throw new Refusal(stock > 0
         ? `Only ${stock} of “${p.name}” left — please change the quantity in your cart`
@@ -244,7 +257,24 @@ async function priceCart(client, items, lock = false) {
 }
 
 // ── place the order ─────────────────────────────────────────────────────────
+// The browser sends a one-off key with each attempt. A double tap, or a retry
+// after a slow connection, carries the same key, so it gets the first order's
+// answer back instead of making a second order.
+const attempts = new Map()   // key -> { promise, at }
+function once(key, make) {
+  const now = Date.now()
+  for (const [k, v] of attempts) if (now - v.at > 10 * 60 * 1000) attempts.delete(k)
+  if (key && attempts.has(key)) return { promise: attempts.get(key).promise, fresh: false }
+  const promise = make()
+  if (key) {
+    attempts.set(key, { promise, at: now })
+    promise.catch(() => attempts.delete(key))   // a refused order may be tried again
+  }
+  return { promise, fresh: true }
+}
+
 router.post('/checkout', placeLimit, async (req, res) => {
+  const attemptKey = typeof req.body?.requestId === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(req.body.requestId) ? req.body.requestId : null
   let o
   try { o = readOrder(req.body) } catch (e) {
     if (e instanceof Refusal) return res.status(e.status).json({ data: null, error: { message: e.message } })
@@ -263,7 +293,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
     const slipUrl = cash ? null : await checkSlip(o.slipUrl)
     const wrapFee = o.giftWrap ? Math.max(0, num(conf.gift_wrap_fee ?? GIFT_WRAP_FEE_DEFAULT)) : 0
 
-    const out = await db.withTransaction(async client => {
+    const run = once(attemptKey, () => db.withTransaction(async client => {
       const { lines, subtotal } = await priceCart(client, o.items, true)
       const { discount: couponOff, applied } = await couponDiscount(client, o.coupon, subtotal)
       // Joy Club vouchers come off the toys, like a coupon, and are held by the
@@ -381,12 +411,13 @@ router.post('/checkout', placeLimit, async (req, res) => {
         delivery: boat ? `Boat — ${o.boatName}` : `Within Malé area — ${o.island}`,
         lines: shown, email: o.email || null, phone: o.phone,
       }
-    })
+    }))
+    const out = await run.promise
 
     // Tell the shopper — after the answer, so a slow mail server never holds
-    // up their confirmation page.
+    // up their confirmation page. Only once, however many times it was sent.
     res.json({ data: out, error: null })
-    notifyShopper(cash ? 'placed_cash' : 'placed_bank', out, conf.business || {}).catch(() => {})
+    if (run.fresh) notifyShopper(cash ? 'placed_cash' : 'placed_bank', out, conf.business || {}).catch(() => {})
   } catch (e) {
     if (e instanceof Refusal || e instanceof loyalty.Refusal) return res.status(e.status).json({ data: null, error: { message: e.message } })
     console.error('[shop] checkout failed:', e.message)

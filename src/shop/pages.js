@@ -861,6 +861,8 @@ export function CheckoutPage() {
   const [couponMsg, setCouponMsg] = useState('')
   const [checking, setChecking] = useState(false)
   const [placing, setPlacing] = useState(false)
+  const placingNow = useRef(false)
+  const attemptKey = useRef(null)
 
   // Joy Club vouchers the shopper can use, and the ones they ticked. The server
   // checks them again when the order is placed; this is only the preview.
@@ -988,11 +990,16 @@ export function CheckoutPage() {
   // and where it is going; prices, discount, date and invoice are decided there.
   async function placeOrder() {
     if (!detailsComplete || !cart.length) return
+    if (placingNow.current) return            // a second tap before the page redraws
+    placingNow.current = true
+    // One key per attempt: a retry of the same attempt cannot make a second order
+    if (!attemptKey.current) attemptKey.current = (window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '')
     const cash = payMethod === 'cash'
-    if (!cash && !slip?.url) { setSlipError('Please attach your transfer slip first'); return }
+    if (!cash && !slip?.url) { placingNow.current = false; setSlipError('Please attach your transfer slip first'); return }
     setPlacing(true)
     try {
       const { data, error } = await supabase.shop('checkout', {
+        requestId: attemptKey.current,
         items: cartItems(),
         name: fullName, phone: form.phone.trim(), email: form.email.trim(), news: !!form.news,
         via, island: form.island, address: form.address, landmark: form.landmark,
@@ -1013,12 +1020,14 @@ export function CheckoutPage() {
       }
       setLastOrder({ ...data, cash })
       trackPurchase(data.invoice, data.total)
+      attemptKey.current = null
       clearCart()
       navigate('/order-confirmed')
     } catch (err) {
       reportError('checkout', err.message || 'Order could not be placed', `${cart.length} line(s) in the cart, paying by ${payMethod}`)
       alert('Sorry — we could not place your order.\n\n' + (err.message || ''))
     } finally {
+      placingNow.current = false
       setPlacing(false)
     }
   }
