@@ -147,7 +147,7 @@ export default function Inventory() {
       supabase.from('products').select('*, suppliers(name)').order('created_at', { ascending: false }),
       supabase.from('suppliers').select('id, name, contact_name'),
       supabase.from('customers').select('id, name').order('name'),
-      supabase.from('orders').select('product_id, qty, status, order_date'),
+      supabase.from('orders').select('product_id, qty, status, order_date, stock_deducted'),
       supabase.from('purchase_orders').select('product_id, unit_cost, total_cost, qty, order_date, created_at'),
     ])
     setProducts(p.data || [])
@@ -698,6 +698,15 @@ export default function Inventory() {
     return m
   }, [shown])
 
+  // Toys promised to orders that have not been dispatched yet. Stock only comes
+  // off the shelf at dispatch, so these are still counted in Stock, but they are
+  // not free to sell — the website already treats them that way.
+  const heldByProduct = {}
+  for (const o of orders) {
+    if (!o.product_id || o.stock_deducted === true) continue
+    if (o.status !== 'review' && o.status !== 'created') continue
+    heldByProduct[o.product_id] = (heldByProduct[o.product_id] || 0) + (Number(o.qty) || 0)
+  }
   const columns = [
     { key: 'photo', label: '', render: r => r.photo_url
         ? <img src={r.photo_url} alt={r.name} style={{ width: 36, height: 36, borderRadius: 8, objectFit: 'cover', border: '1px solid #eee' }} />
@@ -725,14 +734,17 @@ export default function Inventory() {
     { key: 'category', label: 'Category', render: r => <Badge color="purple">{r.category}</Badge> },
     { key: 'age_range', label: 'Age', render: r => <Badge color="blue">{r.age_range}</Badge> },
     { key: 'sizes', label: 'Sizes', render: r => r.sizes ? <span style={{ fontSize: 11, color: '#888' }}>{r.sizes}</span> : <span style={{ color: '#ddd' }}>—</span> },
-    { key: 'stock_qty', label: 'Stock', render: r => <strong>{r.stock_qty}</strong> },
+    { key: 'stock_qty', label: 'Stock', render: r => {
+        const held = heldByProduct[r.id] || 0
+        return <span><strong>{r.stock_qty}</strong>{held > 0 && <span title="Promised to orders that are not dispatched yet — stock comes off when they are dispatched" style={{ display: 'block', fontSize: 11, color: '#b45309', fontWeight: 600 }}>{held} held · {Math.max(0, (Number(r.stock_qty) || 0) - held)} free</span>}</span>
+      } },
     { key: 'sell_price', label: 'Price', render: r => `MVR ${Number(r.sell_price).toFixed(2)}` },
     { key: 'margin', label: 'Margin', render: r => { const m = r.sell_price > 0 ? Math.round((r.sell_price - r.cost_price) / r.sell_price * 100) : 0; return <span style={{ color: m >= 40 ? '#2e7d32' : m >= 20 ? '#f57f17' : '#c62828', fontWeight: 600 }}>{m}%</span> }},
     { key: 'locations', label: 'Kept at', render: r => {
         const where = cleanSplit(r.locations)
         return where.length ? <span style={{ fontSize: 12, color: '#555' }}>{where.map(w => `${w.place} ×${w.qty}`).join(' · ')}</span> : <span style={{ color: '#ccc' }}>—</span>
       } },
-    { key: 'status', label: 'Stock', render: r => <StockBadge qty={r.stock_qty} threshold={r.low_stock_threshold} /> },
+    { key: 'status', label: 'Stock', render: r => <StockBadge qty={(Number(r.stock_qty) || 0) - (heldByProduct[r.id] || 0)} threshold={r.low_stock_threshold} /> },
     { key: 'discontinued', label: 'Active', render: r => (
       <div onClick={() => toggleDiscontinued(r)} title={r.discontinued ? 'Click to mark active' : 'Click to discontinue'}
         style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', userSelect: 'none' }}>
