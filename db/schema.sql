@@ -759,8 +759,9 @@ drop view if exists shop_products;
 create view shop_products as
   -- stock_qty is capped at 10: enough for the shop to show "only 3 left" and
   -- limit the quantity picker, without publishing exactly how much is held.
-  -- Checkout checks the real number on the server.
-  select p.id, p.name, p.category, p.age_range, p.brand, p.sku, least(p.stock_qty, 10) as stock_qty, p.sell_price, p.sale_price,
+  -- Checkout checks the real number on the server. Toys promised to orders still
+  -- waiting for dispatch are taken off what is shown.
+  select p.id, p.name, p.category, p.age_range, p.brand, p.sku, least(greatest(coalesce(p.stock_qty, 0) - coalesce(h.held, 0), 0), 10)::integer as stock_qty, p.sell_price, p.sale_price,
          p.description, p.photo_url, p.images, p.safety_warnings, p.battery, p.materials, p.video_url,
          p.featured, p.badge, p.created_at, p.variant_group, p.variant_label,
          p.pieces, p.dimensions,
@@ -780,6 +781,13 @@ create view shop_products as
     from orders where product_id is not null and coalesce(status, '') <> 'cancelled'
     group by product_id
   ) b on b.product_id = p.id
+  -- toys already promised to orders still waiting to be dispatched are not on offer
+  left join (
+    select product_id, sum(qty)::integer as held
+    from orders
+    where product_id is not null and status in ('review', 'created') and coalesce(stock_deducted, false) = false
+    group by product_id
+  ) h on h.product_id = p.id
   where coalesce(p.discontinued, false) = false;
 
 -- Check a coupon without exposing the coupon list. The API calls this for
@@ -792,7 +800,7 @@ begin
   select * into c from coupons where lower(code) = lower(trim(p_code)) limit 1;
   if not found then return query select false, null::text, 0::numeric, 'Invalid code'; return; end if;
   if not c.active then return query select false, null::text, 0::numeric, 'This code is no longer active'; return; end if;
-  if c.expires_on is not null and c.expires_on < current_date then
+  if c.expires_on is not null and c.expires_on < (now() at time zone 'Indian/Maldives')::date then
     return query select false, null::text, 0::numeric, 'This code has expired'; return; end if;
   if p_subtotal < coalesce(c.min_order, 0) then
     return query select false, null::text, 0::numeric, 'Order total is below this code''s minimum'; return; end if;
