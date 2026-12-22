@@ -162,14 +162,15 @@ function Shelf({ id, to, label, title, list, empty, frame = true }) {
   )
 }
 
-// Between the shelves: a McLaren seen from above. Tap it and it pulls away to
+// Between the shelves: a McLaren seen from above, idling with its lights
+// flashing beside a start button. Press either and it fires up and pulls away to
 // the left, laying two tyre tracks behind it with the offer written between
 // them. The tracks and words are uncovered exactly where the back wheels have
 // been, so they appear to be left by the car.
 const REAR = 0.8          // where the back wheels are, across the picture
 function DriveOff({ lines = [] }) {
   const band = useRef(null), car = useRef(null), marks = useRef(null)
-  const [state, setState] = useState('parked')     // parked | going | gone
+  const [state, setState] = useState('parked')     // parked | firing | going | gone
   const go = () => {
     if (state !== 'parked') return
     const b = band.current, c = car.current, m = marks.current
@@ -178,10 +179,12 @@ function DriveOff({ lines = [] }) {
     const D = x0 + W + 20                         // far enough to leave the band
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     const T = reduce ? 1 : 2300
-    setState('going')
-    const t0 = performance.now()
+    const fire = reduce ? 0 : 520                 // lights on, engine shaking, before it moves
+    setState('firing')
+    setTimeout(() => setState('going'), fire)
+    const t0 = performance.now() + fire
     const frame = now => {
-      const k = Math.min(1, (now - t0) / T)
+      const k = Math.max(0, Math.min(1, (now - t0) / T))
       const e = k * k * k * (k * (k * 6 - 15) + 10) * 0.25 + k * k * 0.75   // slow pull-away, then fast
       const x = -D * e
       c.style.transform = `translateX(${x}px)`
@@ -200,9 +203,18 @@ function DriveOff({ lines = [] }) {
           {lines[1] && <span><Gift size={17} />{lines[1]}</span>}
         </div>
       </div>
-      <button className="do-car" ref={car} onClick={go} aria-label="Drive the car">
-        <img src="/hero/p1-top.webp" alt="" draggable={false} />
+      <button className="do-car" ref={car} onClick={go} tabIndex={-1} aria-hidden="true">
+        <span className="do-body">
+          <i className="do-beam t" /><i className="do-beam b" />
+          <img src="/hero/p1-top.webp" alt="" draggable={false} />
+          <i className="do-lamp t" /><i className="do-lamp b" />
+        </span>
       </button>
+      {state !== 'gone' && (
+        <button className="do-start" onClick={go} disabled={state !== 'parked'} aria-label="Start the engine">
+          <span><i aria-hidden="true" /><b>START</b><small>ENGINE</small></span>
+        </button>
+      )}
     </div>
   )
 }

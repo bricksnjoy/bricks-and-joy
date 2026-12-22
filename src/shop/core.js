@@ -1046,6 +1046,35 @@ export function ShopStyles() {
     .do-words span{ display:inline-flex; align-items:center; gap:9px; font-size:clamp(12.5px, 1.05vw, 15px); font-weight:500; letter-spacing:.02em; color:#FAF6EE; white-space:nowrap; }
     .do-words svg{ color:#FF8C42; flex-shrink:0; }
     .do-words i{ width:4px; height:4px; border-radius:50%; background:#C64F2D; }
+    /* Waiting: every few seconds the headlights flash twice and the car creeps
+       forward, as if it wants to go */
+    .do-body{ position:relative; display:block; width:100%; height:100%; }
+    .do-parked .do-body{ animation:doCreep 5s ease-in-out infinite; }
+    .do-firing .do-body{ animation:doShake .09s linear infinite; }
+    @keyframes doCreep{ 0%, 52%, 100%{ transform:none; } 66%, 74%{ transform:translateX(-7%); } 88%{ transform:none; } }
+    @keyframes doShake{ 0%, 100%{ transform:translate(0, 0); } 25%{ transform:translate(-1px, 1px); } 50%{ transform:translate(1px, -1px); } 75%{ transform:translate(-1px, -1px); } }
+    .do-lamp, .do-beam{ position:absolute; opacity:0; pointer-events:none; }
+    .do-lamp{ left:8%; width:9%; aspect-ratio:1; border-radius:50%; translate:-50% -50%; background:radial-gradient(circle, #fff 12%, rgba(255,240,200,.85) 30%, rgba(255,214,130,0) 70%); }
+    .do-beam{ right:91%; width:150%; height:62%; translate:0 -50%; background:radial-gradient(ellipse 100% 50% at 100% 50%, rgba(255,232,180,.6), rgba(255,220,150,.18) 45%, transparent 72%); clip-path:polygon(100% 44%, 100% 56%, 0 100%, 0 0); }
+    .do-lamp.t, .do-beam.t{ top:15%; } .do-lamp.b, .do-beam.b{ top:84%; }
+    .do-parked .do-lamp, .do-parked .do-beam{ animation:doFlash 5s linear infinite; }
+    .do-firing .do-lamp, .do-firing .do-beam, .do-going .do-lamp, .do-going .do-beam{ opacity:1; }
+    @keyframes doFlash{ 0%, 42%{ opacity:0; } 44%, 47%{ opacity:1; } 49%, 51%{ opacity:.1; } 53%, 74%{ opacity:1; } 82%, 100%{ opacity:0; } }
+    /* The start button: a metal ring round a red push button that glows */
+    .do button.do-start{ --b:clamp(74px, calc(var(--h) * .72), 118px); position:absolute; z-index:3; left:50%; top:50%; width:var(--b); height:var(--b); margin:calc(var(--b) / -2) 0 0 calc(var(--b) / -2); padding:calc(var(--b) * .07); border:0; border-radius:50%; cursor:pointer; font:inherit;
+      background:conic-gradient(from 40deg, #f4f1ec, #8d8780, #e9e5df, #6f6a64, #f4f1ec, #8d8780, #e9e5df, #6f6a64, #f4f1ec); box-shadow:0 8px 18px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.35); transition:opacity .35s .25s, transform .15s; }
+    .do-start::before{ content:''; position:absolute; inset:0; border-radius:50%; box-shadow:0 0 0 2px rgba(255,86,60,.75); animation:doRing 2.2s ease-out infinite; pointer-events:none; }
+    @keyframes doRing{ 0%{ transform:scale(1); opacity:.9; } 70%, 100%{ transform:scale(1.5); opacity:0; } }
+    .do-start > span{ position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; width:100%; height:100%; border-radius:50%; color:#fff; line-height:1.15;
+      background:radial-gradient(circle at 50% 28%, #ff6a4d, #d6281b 52%, #8f120c); box-shadow:inset 0 2px 3px rgba(255,255,255,.4), inset 0 -5px 10px rgba(60,0,0,.5), 0 0 0 2px #1c1815; transition:transform .1s, filter .2s; }
+    .do-start > span i{ width:26%; height:3px; margin-bottom:9%; border-radius:3px; background:#ffe9c9; box-shadow:0 0 8px 2px rgba(255,214,150,.9); }
+    .do-start b{ font-size:calc(var(--b) * .165); font-weight:800; letter-spacing:.06em; }
+    .do-start small{ font-size:calc(var(--b) * .1); font-weight:700; letter-spacing:.12em; }
+    @media(hover:hover){ .do button.do-start:hover{ transform:scale(1.06); } .do-start:hover > span{ filter:brightness(1.12); } }
+    .do-start:active > span, .do-start:disabled > span{ transform:scale(.94); }
+    .do button.do-start:focus-visible{ outline:3px solid #fff; outline-offset:4px; }
+    .do button.do-start:disabled{ opacity:0; cursor:default; } .do-start:disabled::before{ animation:none; opacity:0; }
+    @media(prefers-reduced-motion:reduce){ .do .do-body, .do .do-start::before, .do .do-lamp, .do .do-beam{ animation:none; } .do-parked .do-lamp, .do-parked .do-beam{ opacity:1; } }
     @media(max-width:640px){ .do{ --h:clamp(84px, 24vw, 110px); } .do-words{ flex-direction:column; gap:6px; } .do-words i{ display:none; } .do-words span{ font-size:12px; } }
 
     /* Cart page */
