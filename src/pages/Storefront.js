@@ -4,11 +4,12 @@ import { PageHeader, Card, Button, Input, Select, Spinner, useToast, Toasts, Bad
 import { DEFAULT_SETTINGS, mergeSettings } from '../shop/core'
 import {
   Globe, ExternalLink, Copy, Check, Eye, ShoppingBag, Baby, Grid3x3, ShoppingCart,
-  Settings2, Ticket, Plus, Trash2, Rocket, EyeOff, Star, MessageSquare, FileText, ChevronUp, ChevronDown
+  Settings2, Ticket, Plus, Trash2, Rocket, EyeOff, MessageSquare, FileText, ChevronUp, ChevronDown
 } from 'lucide-react'
 import { localToday } from '../lib/dates'
 import HeroCarsEditor from '../components/HeroCarsEditor'
 import SalesEditor, { saleLink } from '../components/SalesEditor'
+import ReviewsTab from '../components/ReviewsTab'
 import { uploadImage } from '../lib/uploadImage'
 import { POLICY_PAGES, DEFAULT_POLICIES } from '../shop/policies'
 
@@ -29,11 +30,9 @@ export default function Storefront() {
   const [copied, setCopied] = useState('')
   const [coupons, setCoupons] = useState([])
   const [cForm, setCForm] = useState({ code: '', discount_type: 'percent', discount_value: '', min_order: '', expires_on: '' })
-  const [reviews, setReviews] = useState([])
-  const [reviewNames, setReviewNames] = useState({})
   const toast = useToast()
 
-  useEffect(() => { load(); loadCoupons(); loadReviews() }, [])
+  useEffect(() => { load(); loadCoupons() }, [])
 
   async function load() {
     setLoading(true)
@@ -45,19 +44,6 @@ export default function Storefront() {
     const { data } = await supabase.from('coupons').select('*').order('created_at', { ascending: false })
     setCoupons(data || [])
   }
-  // The shop only shows reviews once approved, so without this they arrive and
-  // are never seen by anyone.
-  async function loadReviews() {
-    const { data } = await supabase.from('product_reviews').select('*').order('created_at', { ascending: false })
-    const rows = data || []
-    setReviews(rows)
-    const ids = [...new Set(rows.map(r => r.product_id).filter(Boolean))]
-    if (ids.length) {
-      const { data: prods } = await supabase.from('products').select('id, name').in('id', ids)
-      setReviewNames(Object.fromEntries((prods || []).map(p => [String(p.id), p.name])))
-    }
-  }
-
   async function saveSettings(next = settings, quiet = false) {
     setSaving(true)
     const { error } = await supabase.from('site_settings').upsert({ id: 1, data: next, updated_at: new Date().toISOString() }, { onConflict: 'id' })
@@ -101,21 +87,6 @@ export default function Storefront() {
   }
   async function toggleCoupon(c) { await supabase.from('coupons').update({ active: !c.active }).eq('id', c.id); loadCoupons() }
   async function delCoupon(c) { if (!window.confirm(`Delete coupon ${c.code}?`)) return; await supabase.from('coupons').delete().eq('id', c.id); loadCoupons() }
-
-  // Publish a waiting review, or hide / show an approved one. Hiding keeps it
-  // approved, so the customer keeps their points and it stays out of the queue.
-  async function toggleReview(r) {
-    const change = !r.approved ? { approved: true, hidden: false } : { hidden: !r.hidden }
-    const { error } = await supabase.from('product_reviews').update(change).eq('id', r.id)
-    if (error) { toast.error('Failed: ' + error.message); return }
-    toast.success(!r.approved ? 'Published on the shop' : r.hidden ? 'Shown on the shop again' : 'Hidden from the shop')
-    loadReviews()
-  }
-  async function delReview(r) {
-    if (!window.confirm(`Delete this review from ${r.author_name || 'a customer'}?`)) return
-    await supabase.from('product_reviews').delete().eq('id', r.id)
-    toast.success('Deleted'); loadReviews()
-  }
 
   const LinkRow = ({ label, url, hint, primary }) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', border: '1px solid #eee', borderRadius: 12, background: primary ? '#FFF8EC' : '#fff', marginBottom: 10, flexWrap: 'wrap' }}>
@@ -333,47 +304,7 @@ export default function Storefront() {
           </Card>
         </>
       ) : (
-        <Card>
-          <h3 style={{ fontSize: 14, fontWeight: 700, margin: '0 0 4px', display: 'flex', alignItems: 'center', gap: 7 }}>
-            <MessageSquare size={16} color="#FFA500" /> What customers wrote
-          </h3>
-          <p style={{ fontSize: 12.5, color: '#8a8278', margin: '0 0 16px' }}>
-            Published reviews show under the toy and in “Built by you” on the home page. <b>Hide</b> takes one off the shop straight away (the customer keeps their points); <b>Show</b> puts it back. New ones are approved in Joy Club → Reviews to approve.
-          </p>
-
-          {reviews.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '30px 0', color: '#b8ab97', fontSize: 13 }}>
-              No reviews yet — they show up here the moment a customer writes one.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {reviews.map(r => (
-                <div key={r.id} style={{ border: `1px solid ${r.approved && !r.hidden ? '#b6ecd0' : '#eee'}`, background: r.approved && !r.hidden ? '#f7fdfa' : r.hidden ? '#f6f6f6' : '#fff', borderRadius: 11, padding: '12px 14px', opacity: r.hidden ? 0.75 : 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap', marginBottom: 6 }}>
-                    <span style={{ display: 'inline-flex', gap: 1 }}>
-                      {[1, 2, 3, 4, 5].map(n => (
-                        <Star key={n} size={13} color={n <= Number(r.rating) ? '#FFA500' : '#e0ddd7'} fill={n <= Number(r.rating) ? '#FFA500' : 'none'} />
-                      ))}
-                    </span>
-                    <span style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a' }}>{r.author_name || 'Customer'}</span>
-                    <span style={{ fontSize: 12, color: '#aaa' }}>on {reviewNames[String(r.product_id)] || 'a product'}</span>
-                    {!r.approved ? <Badge color="orange">Waiting for approval</Badge> : r.hidden ? <Badge color="gray">Hidden</Badge> : <Badge color="green">On the shop</Badge>}
-                    {r.created_at && <span style={{ fontSize: 11.5, color: '#c4bcb0' }}>{String(r.created_at).slice(0, 10)}</span>}
-                  </div>
-                  <div style={{ fontSize: 13, color: '#556', lineHeight: 1.65, marginBottom: 9 }}>{r.comment}</div>
-                  {r.photo_url && <a href={r.photo_url} target="_blank" rel="noreferrer"><img src={r.photo_url} alt="" style={{ width: 120, height: 90, objectFit: 'cover', borderRadius: 8, marginBottom: 9, display: 'block' }} /></a>}
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <Button variant={r.approved && !r.hidden ? 'ghost' : 'primary'} size="sm" onClick={() => toggleReview(r)}>
-                      {!r.approved ? <><Check size={13} /> Publish</> : r.hidden ? <><Eye size={13} /> Show</> : <><EyeOff size={13} /> Hide</>}
-                    </Button>
-                    {r.approved && !r.hidden && r.product_id && <a href={`/product/${r.product_id}#reviews`} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}><Button variant="ghost" size="sm"><ExternalLink size={13} /> See it</Button></a>}
-                    <Button variant="danger" size="sm" onClick={() => delReview(r)}><Trash2 size={13} /></Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
+        <ReviewsTab toast={toast} origin={origin} />
       )}
       <Toasts toasts={toast.toasts} />
     </div>

@@ -1829,3 +1829,20 @@ create table if not exists order_slips (
 );
 create index if not exists order_slips_invoice_idx on order_slips (invoice_number);
 create index if not exists order_slips_url_idx on order_slips (url);
+
+-- Review links: staff make one for a toy (Back office → Website → Reviews) and send
+-- it to the customer, on Instagram for example. The token is the only key the
+-- customer holds, and it works once.
+create table if not exists review_requests (
+  token text primary key,
+  product_id uuid not null references products(id) on delete cascade,
+  customer_name text,
+  created_at timestamptz default now(),
+  used_at timestamptz
+);
+create index if not exists review_requests_product_idx on review_requests (product_id);
+
+-- A review can carry several pictures (photo_url stays the first of them), and
+-- staff can publish the stars and pictures without the words.
+alter table product_reviews add column if not exists photos jsonb not null default '[]';
+alter table product_reviews add column if not exists hide_comment boolean not null default false;

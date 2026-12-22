@@ -1046,7 +1046,6 @@ export function ShopStyles() {
     .do-words span{ display:inline-flex; align-items:center; gap:9px; font-size:clamp(12.5px, 1.05vw, 15px); font-weight:500; letter-spacing:.02em; color:#FAF6EE; white-space:nowrap; }
     .do-words svg{ color:#FF8C42; flex-shrink:0; }
     .do-words i{ width:4px; height:4px; border-radius:50%; background:#C64F2D; }
-    .do-hint{ position:absolute; z-index:3; right:calc(var(--h) + 16px); top:50%; translate:0 -50%; font-size:11.5px; font-weight:500; letter-spacing:.04em; color:rgba(242,231,203,.7); pointer-events:none; animation:shFade .6s 1s both; }
     @media(max-width:640px){ .do{ --h:clamp(84px, 24vw, 110px); } .do-words{ flex-direction:column; gap:6px; } .do-words i{ display:none; } .do-words span{ font-size:12px; } }
 
     /* Cart page */

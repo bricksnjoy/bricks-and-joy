@@ -5,9 +5,10 @@
 
 import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Star, X } from 'lucide-react'
+import { Camera, Check, Star, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { ProductImage } from './core'
+import { uploadImage } from '../lib/uploadImage'
+import { ProductImage, Logo } from './core'
 
 const cache = new Map()
 function useReviews(product) {
@@ -32,6 +33,9 @@ export function Stars({ n, size = 14 }) {
     </span>
   )
 }
+
+// Every picture on a review: the list, or the single one older reviews have
+export const picsOf = r => (Array.isArray(r.photos) && r.photos.length ? r.photos : r.photo_url ? [r.photo_url] : [])
 
 const when = d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 
@@ -72,10 +76,15 @@ export function ProductReviews({ productId }) {
       <div className="rvp-list">
         {list.map(r => (
           <article key={r.id} className="rvp-card">
-            {r.photo_url && <button className="rvp-pic" onClick={() => setBig(r.photo_url)} aria-label="Open the photo"><img src={r.photo_url} alt="" loading="lazy" /></button>}
+            {picsOf(r)[0] && <button className="rvp-pic" onClick={() => setBig(picsOf(r)[0])} aria-label="Open the photo"><img src={picsOf(r)[0]} alt="" loading="lazy" /></button>}
             <div className="rvp-body">
               <Stars n={Number(r.rating)} />
               {r.comment && <p>{r.comment}</p>}
+              {picsOf(r).length > 1 && (
+                <div className="rvp-more">
+                  {picsOf(r).slice(1).map(u => <button key={u} onClick={() => setBig(u)} aria-label="Open the photo"><img src={u} alt="" loading="lazy" /></button>)}
+                </div>
+              )}
               <div className="rv-by"><b>{r.name}</b> · {when(r.created_at)} · <span className="rv-ok">Verified buyer</span></div>
             </div>
           </article>
@@ -117,6 +126,142 @@ export function HomeReviews({ navigate }) {
   )
 }
 
+// ── The page a review link opens ─────────────────────────────────────────────
+// Staff send the link (Back office → Website → Reviews), usually on Instagram,
+// so it opens on a phone: the toy, the stars, a few words, some pictures.
+const MAX_PICS = 5
+export function ReviewLinkPage({ token }) {
+  const [info, setInfo] = useState(null)
+  const [bad, setBad] = useState('')
+  const [rating, setRating] = useState(0)
+  const [comment, setComment] = useState('')
+  const [name, setName] = useState('')
+  const [pics, setPics] = useState([])
+  const [adding, setAdding] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [done, setDone] = useState(false)
+
+  useEffect(() => {
+    supabase.shop('review-info', { token }).then(({ data, error }) => {
+      if (error || !data) setBad(error?.message || 'This link is not valid')
+      else setInfo(data)
+    })
+  }, [token])
+
+  async function add(files) {
+    const list = Array.from(files || []).slice(0, MAX_PICS - pics.length)
+    if (!list.length) return
+    setErr(''); setAdding(list.length)
+    for (const f of list) {
+      try {
+        const { url } = await uploadImage(f, { prefix: 'web' })
+        if (!url || url.startsWith('data:')) throw new Error('That picture did not upload. Please try again')
+        setPics(a => (a.length >= MAX_PICS ? a : [...a, url]))
+      } catch (e) { setErr(e.message || 'That picture did not upload. Please try again') }
+      setAdding(n => n - 1)
+    }
+    setAdding(0)
+  }
+
+  async function send() {
+    if (!rating) { setErr('Tap the stars to rate it'); return }
+    setBusy(true); setErr('')
+    const { error } = await supabase.shop('review-submit', { token, rating, comment, name, photos: pics })
+    setBusy(false)
+    if (error) setErr(error.message || 'Please try again')
+    else { setDone(true); window.scrollTo(0, 0) }
+  }
+
+  return (
+    <div className="rl">
+      <style>{REVIEWS_CSS + REVIEW_LINK_CSS}</style>
+      <div className="rl-logo"><Logo /></div>
+      <div className="rl-card">
+        {done ? (
+          <div className="rl-msg">
+            <span className="rl-tick"><Check size={30} /></span>
+            <h1>Thank you!</h1>
+            <p>We’ve got your review of {info.product}.</p>
+          </div>
+        ) : !info ? (
+          <div className="rl-msg"><h1>{bad ? 'Link not available' : 'Loading…'}</h1>{bad && <p>{bad}</p>}</div>
+        ) : (
+          <>
+            <h1>{info.name ? `Hi ${info.name}, review` : 'Review'} the product you bought from us</h1>
+            <div className="rl-toy">
+              <ProductImage src={info.photo} name={info.product} style={{ width: 84, height: 84, flex: 'none' }} />
+              <b>{info.product}</b>
+            </div>
+            <div className="rl-label">Your rating</div>
+            <div className="rl-stars" role="radiogroup" aria-label="Your rating">
+              {[1, 2, 3, 4, 5].map(n => (
+                <button key={n} type="button" role="radio" aria-checked={n === rating} aria-label={`${n} star${n > 1 ? 's' : ''}`} className={n <= rating ? 'on' : ''} onClick={() => { setRating(n); setErr('') }}>
+                  <Star size={36} strokeWidth={1.5} fill={n <= rating ? 'currentColor' : 'none'} />
+                </button>
+              ))}
+            </div>
+            <label className="rl-label" htmlFor="rl-text">Your review</label>
+            <textarea id="rl-text" value={comment} onChange={e => setComment(e.target.value)} maxLength={1000} rows={4} placeholder="What did you think of it?" />
+            <div className="rl-label">Pictures</div>
+            <div className="rl-pics">
+              {pics.map(u => (
+                <div key={u} className="rl-pic"><img src={u} alt="" /><button type="button" aria-label="Remove this picture" onClick={() => setPics(a => a.filter(x => x !== u))}><X size={14} /></button></div>
+              ))}
+              {adding > 0 && <div className="rl-pic wait">Adding…</div>}
+              {!adding && pics.length < MAX_PICS && (
+                <label className="rl-add">
+                  <Camera size={20} />{pics.length ? 'Add more' : 'Add pictures'}
+                  <input type="file" accept="image/*" multiple hidden disabled={busy} onChange={e => { const f = Array.from(e.target.files || []); e.target.value = ''; add(f) }} />
+                </label>
+              )}
+            </div>
+            {!info.name && (
+              <>
+                <label className="rl-label" htmlFor="rl-name">Your name</label>
+                <input id="rl-name" value={name} onChange={e => setName(e.target.value)} maxLength={120} autoComplete="name" />
+              </>
+            )}
+            {err && <div className="rl-err" role="alert">{err}</div>}
+            <button className="rl-send" disabled={busy || adding > 0} onClick={send}>{busy ? 'Sending…' : 'Send review'}</button>
+            <p className="rl-fine">Your review and pictures may be shown on our website, with your first name.</p>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+const REVIEW_LINK_CSS = `
+  .rl{ min-height:100vh; box-sizing:border-box; padding:26px 16px 50px; background:#f8f7f4; color:#0d1b2a; }
+  .rl-logo{ display:flex; justify-content:center; margin-bottom:20px; }
+  .rl-logo img, .rl-logo svg{ height:44px; width:auto; }
+  .rl-card{ box-sizing:border-box; max-width:480px; margin:0 auto; background:#fff; border:1px solid #ebe7e0; border-radius:16px; padding:26px 22px 22px; }
+  .rl-card h1{ margin:0 0 18px; font-size:21px; font-weight:800; line-height:1.3; letter-spacing:-.2px; text-wrap:balance; }
+  .rl-toy{ display:flex; align-items:center; gap:14px; padding:10px; border:1px solid #ece6dc; border-radius:12px; font-size:15px; line-height:1.4; }
+  .rl-toy b{ min-width:0; overflow-wrap:anywhere; }
+  .rl-label{ display:block; margin:22px 0 8px; font-size:13px; font-weight:700; }
+  .rl-stars{ display:flex; gap:4px; margin-left:-5px; }
+  .rl-stars button{ background:none; border:0; padding:5px; cursor:pointer; color:#cfc8bd; transition:transform .12s, color .12s; line-height:0; }
+  .rl-stars button.on{ color:#FFB627; }
+  .rl-stars button:active{ transform:scale(.88); }
+  .rl-card textarea, .rl-card input:not([type=file]){ width:100%; box-sizing:border-box; border:1px solid #d8d1c6; border-radius:10px; padding:12px; font:inherit; font-size:16px; color:inherit; background:#fff; resize:vertical; }
+  .rl-pics{ display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  .rl-pic, .rl-add{ position:relative; aspect-ratio:1; border-radius:10px; overflow:hidden; background:#f4f1ec; }
+  .rl-pic img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .rl-pic button{ position:absolute; top:5px; right:5px; width:28px; height:28px; border-radius:50%; border:0; background:rgba(13,27,42,.75); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+  .rl-pic.wait{ display:flex; align-items:center; justify-content:center; font-size:12.5px; color:#77706a; }
+  .rl-add{ box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; border:1.5px dashed #cfc6b8; background:#faf8f4; font-size:12.5px; font-weight:600; cursor:pointer; }
+  .rl-add:only-child{ grid-column:1 / -1; aspect-ratio:auto; min-height:92px; }
+  .rl-err{ margin-top:14px; font-size:13.5px; color:#c62828; }
+  .rl-send{ width:100%; margin-top:20px; padding:15px; border:0; border-radius:11px; background:#0b0b14; color:#fff; font:inherit; font-size:15px; font-weight:700; cursor:pointer; }
+  .rl-send:disabled{ opacity:.45; cursor:not-allowed; }
+  .rl-fine{ margin:12px 0 0; font-size:12px; line-height:1.5; color:#77706a; text-align:center; }
+  .rl-msg{ text-align:center; padding:18px 0; }
+  .rl-msg h1{ margin-bottom:8px; } .rl-msg p{ margin:0; font-size:14.5px; line-height:1.6; color:#6b6560; }
+  .rl-tick{ display:inline-flex; width:60px; height:60px; margin-bottom:16px; border-radius:50%; align-items:center; justify-content:center; background:#dcfce7; color:#16a34a; }
+`
+
 export const REVIEWS_CSS = `
   .rv-stars{ display:inline-flex; gap:1px; color:#d8d3cb; vertical-align:middle; }
   .rv-stars .on{ color:#FFB627; }
@@ -133,6 +278,9 @@ export const REVIEWS_CSS = `
   .rvp-card{ display:flex; gap:14px; padding:16px; border:1px solid #ece6dc; border-radius:14px; background:#fff; }
   .rvp-pic{ flex:none; width:112px; height:112px; padding:0; border:0; border-radius:10px; overflow:hidden; cursor:zoom-in; background:#f4f1ec; }
   .rvp-pic img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .rvp-more{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .rvp-more button{ width:52px; height:52px; padding:0; border:0; border-radius:8px; overflow:hidden; cursor:zoom-in; background:#f4f1ec; }
+  .rvp-more img{ width:100%; height:100%; object-fit:cover; display:block; }
   .rvp-body{ min-width:0; flex:1; }
   .rvp-body p, .rvh-body p{ margin:8px 0 0; font-size:14px; line-height:1.55; color:#2c2620; overflow-wrap:anywhere; }
   @media(max-width:600px){ .rvp-list{ grid-template-columns:1fr; } .rvp-pic{ width:92px; height:92px; } }

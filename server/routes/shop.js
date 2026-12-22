@@ -581,7 +581,6 @@ async function openRequest(client, token, lock = false) {
   return r
 }
 
-// Shopper: what the link is for. Only the order number, amount and reason.
 // Reviews the shop shows: approved ones only, with just a first name and
 // initial, never who wrote them. One toy's (`product`), or the newest from
 // all toys for the home page, the ones with a photo of the finished build first.
@@ -591,7 +590,8 @@ router.post('/reviews', async (req, res) => {
     const product = String(req.body?.product || '')
     const one = UUID_RE.test(product)
     const { rows } = await db.query(
-      `select r.id, r.product_id, r.rating, r.comment, r.photo_url, r.created_at, r.author_name,
+      `select r.id, r.product_id, r.rating, case when r.hide_comment then null else r.comment end as comment,
+              r.photo_url, r.photos, r.created_at, r.author_name,
               p.name as product_name, p.photo_url as product_photo
          from product_reviews r join products p on p.id = r.product_id
         where r.approved and not r.hidden and coalesce(p.discontinued, false) = false ${one ? 'and r.product_id = $1' : ''}
@@ -605,6 +605,83 @@ router.post('/reviews', async (req, res) => {
   } catch (e) { fail(res, e, 'reviews') }
 })
 
+// ── review links ───────────────────────────────────────────────────────────
+// Staff make a link for a toy and send it to the customer. Opening it shows the
+// toy, and takes stars, words and pictures, once. What comes in waits in the
+// back office like every other review: nothing shows until staff publish it.
+const REVIEW_LINK_DAYS = 90
+const MAX_REVIEW_PHOTOS = 5
+const REVIEW_PHOTO_KEY = /^web-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif|heic|heif|avif)$/i
+
+router.post('/review-link', async (req, res) => {
+  try {
+    if (req.auth.role !== 'staff') throw new Refusal('Not allowed', 403)
+    const product = String(req.body?.product || '')
+    if (!UUID.test(product)) throw new Refusal('Pick the toy first')
+    const { rows: [p] } = await db.query('select id from products where id = $1', [product])
+    if (!p) throw new Refusal('That toy was not found', 404)
+    const token = crypto.randomBytes(18).toString('base64url')
+    await db.query('insert into review_requests (token, product_id, customer_name) values ($1, $2, $3)',
+      [token, product, text(req.body?.name, 120) || null])
+    res.json({ data: { token }, error: null })
+  } catch (e) { fail(res, e, 'review link') }
+})
+
+async function openReviewLink(client, token, lock = false) {
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{20,64}$/.test(token)) throw new Refusal('This link is not valid', 404)
+  const { rows: [r] } = await client.query(
+    `select r.*, p.name as product_name, p.photo_url as product_photo
+       from review_requests r join products p on p.id = r.product_id
+      where r.token = $1 ${lock ? 'for update of r' : ''}`, [token])
+  if (!r) throw new Refusal('This link is not valid', 404)
+  if (r.used_at) throw new Refusal('This link has already been used. Thank you for your review!', 410)
+  if (Date.now() - new Date(r.created_at).getTime() > REVIEW_LINK_DAYS * 864e5) throw new Refusal('This link has expired. Please message us for a new one', 410)
+  return r
+}
+
+router.post('/review-info', slipLimit, async (req, res) => {
+  try {
+    const r = await openReviewLink(db, req.body?.token)
+    res.json({ data: { product: r.product_name, photo: r.product_photo, name: String(r.customer_name || '').split(/\s+/)[0] }, error: null })
+  } catch (e) { fail(res, e, 'review link') }
+})
+
+// Only a picture this server's own upload endpoint stored, never an address somebody typed
+async function checkReviewPhoto(url) {
+  const s = typeof url === 'string' ? url.trim() : ''
+  let key = ''
+  try { key = decodeURIComponent(s.split('?')[0].split('/').pop() || '') } catch { /* refused below */ }
+  let there = REVIEW_PHOTO_KEY.test(key) && r2.publicUrl(key) === s
+  if (there && r2.configured()) {
+    try { there = await r2.exists(key) } catch { /* storage hiccup: staff look at it anyway */ }
+  }
+  if (!there) throw new Refusal('Please add your picture again')
+  return s
+}
+
+router.post('/review-submit', slipLimit, async (req, res) => {
+  try {
+    const b = req.body || {}
+    const rating = Number(b.rating)
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new Refusal('Tap the stars to rate it')
+    const raw = Array.isArray(b.photos) ? b.photos : []
+    if (raw.length > MAX_REVIEW_PHOTOS) throw new Refusal(`Up to ${MAX_REVIEW_PHOTOS} pictures, please`)
+    const comment = text(b.comment, 1000) || null
+    const typed = text(b.name, 120)
+    const photos = [...new Set(await Promise.all(raw.map(checkReviewPhoto)))]
+    await db.withTransaction(async client => {
+      const r = await openReviewLink(client, b.token, true)
+      await client.query(
+        `insert into product_reviews (product_id, author_name, rating, comment, photo_url, photos, may_use, approved)
+         values ($1, $2, $3, $4, $5, $6, true, false)`,
+        [r.product_id, r.customer_name || typed || 'Customer', rating, comment, photos[0] || null, JSON.stringify(photos)])
+      await client.query('update review_requests set used_at = now() where token = $1', [r.token])
+    })
+    res.json({ data: true, error: null })
+  } catch (e) { fail(res, e, 'review') }
+})
+
+// Shopper: what the link is for. Only the order number, amount and reason.
 router.post('/slip-info', slipLimit, async (req, res) => {
   try {
     const r = await openRequest(db, req.body?.token)

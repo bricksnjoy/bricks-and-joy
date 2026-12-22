@@ -199,7 +199,6 @@ function DriveOff({ lines = [] }) {
       <button className="do-car" ref={car} onClick={go} aria-label="Drive the car">
         <img src="/hero/p1-top.webp" alt="" draggable={false} />
       </button>
-      {state === 'parked' && <span className="do-hint">Tap the car</span>}
     </div>
   )
 }

@@ -113,6 +113,8 @@ const TABLES = {
   // the validate_coupon function instead, which answers yes/no about one code.
   coupons:               backOffice,
   order_slips:           backOffice,
+  // Links sent to customers to review a toy; they open them through /api/shop/review-info
+  review_requests:       backOffice,
 
   // Append-only. No update, no delete, for anyone: a log that can be edited is
   // not a log.

@@ -44,7 +44,7 @@ function ago(t) {
 const PAGE_NAMES = {
   '/': 'Homepage', '/products': 'All toys / search', '/cart': 'Cart', '/checkout': 'Checkout',
   '/order-confirmed': 'Order confirmed', '/wishlist': 'Wishlist', '/account': 'Account',
-  '/shop-by-age': 'Shop by age', '/upload-slip': 'Upload slip',
+  '/shop-by-age': 'Shop by age', '/upload-slip': 'Upload slip', '/review': 'Review link',
 }
 
 function SectionHead({ icon: Icon, title, note }) {

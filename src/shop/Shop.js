@@ -7,6 +7,7 @@ import {
   ShopContext, Header, Footer, ShopStyles, CartDrawer, readCart, writeCart, readWish, writeWish, Logo,
 } from './core'
 import { Home, ByAge, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, UploadSlipPage, AccountPage, Wishlist, LISTS, PolicyPage } from './pages'
+import { ReviewLinkPage } from './reviews'
 import { POLICY_PAGES } from './policies'
 import { trackView, track, syncCart, measureSpeed, watchErrors } from '../lib/visits'
 // The 3D showroom and three.js load only when it is opened
@@ -164,6 +165,17 @@ export default function Shop() {
       <div style={{ width: 34, height: 34, border: '3px solid #f0e6d2', borderTopColor: '#FFA500', borderRadius: '50%', animation: 'shSpin .8s linear infinite' }} />
       <style>{`@keyframes shSpin{to{transform:rotate(360deg)}}`}</style>
     </div>
+  }
+
+  // ── a review link staff sent to a customer: just the review, nothing around
+  // it, and it works while the shop still says "coming soon"
+  if (loc.path === '/review') {
+    return (
+      <div className="sh">
+        <ShopStyles />
+        <ReviewLinkPage token={new URLSearchParams(loc.search).get('t') || ''} />
+      </div>
+    )
   }
 
   // ── coming soon gate (public, while building) ─────────────────────────────────

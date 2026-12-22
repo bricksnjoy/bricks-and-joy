@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react'
 // mouse over it (or press a finger on it) and a lens that glides after the
 // pointer shows the real car — only the real car — with a short trail of
 // softer circles behind it, the way the helmet shows over the face on
-// landonorris.com. A tap shows the whole real car for a moment. When nobody is
+// landonorris.com. The whole real car is never shown at once. When nobody is
 // playing with it, a ghost cursor sweeps across now and then so people know
 // they can.
 //
@@ -55,12 +55,6 @@ function drawPic(ctx, img, w, h, fit, flip) {
 
 function radiusOf(p, now) {
   const age = now - p.t
-  if (p.burst) {
-    const grow = 700, shrink = 800
-    if (age < grow) return p.r * easeOut(age / grow)
-    if (age > p.life - shrink) return p.r * (1 - easeInOut((age - (p.life - shrink)) / shrink))
-    return p.r
-  }
   const k = age / p.life
   if (k < 0 || k >= 1) return 0
   if (k < 0.2) return p.r * (0.35 + 0.65 * easeOut(k / 0.2))
@@ -309,7 +303,6 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
   const [idx, setIdx] = useState(0)
   const [dir, setDir] = useState(1)
   const [prev, setPrev] = useState(null)           // the car fading out: { car, key }
-  const [played, setPlayed] = useState(false)      // someone has had a go — drop the hint
   const slide = slides.length ? slides[idx % slides.length] : null
   const media = slide?.media?.url ? slide.media : null
   const car = !media && count ? list[idx % count] : null
@@ -472,7 +465,6 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
   const touched = () => {
     lastTouch.current = performance.now()
     if (ghostRun.current) { ghostRun.current = null; lastGhost.current = performance.now(); if (ghost.current) ghost.current.style.opacity = 0 }
-    if (!played) setPlayed(true)
   }
   const onMove = e => {
     if (e.pointerType !== 'mouse' && !down.current) return
@@ -493,12 +485,9 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
     if (e.pointerType !== 'mouse') target.current = null
     if (!d || d.moved || performance.now() - d.t > 400) return
     touched()
-    // A tap shows the whole car; a click on a linked car opens the set
-    if (d.type === 'mouse' && carRef.current?.product_id) { onOpen?.(carRef.current.product_id); return }
-    const b = box.current; if (!b) return
-    const w = b.clientWidth, h = b.clientHeight
-    const far = Math.max(Math.hypot(d.x, d.y), Math.hypot(w - d.x, d.y), Math.hypot(d.x, h - d.y), Math.hypot(w - d.x, h - d.y))
-    pts.current.push({ x: d.x, y: d.y, r: far * 1.05, t: performance.now(), life: 2400, burst: true })
+    // A click on a linked car opens the set. Pressing never shows the whole real
+    // car: only the circle under the pointer or finger does.
+    if (d.type === 'mouse' && carRef.current?.product_id) onOpen?.(carRef.current.product_id)
   }
   const step = d => { lastTouch.current = performance.now(); go.current(idx + d, d) }
 
@@ -528,7 +517,7 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
           onPointerLeave={e => { hover.current = false; down.current = null; if (e.pointerType === 'mouse') target.current = null }}
           onPointerMove={onMove} onPointerDown={onDown} onPointerUp={onUp}
           onPointerCancel={() => { down.current = null; target.current = null }}
-          aria-label={`${car.name} — LEGO version. Hover or tap to see the real car.`}>
+          aria-label={`${car.name} — LEGO version. Move across it to see the real car underneath.`}>
           <i className="cr-shadow" />
           <img className="cr-img" ref={legoEl} src={car.lego} alt={`${car.name} — LEGO version`} draggable={false}
             style={{ transform: car.flip_lego ? 'scaleX(-1)' : undefined }} />
@@ -552,9 +541,6 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
         </div>
       )}
 
-      {car && !played && (
-        <div className="cr-hint">{touchy ? 'Touch the car to see the real one' : 'Hover over the car to see the real one'}</div>
-      )}
     </section>
   )
 }
@@ -659,7 +645,6 @@ export const CAR_REVEAL_CSS = `
   .cr-cta button{ background:#FF8C00; color:#fff; border:1px solid #FF8C00; border-radius:980px; padding:11px 22px; font:inherit; font-size:17px; font-weight:500; line-height:1.18; cursor:pointer; transition:background .2s, border-color .2s; }
   .cr-cta button:hover{ background:#FFA500; border-color:#FFA500; }
   .cr-cta button:focus-visible{ outline:2px solid #fff; outline-offset:3px; }
-  .cr-hint{ position:absolute; z-index:2; left:50%; top:calc(var(--floor) + clamp(18px, 4vh, 40px)); translate:-50% 0; font-size:12px; font-weight:600; color:rgba(255,255,255,.75); padding:6px 14px; border-radius:99px; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.16); backdrop-filter:blur(8px); white-space:nowrap; pointer-events:none; animation:crFade .8s 1.2s ease both; }
 
   @media(max-width:900px){
     .cr-stage{ --car-w:82vw; --floor:60%; }
@@ -671,7 +656,6 @@ export const CAR_REVEAL_CSS = `
     .cr-arrow.fwd{ right:0; }
     .cr-arrow svg{ width:10px; height:34px; }
     .cr-cta button{ font-size:15px; padding:10px 20px; }
-    .cr-hint{ font-size:11px; }
   }
   @media (prefers-reduced-motion: reduce){
     .cr-car.in, .cr-car.out{ animation-duration:1ms; }
