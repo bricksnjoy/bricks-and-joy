@@ -335,7 +335,21 @@ router.post('/checkout', placeLimit, async (req, res) => {
 
       // The customer record. A signed-in shopper's own row is updated; a guest
       // gets a fresh one with an id we choose.
-      const customerId = user || crypto.randomUUID()
+      // A guest who has ordered before (same phone number) goes onto the record
+      // they already have, instead of getting a new customer every time. Accounts
+      // are never matched this way, so nobody can attach an order to someone's
+      // login by typing their number.
+      let known = null
+      const digits = o.phone.replace(/[^0-9]/g, '')
+      if (!user && digits.length >= 7) {
+        const noAccount = db.hasTable('customer_profiles') ? 'and not exists (select 1 from customer_profiles cp where cp.id = c.id)' : ''
+        const r = await client.query(
+          `select c.id from customers c
+            where regexp_replace(coalesce(c.phone, ''), '[^0-9]', '', 'g') = $1 ${noAccount}
+            order by c.id limit 1`, [digits])
+        known = r.rows[0]?.id || null
+      }
+      const customerId = user || known || crypto.randomUUID()
       const cust = pick('customers', {
         id: customerId, name: o.name, phone: o.phone, email: o.email || null,
         address: addr, landmark: (!boat && o.landmark) || null,
@@ -349,6 +363,16 @@ router.post('/checkout', placeLimit, async (req, res) => {
            on conflict (id) do update set ${upd.map(c => `${db.quote(c)} = excluded.${db.quote(c)}`).join(', ')}`,
           cols.map(c => cust[c])
         )
+      } else if (known) {
+        // Keep their name and phone as they are; refresh where this order is going,
+        // and add an email or news opt-in only if they gave one now.
+        const sets = [], vals = []
+        const add = (col, v) => { if (db.hasColumn('customers', col)) { vals.push(v); sets.push(`${db.quote(col)} = $${vals.length}`) } }
+        add('address', addr)
+        if (!boat) add('landmark', o.landmark || null)
+        if (o.email) add('email', o.email)
+        if (o.news && o.email) add('news_opt_in', true)
+        if (sets.length) await client.query(`update customers set ${sets.join(', ')} where id = $${vals.length + 1}`, [...vals, known])
       } else {
         await insert(client, 'customers', { ...cust, notes: `Website order ${invoice}` })
       }
