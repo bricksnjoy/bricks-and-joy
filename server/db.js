@@ -39,6 +39,7 @@ const pool = new Pool({
   max: Number(process.env.PG_POOL_MAX || 10),
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 10_000,
+  statement_timeout: Number(process.env.PG_STATEMENT_TIMEOUT || 30_000),   // one stuck query can't hold a connection for ever
 })
 
 pool.on('error', err => console.error('[db] idle client error:', err.message))

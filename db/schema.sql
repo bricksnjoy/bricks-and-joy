@@ -1895,3 +1895,18 @@ create table if not exists staff_passwords (
   sealed     text not null,
   created_at timestamptz not null default now()
 );
+
+-- Somebody typing wrong passwords for a back office login, five or more times
+-- (server/routes/auth.js). An empty email means one place trying many accounts.
+create table if not exists login_alerts (
+  id           uuid primary key default gen_random_uuid(),
+  email        citext not null,
+  ip           text not null,
+  tries        int not null default 0,
+  got_in       timestamptz,                 -- signed in from the same place afterwards
+  acknowledged boolean not null default false,
+  first_seen   timestamptz not null default now(),
+  last_seen    timestamptz not null default now(),
+  unique (email, ip)
+);
+create index if not exists login_alerts_seen_idx on login_alerts(last_seen desc);

@@ -9,6 +9,8 @@ const rateLimit = require('express-rate-limit')
 const auth = require('../auth')
 const db = require('../db')
 const S = require('../lib/staffAccounts')
+const { visitor } = require('../lib/flood')
+const alerts = require('../lib/loginAlerts')
 
 const router = express.Router()
 const ok = (res, data) => res.json({ data, error: null })
@@ -21,9 +23,12 @@ const note = (req, action, label) => db.query(
 
 // Only wrong tries count, so ordinary use never runs into it
 const tries = rateLimit({
-  windowMs: 15 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false,
+  windowMs: 15 * 60 * 1000, max: 5, standardHeaders: true, legacyHeaders: false,
   keyGenerator: req => req.auth.userId, skipSuccessfulRequests: true,
-  message: { data: null, error: { message: 'Too many wrong tries — wait 15 minutes' } },
+  handler: async (req, res) => {
+    await alerts.save(req.auth.email, visitor(req), 1)
+    no(res, 429, 'Too many wrong tries — wait 15 minutes')
+  },
 })
 
 router.use(auth.requireStaff)

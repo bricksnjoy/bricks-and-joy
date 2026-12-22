@@ -16,13 +16,13 @@ const fs = require('fs')
 const http = require('http')
 const express = require('express')
 const cors = require('cors')
-const rateLimit = require('express-rate-limit')
 
 require('./lib/asyncGuard')
 const db = require('./db')
 const { identify } = require('./auth')
 const realtime = require('./realtime')
 const cronJobs = require('./cron')
+const flood = require('./lib/flood')
 
 const PORT = Number(process.env.PORT || 4000)
 
@@ -78,18 +78,18 @@ app.use('/api', cors({
   credentials: true,
 }))
 
+// Too much from one place is turned away here, before anything is read or looked
+// up (lib/flood.js). RATE_LIMIT_PER_MINUTE is the API; pages and files get twice
+// that, and a short burst has its own ceiling so a minute's worth can't arrive
+// in one second.
+const perMinute = Number(process.env.RATE_LIMIT_PER_MINUTE || 600)
+app.use('/api', flood.limiter(10 * 1000, Number(process.env.RATE_LIMIT_PER_10S || 250)))
+app.use('/api', flood.limiter(60 * 1000, perMinute))
+app.use('/api', flood.atOnce({ each: Number(process.env.AT_ONCE_EACH || 80), total: Number(process.env.AT_ONCE_TOTAL || 400) }))
+
 // Bodies are JSON except for uploads, which multer handles. 2 MB is roomy for a
 // query or a batch insert and far too small to be worth using as an attack.
 app.use('/api', express.json({ limit: process.env.JSON_LIMIT || '2mb' }))
-
-// A blanket ceiling. The per-route limiters below are the ones that matter;
-// this is only here so a single client cannot occupy the process.
-app.use('/api', rateLimit({
-  windowMs: 60 * 1000,
-  max: Number(process.env.RATE_LIMIT_PER_MINUTE || 600),
-  standardHeaders: true, legacyHeaders: false,
-  message: { data: null, error: { message: 'Too many requests — slow down a moment' } },
-}))
 
 // Works out who is asking. Anonymous is a valid answer: the shop is public.
 app.use('/api', identify)
@@ -134,6 +134,7 @@ app.use('/api', (err, _req, res, _next) => {
 // this is here so the rule holds even if the proxy in front ever changes.
 // It is a noindex rather than a Disallow in robots.txt on purpose: a search
 // engine has to be allowed to fetch a page to read that it must not list it.
+app.use(/^(?!\/api\/).*/, flood.limiter(60 * 1000, perMinute * 2))
 app.use('/backoffice', (_req, res, next) => { res.set('X-Robots-Tag', 'noindex, nofollow'); next() })
 app.get('/sitemap.xml', require('./routes/sitemap').sitemap)
 
@@ -166,6 +167,8 @@ if (fs.existsSync(buildDir)) {
 
 // ── start ───────────────────────────────────────────────────────────────────
 const server = http.createServer(app)
+server.headersTimeout = 20_000      // a caller who never finishes asking is hung up on
+server.requestTimeout = 180_000     // long enough for a banner video on a slow phone
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set (see server/.env.example)')

@@ -10,12 +10,14 @@ const auth = require('../auth')
 const db = require('../db')
 const { sendEmail } = require('../lib/mail')
 const { safeReturnTo } = require('../lib/safeUrl')
+const { visitor } = require('../lib/flood')
+const alerts = require('../lib/loginAlerts')
 
 const router = express.Router()
 
 // Guessing a password should be slow and boring.
 const tight = rateLimit({
-  windowMs: 15 * 60 * 1000, max: 20,
+  windowMs: 15 * 60 * 1000, max: 20, keyGenerator: visitor,
   standardHeaders: true, legacyHeaders: false,
   message: { data: null, error: { message: 'Too many attempts — wait a few minutes and try again' } },
 })
@@ -25,13 +27,16 @@ const no = (res, status, message) => res.status(status).json({ data: { user: nul
 
 
 // ── password sign-in ────────────────────────────────────────────────────────
-// Per account as well as per address: `tight` stops one computer guessing,
-// this stops many computers guessing at one account. Ten wrong passwords from
+// Per account as well as per address: `signinLimit` stops one computer guessing,
+// this stops many computers guessing at one account. Five wrong passwords from
 // one place and that place is refused for 15 minutes; fifty from everywhere and
 // the account rests. Two numbers so that a stranger who knows an address cannot
 // keep its owner locked out by typing nonsense.
+//
+// Five wrong at a back office login is flagged to staff as well, and so is one
+// place that goes through its twenty tries on any mix of accounts.
 const FAILS = new Map()   // email → { n, until }
-const FAIL_MAX = 10, FAIL_MAX_ALL = 50, FAIL_WINDOW = 15 * 60_000
+const FAIL_MAX = 5, FAIL_MAX_ALL = 50, FAIL_WINDOW = 15 * 60_000
 const failKey = e => String(e || '').trim().toLowerCase()
 const over = (k, max) => { const f = FAILS.get(k); return !!f && Date.now() <= f.until && f.n >= max }
 const lockedOut = (email, ip) => over(`${failKey(email)}|${ip}`, FAIL_MAX) || over(failKey(email), FAIL_MAX_ALL)
@@ -44,21 +49,39 @@ function noteFail(email, ip) {
   if (FAILS.size > 50_000) FAILS.clear()   // never grows without end
 }
 
-router.post('/signin', tight, async (req, res) => {
+const signinLimit = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 20, keyGenerator: visitor,
+  standardHeaders: true, legacyHeaders: false,
+  handler: async (req, res) => {
+    await alerts.save('', visitor(req), 1)
+    no(res, 429, 'Too many attempts — wait 15 minutes and try again')
+  },
+})
+
+router.post('/signin', signinLimit, async (req, res) => {
   const { email, password } = req.body || {}
   const began = Date.now()
-  if (lockedOut(email, req.ip)) return no(res, 429, 'Too many wrong passwords for this account — wait 15 minutes, or use “Forgot password?”')
+  const place = visitor(req)
   const user = await auth.findUserByEmail(email)
+  const staff = user?.role === 'staff'
+  if (lockedOut(email, place)) {
+    if (staff) await alerts.save(user.email, place, 1)
+    return no(res, 429, 'Too many wrong passwords for this account — wait 15 minutes, or use “Forgot password?”')
+  }
+  // Counted before it is checked, so many tries sent at the same moment can't
+  // all slip in under the limit. A right password clears it again.
+  noteFail(email, place)
 
   // Same answer either way: which of the two was wrong is not the caller's
   // business, and telling them turns a login form into an account-checker.
   if (!(await auth.verifyPassword(user, password))) {
-    noteFail(email, req.ip)
+    if (staff && lockedOut(email, place)) await alerts.save(user.email, place, FAILS.get(`${failKey(email)}|${place}`)?.n || 1)
     // Older accounts check faster than newer ones; a no always takes this long
     await new Promise(r => setTimeout(r, Math.max(0, 700 - (Date.now() - began))))
     return no(res, 400, 'Wrong email or password')
   }
-  FAILS.delete(failKey(email)); FAILS.delete(`${failKey(email)}|${req.ip}`)
+  FAILS.delete(failKey(email)); FAILS.delete(`${failKey(email)}|${place}`)
+  if (staff) await alerts.gotIn(user.email, place)
 
   // An account whose address was never confirmed is not an account anybody has
   // proved they own. Said plainly, with a code the shop uses to offer another
@@ -447,7 +470,7 @@ const phone7 = raw => {
 }
 const codeHash = (p, c) => crypto.createHmac('sha256', process.env.JWT_SECRET || 'x').update(`${p}:${c}`).digest('hex')
 const smsLimit = rateLimit({
-  windowMs: 60 * 60 * 1000, max: 8, standardHeaders: true, legacyHeaders: false,
+  windowMs: 60 * 60 * 1000, max: 8, keyGenerator: visitor, standardHeaders: true, legacyHeaders: false,
   message: { data: null, error: { message: 'Too many codes asked for — try again in an hour' } },
 })
 

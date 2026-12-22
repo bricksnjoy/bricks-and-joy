@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { PageHeader, Card, Spinner, useToast, Toasts } from '../components/UI'
 import StaffAccounts from '../components/StaffAccounts'
+import LoginAlerts from '../components/LoginAlerts'
 import { ShieldCheck, ShieldAlert, RefreshCw, Check, Trash2, Info } from 'lucide-react'
 
 // What the browser's security policy would have blocked.
@@ -155,6 +156,7 @@ export default function Security() {
     <div>
       <PageHeader title="Security" subtitle="Who can sign in, and what the website's security policy would have blocked" action={refresh} />
 
+      <LoginAlerts toast={toast} />
       <StaffAccounts toast={toast} />
 
       {notSetup ? (

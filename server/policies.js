@@ -129,6 +129,9 @@ const TABLES = {
   // the table through the ordinary API — otherwise anyone could fill it.
   security_reports:      { select: STAFF, insert: [], update: STAFF, delete: STAFF },
 
+  // Password guessing at back office logins; written by the server only
+  login_alerts:          { select: STAFF, insert: [], update: STAFF, delete: [] },
+
   // Website traffic (routes/visits.js). Written only by the server from the
   // shop's visit notes; staff read them. Shop problems can be marked as dealt
   // with or cleared, the same as security reports.

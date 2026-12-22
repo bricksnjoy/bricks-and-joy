@@ -191,6 +191,7 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [alerts, setAlerts] = useState(0)   // unreviewed security reports
+  const [guesses, setGuesses] = useState(0)   // password guessing nobody has looked at yet
   const [shopProblems, setShopProblems] = useState(0)   // new errors visitors hit on the shop
 
   useEffect(() => {
@@ -239,6 +240,9 @@ export default function App() {
     const check = () => {
       supabase.from('security_reports').select('id').eq('acknowledged', false).limit(100)
         .then(({ data, error }) => { if (live && !error) setAlerts((data || []).length) })
+        .catch(() => {})
+      supabase.from('login_alerts').select('id').eq('acknowledged', false).limit(100)
+        .then(({ data, error }) => { if (live && !error) setGuesses((data || []).length) })
         .catch(() => {})
       supabase.from('site_errors').select('id').eq('acknowledged', false).limit(100)
         .then(({ data, error }) => { if (live && !error) setShopProblems((data || []).length) })
@@ -471,9 +475,9 @@ export default function App() {
                     {editMode && <GripVertical size={13} color="#d8cdbb" style={{ flexShrink: 0 }} />}
                     <item.icon size={15} color={page === id && !editMode ? '#fff' : '#aaa'} style={{ flexShrink: 0 }} />
                     {item.label}
-                    {id === 'security' && alerts > 0 && !editMode && (
+                    {id === 'security' && alerts + guesses > 0 && !editMode && (
                       <span style={{ marginLeft: 'auto', minWidth: 18, height: 18, padding: '0 5px', borderRadius: 99, background: '#e74c3c', color: '#fff', fontSize: 10.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                        {alerts >= 100 ? '99+' : alerts}
+                        {alerts + guesses >= 100 ? '99+' : alerts + guesses}
                       </span>
                     )}
                     {id === 'traffic' && shopProblems > 0 && !editMode && (
@@ -558,9 +562,9 @@ export default function App() {
               item, because the sidebar is hidden on a phone and this is the
               one thing that should reach somebody wherever they are. It shows
               only when there is something to see. */}
-          {alerts > 0 && page !== 'security' && (
+          {alerts + guesses > 0 && page !== 'security' && (
             <button onClick={() => { setPage('security'); setSidebarOpen(false) }}
-              title="Something was reported by the website's security policy"
+              title={guesses ? 'Someone tried to guess a back office password' : "Something was reported by the website's security policy"}
               style={{
                 display: 'flex', alignItems: 'center', gap: 7,
                 background: '#FDECEA', border: '1px solid #F7C9C3', color: '#c0392b',
@@ -569,7 +573,7 @@ export default function App() {
               }}>
               <ShieldAlert size={14} />
               <span className="alert-text">
-                {alerts >= 100 ? '99+' : alerts} security {alerts === 1 ? 'report' : 'reports'}
+                {guesses ? 'Password guessing' : `${alerts >= 100 ? '99+' : alerts} security ${alerts === 1 ? 'report' : 'reports'}`}
               </span>
             </button>
           )}
