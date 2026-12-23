@@ -5,7 +5,7 @@ import { PageHeader, Card, Button, Spinner, useToast, Toasts, Modal } from '../c
 import { Upload, CheckCircle, AlertTriangle, X, Trash2, Plus, FileSpreadsheet, Eye, EyeOff, RefreshCw, Scale, Lock, History, MoreHorizontal } from 'lucide-react'
 import { getSettings } from '../lib/settings'
 import { netOf } from '../lib/money'
-import { getLock, setLock } from '../lib/periodLock'
+import { getLock, setLock, blockedByLock } from '../lib/periodLock'
 import { loadBooksStart, saveBooksStart as persistBooksStart, loadSettled, addSettled, removeSettled, readLocalStart, readLocalSettled } from '../lib/reconStore'
 import { parseNum as sharedParseNum } from '../lib/parseNum'
 import { COST_CATEGORY_NAMES } from '../lib/costCategories'
@@ -74,6 +74,22 @@ function findPair(pool, target) {
   }
   return fallback
 }
+
+// The bank writes a payer's full name; the shop often has a shorter one. They
+// agree when every word of the shorter is in the longer, and there are at least
+// two of them — "Ahmed" alone could be anybody.
+const nameWords = s => [...new Set(String(s || '').toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(w => w.length > 1))]
+function sameName(a, b) {
+  const x = nameWords(a), y = nameWords(b)
+  const [few, many] = x.length <= y.length ? [x, y] : [y, x]
+  return few.length >= 2 && few.every(w => many.includes(w))
+}
+// What a note in the statement file says the line is, so only that kind of
+// record is suggested for it
+const kindsFromNote = note => /^cash/i.test(note || '') ? ['cash'] : /^supplier/i.test(note || '') ? ['spay', 'expense'] : null
+// What the account held before its first line. Nothing at all means the account
+// was opened with that line.
+const openingOf = t => Math.round((t.balance - t.credit + t.debit) * 100) / 100
 
 const LS_KEY = 'bnj_reconciliations_v1'
 const readLocal = () => { try { const v = JSON.parse(localStorage.getItem(LS_KEY)); return Array.isArray(v) ? v : [] } catch { return [] } }
@@ -251,6 +267,7 @@ export default function Reconciliation() {
         date: new Date(o.paid_at || o.order_date),
         // The discount comes off here or the bank will never agree with us.
         amount: netOf(o), ref: o.transfer_reference || '',
+        name: o.customer_name || '', invoice: o.invoice_number || '',
         label: `${o.customer_name || 'Order'}${o.invoice_number ? ' · ' + o.invoice_number : ''}`,
         method: o.payment_method || '',
       })),
@@ -338,13 +355,38 @@ export default function Reconciliation() {
     }))
   }, [booksStart]) // eslint-disable-line
 
-  // Only a reference AND the amount agreeing is proof enough to match on its
-  // own. Anything resting on the amount alone is offered as a suggestion and
+  // The day this account was opened, when that is known: either the statement
+  // in hand begins from nothing, or one already reconciled for it did.
+  function openedOn(txns) {
+    if (txns?.length && Math.abs(openingOf(txns[0])) < 0.01) return ymd(txns[0].date)
+    const first = history.find(h => h.account === account && h.opening_balance != null && Math.abs(Number(h.opening_balance)) < 0.01)
+    return first ? (first.lines?.[0]?.date || ymd(first.period_start)) : ''
+  }
+
+  // The amount agreeing AND the reference — or the payer's name, when only one
+  // record fits — is proof enough to match on its own. Anything resting on the amount alone is offered as a suggestion and
   // stays in review — a payment can easily land days after the order it pays,
   // and two customers paying the same amount in the same week is common.
-  function autoMatch(txns, keep = []) {
+  function autoMatch(txns, keep = [], opened = openedOn(txns)) {
     const used = new Set(reconciledIds)
     keep.forEach(k => idsOf(k).forEach(id => used.add(id)))
+
+    // An invoice for several toys is one record per toy, but the customer pays it
+    // in one transfer. Whole invoices are looked at beside the single records.
+    const byInvoice = new Map()
+    bookIn.forEach(b => {
+      if (b.kind !== 'order' || !b.invoice || used.has(b.id)) return
+      const k = `${b.invoice}|${b.name}`
+      if (!byInvoice.has(k)) byInvoice.set(k, [])
+      byInvoice.get(k).push(b)
+    })
+    const invoices = [...byInvoice.entries()].filter(([, l]) => l.length > 1).map(([k, l]) => ({
+      ...l[0], id: 'invoice:' + k, ids: l.map(b => b.id),
+      amount: Math.round(l.reduce((a, b) => a + b.amount, 0) * 100) / 100,
+      ref: [...new Set(l.map(b => b.ref).filter(Boolean))].join(','),
+    }))
+    const inPool = [...invoices, ...bookIn]
+    const recIds = b => b.ids || [b.id]
 
     // Codes on a statement line: the transfer reference and the bank's own id
     const refsOfTxn = t => [t.ref, t.ref2].map(normRef).filter(r => r.length >= 4)
@@ -373,7 +415,7 @@ export default function Reconciliation() {
     {
       const groups = new Map()  // book id → { entry, lines: [{ i, amt }] }
       txns.forEach((t, i) => {
-        if (settledByHand(keep[i]) || isBacklog(t.date)) return
+        if (settledByHand(keep[i]) || isBacklog(t.date) || t.explain) return
         const stmtRefs = refsOfTxn(t)
         if (!stmtRefs.length) return
         const isIn = t.credit > 0
@@ -416,14 +458,14 @@ export default function Reconciliation() {
       })
     }
 
-    return txns.map((t, i) => {
+    const rows = txns.map((t, i) => {
       const prev = keep[i]
       // Anything already decided by hand is left exactly as it was
       if (settledByHand(prev)) return prev
       const isIn = t.credit > 0
       const amt = isIn ? t.credit : t.debit
-      const pool = isIn ? bookIn : bookOut
-      const free = b => !used.has(b.id)
+      const pool = isIn ? inPool : bookOut
+      const free = b => !recIds(b).some(id => used.has(id))
       const sameAmount = b => Math.abs(b.amount - amt) < 0.01
 
       // Trading from before the shop kept records here has nothing to match
@@ -434,6 +476,15 @@ export default function Reconciliation() {
           stmt: t, amt, isIn, matchIds: [],
           ignored: true, backlog: true, reason: BACKLOG_REASON,
           why: '', confidence: '', manual: false,
+        }
+      }
+
+      // The file itself says what this is ("Explain as")
+      if (t.explain) {
+        return {
+          stmt: t, amt, isIn, matchIds: [],
+          ignored: true, backlog: false, reason: t.explain,
+          why: '', confidence: '', manual: true,
         }
       }
 
@@ -459,39 +510,98 @@ export default function Reconciliation() {
       const byRef = stmtRefs.length ? pool.filter(b => free(b) && refHit(b)) : []
       const solid = byRef.find(sameAmount)
       if (solid) {
-        used.add(solid.id)
-        return { stmt: t, amt, isIn, matchIds: [solid.id], why: `Reference ${solid.ref}`, confidence: 'high', ignored: false, reason: '', manual: false }
+        recIds(solid).forEach(id => used.add(id))
+        return { stmt: t, amt, isIn, matchIds: recIds(solid), why: `Reference ${solid.ref}`, confidence: 'high', ignored: false, reason: '', manual: false }
       }
 
-      // Everything else is a suggestion to be accepted or rejected by eye
-      let s = null, why = ''
-      if (byRef.length) {
-        s = { ids: [byRef[0].id], confidence: 'check' }
-        why = `Reference matches but the amount differs by ${money(Math.abs(byRef[0].amount - amt))}`
-      } else {
-        const nearby = pool.filter(b => free(b) && daysApart(b.date, t.date) <= 14)
-        const one = nearby.filter(sameAmount).sort((a, b) => daysApart(a.date, t.date) - daysApart(b.date, t.date))[0]
-        if (one) {
-          const d = daysApart(one.date, t.date)
-          why = d === 0 ? 'Same amount, same day' : `Same amount, ${d} day${d === 1 ? '' : 's'} apart`
-          s = { ids: [one.id], confidence: 'amount' }
-        } else {
-          // One transfer often settles two records at once — the goods and the
-          // delivery charge, or two invoices paid together. Look for a pair that
-          // adds up, preferring two for the same customer.
-          const pair = findPair(nearby, amt)
-          if (pair) {
-            why = `${pair.map(x => money(x.amount)).join(' + ')} together`
-            s = { ids: pair.map(x => x.id), confidence: 'amount' }
-          }
-        }
-      }
       return {
-        stmt: t, amt, isIn, matchIds: [],
-        suggestion: s ? { ids: s.ids, why, confidence: s.confidence } : null,
+        stmt: t, amt, isIn, matchIds: [], byRef,
+        suggestion: null,
         why: '', confidence: '', ignored: false, reason: '', manual: false,
       }
     })
+
+    // ── What is left, looked at together ──────────────────────────────────────
+    // Each record is offered to one line only. Several customers pay the same
+    // amount in the same week, and offering all their lines the same order made
+    // most of the suggestions wrong.
+    const isOpen = m => !idsOf(m).length && !m.ignored && !m.manual && !m.suggestion
+    const taken = new Set(used)
+    const free = b => !recIds(b).some(id => taken.has(id))
+    const poolFor = m => {
+      const kinds = kindsFromNote(m.stmt.note)
+      return (m.isIn ? inPool : bookOut).filter(b => free(b) && (!kinds || kinds.includes(b.kind)))
+    }
+    // Resting on the amount alone, a record from before this account was opened
+    // belongs to the account before it
+    const thisAccount = b => !opened || ymd(b.date) >= opened
+    const suggest = (m, ids, why, confidence, split) => {
+      m.suggestion = { ids, why, confidence, split: !!split }
+      ids.forEach(id => taken.add(id))
+    }
+
+    // The payer's name and the exact amount, and only one line and one record
+    // that fit each other: that is as good as a reference.
+    const named = []
+    rows.forEach(m => {
+      if (!isOpen(m) || !m.isIn || m.byRef?.length || kindsFromNote(m.stmt.note)) return
+      poolFor(m).forEach(b => {
+        if (Math.abs(b.amount - m.amt) < 0.01 && daysApart(b.date, m.stmt.date) <= 14 && sameName(b.name, m.stmt.party)) named.push({ m, b })
+      })
+    })
+    named.forEach(({ m, b }) => {
+      if (named.filter(x => x.m === m).length > 1 || named.filter(x => x.b === b).length > 1) return
+      Object.assign(m, { matchIds: recIds(b), why: 'Same name and amount', confidence: 'high' })
+      recIds(b).forEach(id => taken.add(id))
+    })
+
+    rows.forEach(m => {
+      if (!isOpen(m)) return
+      const b = (m.byRef || []).find(free)
+      if (b) suggest(m, recIds(b), `Reference matches but the amount differs by ${money(Math.abs(b.amount - m.amt))}`, 'check')
+    })
+
+    // Same amount within two weeks: names first, then the nearest day
+    const pairs = []
+    rows.forEach(m => {
+      if (!isOpen(m)) return
+      poolFor(m).forEach(b => {
+        const days = daysApart(b.date, m.stmt.date)
+        if (Math.abs(b.amount - m.amt) > 0.01 || days > 14) return
+        const named2 = sameName(b.name, m.stmt.party)
+        if (named2 || thisAccount(b)) pairs.push({ m, b, days, named: named2 })
+      })
+    })
+    pairs.sort((a, b) => (b.named - a.named) || (a.days - b.days))
+    pairs.forEach(({ m, b, days, named: n }) => {
+      if (!isOpen(m) || !free(b)) return
+      suggest(m, recIds(b), (n ? 'Same name and amount, ' : 'Same amount, ') + (days === 0 ? 'same day' : `${days} day${days === 1 ? '' : 's'} apart`), 'amount')
+    })
+
+    // One payment sent as two transfers on the same day
+    const near = (m, b) => daysApart(b.date, m.stmt.date) <= 14 && thisAccount(b)
+    rows.forEach((m, i) => {
+      if (m.isIn) return
+      rows.slice(i + 1).forEach(n => {
+        if (!isOpen(m) || !isOpen(n) || n.isIn || ymd(m.stmt.date) !== ymd(n.stmt.date)) return
+        const b = poolFor(m).filter(x => near(m, x) && Math.abs(x.amount - m.amt - n.amt) < 0.01)
+          .sort((x, y) => daysApart(x.date, m.stmt.date) - daysApart(y.date, m.stmt.date))[0]
+        if (!b) return
+        const why = `${money(m.amt)} + ${money(n.amt)} together`
+        suggest(m, [b.id], why, 'amount', true)
+        suggest(n, [b.id], why, 'amount', true)
+      })
+    })
+
+    // One transfer that settles two records — the goods and the delivery
+    // charge, or two invoices paid together
+    rows.forEach(m => {
+      if (!isOpen(m)) return
+      const pair = findPair(poolFor(m).filter(b => !b.ids && near(m, b)), m.amt)
+      if (pair) suggest(m, pair.map(x => x.id), `${pair.map(x => money(x.amount)).join(' + ')} together`, 'amount')
+    })
+
+    return rows.map(({ byRef, ...m }) => m)
   }
 
   // Take every suggestion in one go, for when they've all been eyeballed
@@ -500,10 +610,11 @@ export default function Reconciliation() {
     if (!n) return
     if (!window.confirm(`Accept ${n} suggested match${n > 1 ? 'es' : ''}?\n\nThese rest on the amount rather than a reference, so check they look right first.`)) return
     const used = new Set(matches.flatMap(idsOf))
+    const halves = new Set()   // records paid in two transfers, which both lines share
     setMatches(ms => ms.map(m => {
       if (idsOf(m).length || m.ignored || !m.suggestion) return m
-      if (m.suggestion.ids.some(id => used.has(id))) return m
-      m.suggestion.ids.forEach(id => used.add(id))
+      if (m.suggestion.ids.some(id => used.has(id) && !(m.suggestion.split && halves.has(id)))) return m
+      m.suggestion.ids.forEach(id => { used.add(id); if (m.suggestion.split) halves.add(id) })
       return { ...m, matchIds: [...m.suggestion.ids], manual: true, why: m.suggestion.why, confidence: 'accepted' }
     }))
   }
@@ -519,6 +630,11 @@ export default function Reconciliation() {
       const ws = wb.Sheets[wb.SheetNames[0]]
       const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' })
       const txns = []
+      // Two extra columns a prepared file may carry: what a line is, when it
+      // needs no record, and a note to show beside it
+      const head = rows.find(r => r.some(c => /^explain as$/i.test(String(c).trim()))) || []
+      const col = name => head.findIndex(c => String(c).trim().toLowerCase() === name)
+      const cExplain = col('explain as'), cNote = col('note')
       for (const r of rows) {
         if (!r || r.length < 10) continue
         const debit = parseNum(r[8]), credit = parseNum(r[9])
@@ -532,6 +648,8 @@ export default function Reconciliation() {
           ref2: String(r[4] || '').trim(),
           party: String(r[6] || '').trim(),
           debit, credit, balance: parseNum(r[10]),
+          explain: cExplain < 0 ? '' : String(r[cExplain] || '').trim(),
+          note: cNote < 0 ? '' : String(r[cNote] || '').trim(),
         })
       }
       if (!txns.length) { toast.error('No transactions found in that file'); return }
@@ -732,10 +850,14 @@ export default function Reconciliation() {
     if (!stmtTxns) return null
     const cutoff = period.to || ymd(sum.periodEnd)
     // Book entries on or before the period end that no reconciliation has cleared
-    const outstanding = [...bookIn.map(b => ({ ...b, dir: 'in' })), ...bookOut.map(b => ({ ...b, dir: 'out' }))]
+    const all = [...bookIn.map(b => ({ ...b, dir: 'in' })), ...bookOut.map(b => ({ ...b, dir: 'out' }))]
       .filter(b => !reconciledIds.has(b.id))
       .filter(b => !matches.some(m => idsOf(m).includes(b.id)))
       .filter(b => { const d = ymd(b.date); return d && cutoff && d <= cutoff })
+    const opened = openedOn(stmtTxns)
+    // Dated before this account existed: the previous account's, not this one's
+    const older = opened ? all.filter(b => ymd(b.date) < opened) : []
+    const outstanding = all.filter(b => !opened || ymd(b.date) >= opened)
       .sort((a, b) => (a.date || 0) - (b.date || 0))
     const outIn = outstanding.filter(b => b.dir === 'in').reduce((s2, b) => s2 + b.amount, 0)
     const outOut = outstanding.filter(b => b.dir === 'out').reduce((s2, b) => s2 + b.amount, 0)
@@ -743,10 +865,10 @@ export default function Reconciliation() {
     const stale = outstanding.filter(b => cutoffDate && b.date && (cutoffDate - b.date) / 86400000 > 60)
     return {
       bank: sum.stmtClosing,
-      outIn, outOut, outstanding, stale,
+      outIn, outOut, outstanding, stale, opened, olderCount: older.length,
       books: sum.stmtClosing + outIn - outOut,
     }
-  }, [stmtTxns, bookIn, bookOut, reconciledIds, matches, period, sum])
+  }, [stmtTxns, bookIn, bookOut, reconciledIds, matches, period, sum, history, account]) // eslint-disable-line
 
   // The rows actually shown, after the filter chips and the search box
   const workRows = useMemo(() => {
@@ -808,6 +930,7 @@ export default function Reconciliation() {
       period_end: period.to || ymd(sum.periodEnd),
       statement_in: sum.credits,
       statement_out: sum.debits,
+      opening_balance: stmtTxns?.length ? openingOf(stmtTxns[0]) : null,
       closing_balance: sum.stmtClosing,
       book_balance: proof ? proof.books : null,
       matched_count: cleared.length,
@@ -929,6 +1052,27 @@ export default function Reconciliation() {
     toast.success('Expense recorded and matched')
   }
 
+  // Cash from sales paid in by hand or through somebody's own account. It leaves
+  // the drawer (Cash in Hand) and lands on this line; the sales themselves are
+  // already in the books, so this must never be written as a new sale.
+  async function bankCashFromLine(idx) {
+    const m = matches[idx]
+    if (!window.confirm(`Record ${money(m.amt)} as cash from sales put into the bank on ${fmtDate(m.stmt.date)}?\n\nOnly do this if the sale itself is recorded as paid by Cash. If the sale is recorded as a transfer, use “Match to…” instead.`)) return
+    if (await blockedByLock(ymd(m.stmt.date), { action: 'record this cash' })) return
+    setSaving(true)
+    const { data, error } = await supabase.from('cash_movements').insert({
+      kind: 'banked', amount: m.amt, occurred_on: ymd(m.stmt.date), reference: m.stmt.ref || null,
+      note: `Cash sales, paid in by ${m.stmt.party || 'transfer'}`,
+    }).select()
+    setSaving(false)
+    if (error || !data?.[0]) { toast.error('Could not save: ' + (error?.message || 'nothing was returned')); return }
+    setCashMoves(prev => [...prev, data[0]])
+    setMatches(ms => ms.map((x, i) => i === idx
+      ? { ...x, matchIds: ['cash:' + data[0].id], manual: true, ignored: false, reason: '', why: 'Cash banked', confidence: 'manual' }
+      : x))
+    toast.success('Recorded in Cash in Hand and matched')
+  }
+
   // ── Export a reconciliation that was already finished ───────────────────────
   function exportSaved(h, lines) {
     const rows = (lines || []).map(l => {
@@ -974,6 +1118,8 @@ export default function Reconciliation() {
         'Status': idsOf(m).length ? 'Matched' : m.ignored ? 'Explained' : 'Needs review',
         'Matched to': bs.length ? bs.map(x => x.label).join(' + ') : (m.ignored ? m.reason : ''),
         'Why': m.why || '',
+        'Suggested': !idsOf(m).length && !m.ignored && m.suggestion ? `${m.suggestion.ids.map(id => bookById[id]?.label).filter(Boolean).join(' + ')} (${m.suggestion.why})` : '',
+        'Note': m.stmt.note || '',
       }
     })
     rows.push({})
@@ -984,6 +1130,12 @@ export default function Reconciliation() {
     })
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Reconciliation')
+    // What the books hold that no bank line has been matched to
+    const left = (proof?.outstanding || []).map(b => ({
+      'Date': ymd(b.date), 'Record': b.label, 'Reference': b.ref || '',
+      'Money in': b.dir === 'in' ? b.amount : '', 'Money out': b.dir === 'out' ? b.amount : '',
+    }))
+    if (left.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(left), 'In books, not on bank')
     XLSX.writeFile(wb, `reconciliation-${account.replace(/[^\w]+/g, '_')}-${ymd(sum.periodEnd) || ymd(new Date())}.xlsx`)
     toast.success('Downloaded')
   }
@@ -1473,7 +1625,7 @@ export default function Reconciliation() {
                 {[
                   {
                     Icon: CheckCircle, colour: '#1D9E75', bg: '#E9F7F1', title: `Matched — ${sum.matchedCount}`,
-                    body: 'The reference on the bank line and the reference on your record are the same, and so is the amount. Nothing else matches on its own.',
+                    body: 'The amount is the same and so is the reference — or the customer’s name, when only one sale fits. Nothing else matches on its own.',
                     todo: 'Nothing to do — a matching reference and amount is proof, not a guess.',
                   },
                   {
@@ -1551,6 +1703,12 @@ export default function Reconciliation() {
                 </tbody>
               </table>
 
+              {proof.olderCount > 0 && (
+                <div style={{ marginTop: 12, fontSize: 11.5, color: '#888', lineHeight: 1.6 }}>
+                  This account opened on {fmtDate(proof.opened)}, so {proof.olderCount} unreconciled record{proof.olderCount > 1 ? 's' : ''} from before then {proof.olderCount > 1 ? 'are' : 'is'} left out here — {proof.olderCount > 1 ? 'they belong' : 'it belongs'} to the account before it.
+                </div>
+              )}
+
               {sum.unmatchedCount > 0 && (
                 <div style={{ marginTop: 12, fontSize: 11.5, color: '#b8740a' }}>
                   {sum.unmatchedCount} line{sum.unmatchedCount > 1 ? 's are' : ' is'} still unreviewed, so this figure will move as you work through them.
@@ -1626,6 +1784,7 @@ export default function Reconciliation() {
                           {m.stmt.party || m.stmt.type || 'Transaction'}
                           {m.stmt.ref && <span style={{ color: '#c4bcb0', fontWeight: 400 }}> · {m.stmt.ref}</span>}
                           {m.stmt.ref2 && m.stmt.ref2 !== m.stmt.ref && <span style={{ color: '#ddd', fontWeight: 400 }}> · {m.stmt.ref2}</span>}
+                          {m.stmt.note && <span style={{ display: 'block', color: '#2f6fc0', fontSize: 11.5 }}>{m.stmt.note}</span>}
                         </span>
                         <span style={{ fontSize: 13, fontWeight: 800, color: m.isIn ? '#1D9E75' : '#E24B4A', whiteSpace: 'nowrap' }}>
                           {m.isIn ? '+' : '−'}{money(m.amt)}
@@ -1639,6 +1798,9 @@ export default function Reconciliation() {
                         )}
                         {!m.isIn && (
                           <Button size="sm" variant="ghost" onClick={() => openAddExpense(idx)}><Plus size={11} /> Record expense</Button>
+                        )}
+                        {m.isIn && (
+                          <Button size="sm" variant="ghost" disabled={saving} onClick={() => bankCashFromLine(idx)}><Plus size={11} /> Cash banked</Button>
                         )}
                         <select className="rec-sel" style={{ maxWidth: 170 }} value=""
                           onChange={e => e.target.value && setMatch(idx, e.target.value)}>
@@ -1712,7 +1874,11 @@ export default function Reconciliation() {
                     const matchedRecs = mine.map(id => bookById[id]).filter(Boolean)
                     // With several records on one line, show whether they add up
                     const matchedTotal = matchedRecs.reduce((a, b) => a + b.amount, 0)
-                    const shortBy = mine.length ? m.amt - matchedTotal : 0
+                    // …counting every line that shares the record, when one payment
+                    // went out as several transfers
+                    const lineTotal = mine.length === 1
+                      ? matches.filter(x => idsOf(x).length === 1 && idsOf(x)[0] === mine[0]).reduce((a, x) => a + x.amt, 0) : m.amt
+                    const shortBy = mine.length ? lineTotal - matchedTotal : 0
                     return (
                       <tr key={idx} className={mine.length || m.ignored ? '' : 'unmatched'}>
                         <td style={{ whiteSpace: 'nowrap', color: '#bbb', fontSize: 11.5 }}>{fmtDate(m.stmt.date)}</td>
