@@ -17,6 +17,8 @@
 const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand,
         HeadObjectCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3')
 
+const pictures = require('./pictures')
+
 const BUCKET = () => process.env.R2_BUCKET || 'uploads'
 
 let client = null
@@ -58,6 +60,7 @@ async function put(key, body, contentType) {
     // one in place — which is rare and tolerable.
     CacheControl: 'public, max-age=31536000, immutable',
   }))
+  pictures.forget(key)
   return { key, url: publicUrl(key) }
 }
 
@@ -77,6 +80,7 @@ async function exists(key) {
 
 async function remove(key) {
   await r2().send(new DeleteObjectCommand({ Bucket: BUCKET(), Key: key }))
+  pictures.forget(key)
   return { key }
 }
 

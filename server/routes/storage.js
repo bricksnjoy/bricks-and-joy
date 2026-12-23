@@ -23,7 +23,9 @@ const rateLimit = require('express-rate-limit')
 const crypto = require('crypto')
 const { pipeline } = require('stream')
 const r2 = require('../lib/r2')
+const pictures = require('../lib/pictures')
 const { sniff } = require('../lib/filetype')
+const db = require('../db')
 
 const router = express.Router()
 
@@ -136,7 +138,7 @@ router.post('/:bucket/upload', anonLimit, pickUpload, async (req, res) => {
 // first time it is asked for and kept in the bucket beside the original, so it
 // is only ever made once. Only these widths, so the bucket can't be filled with
 // copies at every size, and only of pictures that already exist.
-const THUMB_WIDTHS = new Set([320, 640, 960])
+const THUMB_WIDTHS = new Set(pictures.WIDTHS)
 let sharpLib
 function loadSharp() {
   if (sharpLib === undefined) {
@@ -147,7 +149,7 @@ function loadSharp() {
 const making = new Map() // thumb key -> promise, so ten shoppers at once make it once
 async function thumbOf(key, w) {
   if (/^w\d+-/.test(key)) return null   // never a copy of a copy
-  const tkey = `w${w}-${key.replace(/\.[A-Za-z0-9]+$/, '')}.webp`
+  const tkey = pictures.thumbKey(key, w)
   if (!r2.isSafeKey(tkey)) return null
   if (await r2.exists(tkey).catch(() => false)) return tkey
   if (!making.has(tkey)) {
@@ -183,6 +185,8 @@ router.get('/:bucket/:key', async (req, res) => {
       const tkey = await thumbOf(key, w)
       if (tkey) key = tkey
     }
+    const pic = await pictures.load(key, r2.get)
+    if (pic) return pictures.send(res, pic)
     const obj = await r2.get(key)
     res.set('Content-Type', obj.ContentType || 'application/octet-stream')
     res.set('Cache-Control', 'public, max-age=31536000, immutable')
@@ -199,6 +203,22 @@ router.get('/:bucket/:key', async (req, res) => {
     res.status(502).end()
   }
 })
+
+// After a restart the photos in memory are gone. The ones every visitor sees
+// first — each toy's main photo, card size — are fetched again quietly.
+router.warm = async () => {
+  if (!r2.configured()) return
+  const { rows } = await db.query('select photo_url from shop_products where photo_url is not null')
+  const keys = [...new Set(rows.map(p => /\/uploads\/([^/?]+)$/.exec(p.photo_url)?.[1]).filter(k => k && r2.isSafeKey(k)))]
+  const next = async () => {
+    for (let key; (key = keys.pop());) {
+      try { await pictures.load(await thumbOf(key, 640) || key, r2.get) } catch (e) { console.error('[storage] not warmed:', key, e.message) }
+    }
+  }
+  await Promise.all([next(), next(), next()])
+  const { count, bytes } = pictures.size()
+  console.log(`[storage] ${count} photos ready in memory (${Math.round(bytes / 1024)} KB)`)
+}
 
 // Staff only — removing a picture that is still referenced somewhere leaves a
 // broken image, so this is never called automatically.

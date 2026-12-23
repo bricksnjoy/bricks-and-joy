@@ -78,8 +78,12 @@ app.use('/api', cors({
   credentials: true,
 }))
 
+// Toy photos already in memory go out before anything is counted: they cost
+// next to nothing and every page has a lot of them (lib/pictures.js).
+app.use('/api/storage', require('./lib/pictures').fromMemory(require('./lib/r2').BUCKET))
+
 // Too much from one place is turned away here, before anything is read or looked
-// up (lib/flood.js). RATE_LIMIT_PER_MINUTE is the API; pages and files get twice
+// up (lib/flood.js). RATE_LIMIT_PER_MINUTE is the API; pages get twice
 // that, and a short burst has its own ceiling so a minute's worth can't arrive
 // in one second.
 const perMinute = Number(process.env.RATE_LIMIT_PER_MINUTE || 600)
@@ -128,26 +132,34 @@ app.use('/api', (err, _req, res, _next) => {
   res.status(status).json({ data: null, error: { message: status === 403 ? err.message : status < 500 ? 'That request could not be read' : 'Something went wrong on the server' } })
 })
 
-// ── search engines ──────────────────────────────────────────────────────────
-// The shop is open to search engines; the back office never is. Caddy sends
-// the same header for /backoffice, and the page itself carries a noindex tag —
-// this is here so the rule holds even if the proxy in front ever changes.
-// It is a noindex rather than a Disallow in robots.txt on purpose: a search
-// engine has to be allowed to fetch a page to read that it must not list it.
-app.use(/^(?!\/api\/).*/, flood.limiter(60 * 1000, perMinute * 2))
-app.use('/backoffice', (_req, res, next) => { res.set('X-Robots-Tag', 'noindex, nofollow'); next() })
-app.get('/share/:id.jpg', require('./routes/shareImage').image)
-app.get('/sitemap.xml', require('./routes/sitemap').sitemap)
-
-// ── the site itself ─────────────────────────────────────────────────────────
+// ── files ───────────────────────────────────────────────────────────────────
+// The site's own scripts and pictures. One visit asks for some fifteen and they
+// come straight off the disk, so they get a far higher ceiling than pages: many
+// customers can share one address on a mobile network.
+const notApi = /^(?!\/api\/).*/
 const buildDir = path.resolve(__dirname, '..', 'build')
+app.use(notApi, flood.limiter(60 * 1000, perMinute * 20))
 if (fs.existsSync(buildDir)) {
   // Hashed filenames under /static never change, so they can be cached hard.
   app.use('/static', express.static(path.join(buildDir, 'static'), {
     immutable: true, maxAge: '1y',
   }))
   app.use(express.static(buildDir, { maxAge: '1h', index: false }))
+}
+app.use(notApi, flood.limiter(60 * 1000, perMinute * 2))
 
+// ── search engines ──────────────────────────────────────────────────────────
+// The shop is open to search engines; the back office never is. Caddy sends
+// the same header for /backoffice, and the page itself carries a noindex tag —
+// this is here so the rule holds even if the proxy in front ever changes.
+// It is a noindex rather than a Disallow in robots.txt on purpose: a search
+// engine has to be allowed to fetch a page to read that it must not list it.
+app.use('/backoffice', (_req, res, next) => { res.set('X-Robots-Tag', 'noindex, nofollow'); next() })
+app.get('/share/:id.jpg', require('./routes/shareImage').image)
+app.get('/sitemap.xml', require('./routes/sitemap').sitemap)
+
+// ── the site itself ─────────────────────────────────────────────────────────
+if (fs.existsSync(buildDir)) {
   // Every other path is the single-page app. /backoffice is a route inside it,
   // not a folder on disk — which is why index.html has to answer for it.
   //
@@ -169,6 +181,10 @@ if (fs.existsSync(buildDir)) {
 // ── start ───────────────────────────────────────────────────────────────────
 const server = http.createServer(app)
 server.headersTimeout = 20_000      // a caller who never finishes asking is hung up on
+// Caddy keeps its connections to us open for two minutes and uses them again. We
+// have to hold them longer than that: hanging up first (Node does after 5 s)
+// now and then lost a customer's request just as it was being sent.
+server.keepAliveTimeout = 130_000
 server.requestTimeout = 180_000     // long enough for a banner video on a slow phone
 
 async function main() {
@@ -180,6 +196,7 @@ async function main() {
   cronJobs.start()
 
   server.listen(PORT, HOST, () => {
+    require('./routes/storage').warm().catch(e => console.error('[storage] photos not warmed:', e.message))
     console.log(`[api] listening on http://${HOST}:${PORT}`)
     console.log(`[api] serving ${fs.existsSync(buildDir) ? 'the built site + API' : 'the API only'}`)
   })

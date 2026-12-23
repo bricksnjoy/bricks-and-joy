@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
 import {
-  ShoppingBag, ShoppingCart, Search, User, Menu, X, Star, Package, Plus, Minus, Trash2, Lock, Heart
+  ShoppingBag, ShoppingCart, Search, User, Menu, X, Star, Package, Plus, Minus, Trash2, Lock, Heart, Instagram, Facebook
 } from 'lucide-react'
 import { CAR_REVEAL_CSS, OLD_BACKGROUNDS } from './CarReveal'
 import { orderCategories } from '../lib/shopCategories'
@@ -9,7 +9,12 @@ import { makeMatcher } from '../lib/shopSearch'
 // ── Brand / config ────────────────────────────────────────────────────────────
 export const BRAND = "Brick's & Joy"
 export const BANK = { name: 'BRICKS & JOY', account: '7770000257209' }
-export const INSTAGRAM = 'https://instagram.com'   // update to your handle
+export const INSTAGRAM = 'https://www.instagram.com/bricksandjoy.mv/'
+export const FACEBOOK = 'https://www.facebook.com/profile.php?id=61591379162520'
+export const HANDLE = 'bricksandjoy.mv'            // our name on both
+// Only a real profile address, never the bare site
+export const instagramOf = s => (/^https:\/\/(www\.)?instagram\.com\/[^/?#]+/i.test(s?.instagram || '') ? s.instagram : '')
+export const facebookOf = s => (/^https:\/\/([a-z]+\.)?facebook\.com\/[^/?#]+/i.test(s?.facebook || '') ? s.facebook : '')
 export const WHATSAPP = ''                          // e.g. '9607xxxxxx' — blank hides the button
 
 // While false, the public sees a "coming soon" page. Preview the real site by
@@ -55,6 +60,7 @@ export const DEFAULT_SETTINGS = {
   gift_wrap_fee: GIFT_WRAP_FEE,
   shipping: SHIPPING,
   instagram: INSTAGRAM,
+  facebook: FACEBOOK,
   whatsapp: WHATSAPP,
   free_delivery_over: 0,
   // Product pages say how many are left only when this is switched on
@@ -65,6 +71,7 @@ export const DEFAULT_SETTINGS = {
     best_label: 'Best sellers', best_title: 'The sets everyone is building',
     drive_1: 'Free Delivery Across Maldives', drive_2: 'Request For Gift Wrapping',
   },
+  slogan: 'Creating joy, one brick at a time',
   footer_tagline: 'Toys, building sets & gifts that spark joy — delivered across the Maldives.',
   // Registered name, registration number, address, phone, email, hours — shown
   // on the About & Contact page and filled into the policy pages
@@ -358,11 +365,38 @@ export function QtyStepper({ qty, onChange, min = 1, max = 99 }) {
   )
 }
 
+// A date typed as DD/MM/YYYY. The browser's own date box follows the language of
+// the device, so many people here were shown month first. Typing the numbers is
+// enough, the slashes come by themselves. Gives back YYYY-MM-DD, '' when empty,
+// or 'bad' while it isn't a whole, real date that has already been.
+const isoToDmy = v => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? `${v.slice(8, 10)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : '')
+export const isPastDate = v => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) return false
+  const [y, m, d] = v.split('-').map(Number), t = new Date(Date.UTC(y, m - 1, d))
+  return t.getUTCMonth() === m - 1 && t.getUTCDate() === d && y >= 1900 && t <= new Date()
+}
+export function DateField({ value, onChange, className = '', ...rest }) {
+  const [text, setText] = useState(() => isoToDmy(value))
+  const type = raw => {
+    let s = isoToDmy(raw.trim()) || raw   // filled in by the browser as YYYY-MM-DD
+    s = s.replace(/[.\-\s]/g, '/').replace(/^(\d)\//, '0$1/').replace(/^(\d\d)\/(\d)\//, '$1/0$2/')
+    const n = s.replace(/\D/g, '').slice(0, 8)
+    // a slash the person typed themselves stays, one we add waits for the next number
+    const own = /\/$/.test(s) && (n.length === 2 || n.length === 4) && s.length > text.length
+    const out = [n.slice(0, 2), n.slice(2, 4), n.slice(4)].filter(Boolean).join('/') + (own ? '/' : '')
+    setText(out)
+    const iso = n.length === 8 ? `${n.slice(4)}-${n.slice(2, 4)}-${n.slice(0, 2)}` : ''
+    onChange(!n ? '' : isPastDate(iso) ? iso : 'bad')
+  }
+  const wrong = text.length === 10 && value === 'bad'
+  return <input {...rest} className={(className + (wrong ? ' dt-bad' : '')).trim()} type="text" inputMode="numeric" autoComplete="bday" placeholder="DD/MM/YYYY" maxLength={10} value={text} aria-invalid={wrong || undefined} onChange={e => type(e.target.value)} />
+}
+
 export function Field({ label, children, required }) {
   // The label is tied to its box, so tapping it focuses the box and screen
   // readers and password managers know what each box is for
   const auto = React.useId()
-  const one = React.isValidElement(children) && ['input', 'select', 'textarea'].includes(children.type)
+  const one = React.isValidElement(children) && (['input', 'select', 'textarea'].includes(children.type) || children.type === DateField)
   const id = one ? children.props.id || auto : undefined
   return (
     <div className="sh-field">
@@ -513,8 +547,8 @@ export function Logo({ className, onClick, onError, style }) {
 
 export function Footer() {
   const { navigate, settings } = useShop()
-  // Only a real profile address — the old default pointed at instagram.com itself
-  const instagram = /^https:\/\/(www\.)?instagram\.com\/[^/?#]+/i.test(settings?.instagram || '') ? settings.instagram : ''
+  const instagram = instagramOf(settings), facebook = facebookOf(settings)
+  const slogan = settings?.slogan ?? DEFAULT_SETTINGS.slogan
   const wa = String(settings?.whatsapp || '').replace(/[^\d]/g, '')
   const biz = settings?.business || {}
   const go = path => e => { e.preventDefault(); navigate(path) }
@@ -523,6 +557,7 @@ export function Footer() {
       <div className="sh-footer-in">
         <div>
           <Logo className="sh-footer-logo" onClick={() => navigate('/')} />
+          {slogan && <p className="sh-slogan">{slogan}</p>}
           <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13, lineHeight: 1.6, margin: 0, maxWidth: 300 }}>
             {settings?.footer_tagline || DEFAULT_SETTINGS.footer_tagline}
           </p>
@@ -547,7 +582,8 @@ export function Footer() {
           {biz.phone && <a href={`tel:${String(biz.phone).replace(/[^\d+]/g, '')}`}>{biz.phone}</a>}
           {biz.email && <a href={`mailto:${biz.email}`}>{biz.email}</a>}
           {wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">WhatsApp</a>}
-          {instagram && <a href={instagram} target="_blank" rel="noreferrer">Instagram</a>}
+          {instagram && <a className="sh-soc" href={instagram} target="_blank" rel="noreferrer"><Instagram size={16} /> Instagram</a>}
+          {facebook && <a className="sh-soc" href={facebook} target="_blank" rel="noreferrer"><Facebook size={16} /> Facebook</a>}
         </div>
       </div>
       <div className="sh-copy">© {new Date().getFullYear()} {biz.name || BRAND}{biz.reg_no ? ` · Reg. no. ${biz.reg_no}` : ''} · Maldives</div>
@@ -1204,6 +1240,7 @@ export function ShopStyles() {
     .pol-nav button.on{ color:#1d1a16; font-weight:700; border-left-color:#C64F2D; }
     .pol-body{ background:#fff; padding:clamp(24px,4vw,48px); color:#1d1a16; line-height:1.7; font-size:15px; min-width:0; }
     .pol-body h1{ font-size:clamp(24px,3vw,34px); letter-spacing:-0.6px; margin:0 0 18px; line-height:1.2; }
+    .pol-slogan{ font-size:17px; font-weight:600; color:#C64F2D; margin:-8px 0 18px; }
     .pol-body h2{ font-size:17px; margin:28px 0 8px; }
     .pol-body p{ margin:0 0 12px; color:#3d3730; }
     .pol-body ul{ margin:0 0 12px; padding-left:20px; color:#3d3730; }
@@ -1217,7 +1254,9 @@ export function ShopStyles() {
     @media(max-width:760px){ .pol{ grid-template-columns:1fr; } .pol-nav{ position:static; flex-direction:row; overflow-x:auto; gap:6px; } .pol-nav button{ white-space:nowrap; border-left:none; border-bottom:2px solid transparent; } .pol-nav button.on{ border-bottom-color:#C64F2D; } }
     .co-agree{ font-size:12px; color:#777; line-height:1.55; text-align:center; margin:14px 4px 4px; }
     .co-agree a{ color:#111; }
-    @media(max-width:900px){ .sh-footer-in{ grid-template-columns:1fr 1fr; } }
+    @media(max-width:900px){ .sh-footer-in{ grid-template-columns:1fr 1fr; } .sh-footer-in > :first-child{ grid-column:1 / -1; } }
+    .sh-slogan{ margin:0 0 6px; font-size:15px; font-weight:600; line-height:1.4; color:#fff; }
+    .sh-footer a.sh-soc{ display:flex; align-items:center; gap:8px; }
     .sh-fh{ font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.6px; color:rgba(255,255,255,0.55); margin-bottom:12px; }
     .sh-footer button, .sh-footer a{ display:block; background:none; border:none; color:rgba(255,255,255,0.82); font-size:13.5px; padding:5px 0; cursor:pointer; text-decoration:none; text-align:left; }
     .sh-footer button:hover, .sh-footer a:hover{ color:#fff; }
@@ -1257,19 +1296,23 @@ export function ShopStyles() {
     .bag-btn.dark{ background:#1d1a16; color:#fff; }
     .bag-btn.dark:hover{ background:#C64F2D; border-color:#C64F2D; }
     .bag-pay, .pay-logos{ display:flex; justify-content:center; align-items:center; gap:8px; margin-top:14px; flex-wrap:wrap; }
-    .pl{ height:30px; min-width:48px; padding:0 8px; background:#fff; border:1px solid #e3dccd; border-radius:5px; display:inline-flex; align-items:center; justify-content:center; gap:5px; box-sizing:border-box; }
-    .pl svg{ display:block; }
-    .pl img{ display:block; }
-    .pl.visa img{ height:13px; }
-    .pl.mc img{ height:20px; }
-    .pl.amex{ padding:0; min-width:0; overflow:hidden; background:#1F72CD; border-color:#1F72CD; }
-    .pl.amex img{ height:100%; }
-    .pl.bml{ padding:0 9px 0 4px; color:#1d1a16; }
+    /* Every mark sits on the same white card, with the same space around it */
+    .pl{ width:64px; height:38px; background:#fff; border:1px solid #e3dccd; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; gap:4px; box-sizing:border-box; color:#1d1a16; }
+    .pl svg, .pl img{ display:block; }
+    .pl.visa img{ height:15px; }
+    .pl.mc img{ height:24px; }
+    .pl.amex img{ height:22px; border-radius:2px; }
     .pl.bml img{ height:22px; border-radius:5px; }
-    .pl.bml i{ font-size:12px; font-weight:700; }
-    .pl i, .pl.bml i{ font-style:normal; font-size:10.5px; font-weight:600; }
+    .pl i{ font-style:normal; font-size:11px; font-weight:700; }
     .pl.cash{ color:#1D7A4F; }
-    .pl.cash svg{ width:18px; height:18px; }
+    .pl.cash svg{ width:17px; height:17px; }
+    /* On a phone: one row of five, never a stray card on a second line */
+    @media(max-width:480px){
+      .bag-pay, .pay-logos{ display:grid; grid-template-columns:repeat(5,minmax(0,64px)); gap:6px; }
+      .sh-footer .sh-footer-pay{ justify-content:start; }
+      .pl{ width:100%; }
+    }
+    @media(max-width:360px){ .pl{ height:32px; gap:2px; } .pl.visa img{ height:12px; } .pl.mc img{ height:19px; } .pl.amex img{ height:16px; } .pl.bml img{ height:17px; } .pl.cash svg{ width:15px; height:15px; } .pl i{ font-size:9.5px; } }
     .bag-empty{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; font-size:15px; color:#6d6458; }
     .bag-ideas{ flex:1; min-width:0; overflow-y:auto; padding:36px 36px 28px 46px; }
     .bag-ideas-h{ font-size:15px; margin-bottom:18px; }

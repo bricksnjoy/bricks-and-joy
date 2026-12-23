@@ -1943,3 +1943,14 @@ create table if not exists usd_movements (
   created_at  timestamptz not null default now()
 );
 create index if not exists usd_movements_date_idx on usd_movements(occurred_on desc);
+
+-- Contact details and slogan for the website, Dec 2026. Editable afterwards in
+-- the back office -> Website.
+update site_settings set data = data || jsonb_build_object(
+    'instagram', 'https://www.instagram.com/bricksandjoy.mv/',
+    'facebook',  'https://www.facebook.com/profile.php?id=61591379162520',
+    'slogan',    'Creating joy, one brick at a time',
+    'business',  coalesce(data->'business', '{}'::jsonb) || '{"phone": "+960 999 8378"}'::jsonb)
+  where id = 1
+    and not exists (select 1 from schema_once where name = 'contact_details_2026_12');
+insert into schema_once (name) values ('contact_details_2026_12') on conflict do nothing;

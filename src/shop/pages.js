@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import {
   BANK, money, num, dropMissingCol, onSale, effPrice,
   useShop, usePageMeta, ProductImage, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo, readRecent, noteViewed, PayLogos,
-  isSoldOut, inStockFirst
+  isSoldOut, inStockFirst, instagramOf, facebookOf, INSTAGRAM, FACEBOOK, HANDLE
 } from './core'
 import { printHtml } from '../lib/printWindow'
 import { escapeHtml } from '../lib/escapeHtml'
@@ -2053,7 +2053,8 @@ export function PolicyPage() {
     ['WhatsApp', wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">+{wa}</a>],
     ['Email', b.email && <a href={`mailto:${b.email}`}>{b.email}</a>],
     ['Opening hours', b.hours],
-    ['Instagram', /^https:\/\/(www\.)?instagram\.com\/[^/?#]+/i.test(settings.instagram || '') && <a href={settings.instagram} target="_blank" rel="noreferrer">{settings.instagram.replace(/^https:\/\/(www\.)?/i, '')}</a>],
+    ['Instagram', instagramOf(settings) && <a href={instagramOf(settings)} target="_blank" rel="noreferrer">{instagramOf(settings) === INSTAGRAM ? HANDLE : instagramOf(settings).replace(/^https:\/\/(www\.)?/i, '')}</a>],
+    ['Facebook', facebookOf(settings) && <a href={facebookOf(settings)} target="_blank" rel="noreferrer">{facebookOf(settings) === FACEBOOK ? HANDLE : facebookOf(settings).replace(/^https:\/\/(www\.)?/i, '')}</a>],
   ].filter(([, v]) => v)
   useEffect(() => { window.scrollTo(0, 0); document.title = `${page.title} — Brick's & Joy` }, [page.path])
   return (
@@ -2065,6 +2066,7 @@ export function PolicyPage() {
       </aside>
       <article className="pol-body">
         <h1>{page.title}</h1>
+        {page.key === 'about' && settings.slogan && <p className="pol-slogan">{settings.slogan}</p>}
         <PolicyBody text={policyText(page.key, settings)} />
         {page.key === 'about' && (
           <div className="pol-card">

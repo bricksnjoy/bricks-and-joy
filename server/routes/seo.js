@@ -70,6 +70,7 @@ async function readSettings() {
 function store(s) {
   const site = SITE(), b = s.business || {}
   const instagram = /^https:\/\/(www\.)?instagram\.com\/[^/?#]+/i.test(s.instagram || '') ? s.instagram : 'https://www.instagram.com/bricksandjoy.mv/'
+  const facebook = /^https:\/\/([a-z]+\.)?facebook\.com\/[^/?#]+/i.test(s.facebook || '') ? s.facebook : 'https://www.facebook.com/profile.php?id=61591379162520'
   const wa = String(s.whatsapp || '').replace(/[^\d]/g, '')
   const phone = b.phone || (wa ? `+${wa}` : '')
   const org = {
@@ -81,10 +82,10 @@ function store(s) {
     logo: `${site}/logo.png?v=2`,
     image: `${site}/og-image.png?v=2`,
     description: DESCRIPTION,
-    slogan: 'Creating joy, one brick at a time',
+    slogan: s.slogan || 'Creating joy, one brick at a time',
     areaServed: { '@type': 'Country', name: 'Maldives' },
     currenciesAccepted: 'MVR',
-    sameAs: [instagram],
+    sameAs: [instagram, facebook],
   }
   if (b.name && b.name !== BRAND) org.legalName = b.name
   if (phone) org.telephone = phone

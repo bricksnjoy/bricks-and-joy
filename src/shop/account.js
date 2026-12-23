@@ -6,7 +6,7 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { uploadImage } from '../lib/uploadImage'
-import { money, num, Field, useShop } from './core'
+import { money, num, Field, DateField, isPastDate, useShop } from './core'
 import { netOf } from '../lib/money'
 import { CheckCircle2, Copy, Check, Gift, Package, ChevronRight, ChevronLeft, Trash2, Star, MapPin, Clock, ShoppingBag, UserRound, Mail, Camera, Users } from 'lucide-react'
 import { TierBrick, TierCards, tierLook } from './tiers'
@@ -35,6 +35,7 @@ export function JoinCard({ rules, profile, onJoined }) {
   async function join(e) {
     e.preventDefault()
     if (f.phone.replace(/\D/g, '').length < 7) { setErr('Enter your 7-digit mobile number'); return }
+    if (f.dob && !isPastDate(f.dob)) { setErr('Check the birthday: day, month, then year'); return }
     setBusy(true); setErr('')
     const { data, error } = await supabase.loyalty.post('join', {
       phone: f.phone, birthday: f.dob || null, region: profile.region || 'Maldives', opt_in: f.opt_in, referral: f.referral, name: profile.full_name,
@@ -63,7 +64,7 @@ export function JoinCard({ rules, profile, onJoined }) {
         {!profile.dob && (
           <label className="jn-f">
             <span className="jn-l">Birthday <i>yours or your child’s, for a birthday discount</i></span>
-            <input type="date" value={f.dob} max={new Date().toISOString().slice(0, 10)} onChange={e => setF({ ...f, dob: e.target.value })} />
+            <DateField value={f.dob} onChange={dob => { setErr(''); setF({ ...f, dob }) }} />
           </label>
         )}
         {showCode ? (
@@ -271,8 +272,8 @@ function Birthday({ s, setMember }) {
       <div className="joy-sub">Your birthday</div>
       <div className="joy-fine" style={{ marginTop: 0 }}>Yours or your child’s — set once. You get {s.tier.birthday}% off one order on the day itself, 00:00 to 23:59.</div>
       <div style={{ display: 'flex', gap: 8 }}>
-        <input className="joy-cap" type="date" value={dob} max={new Date().toISOString().slice(0, 10)} onChange={e => setDob(e.target.value)} />
-        <button className="joy-btn" disabled={!dob} onClick={save}>Save</button>
+        <DateField className="joy-cap" value={dob} onChange={setDob} aria-label="Birthday" />
+        <button className="joy-btn" disabled={!isPastDate(dob)} onClick={save}>Save</button>
       </div>
     </div>
   )
@@ -466,7 +467,7 @@ export function DetailsPanel({ profile, loaded, onSave }) {
     setErr('')
     if (!edit.full_name.trim()) { setErr('Enter your name'); return }
     if (edit.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(edit.email.trim())) { setErr('That email doesn’t look right'); return }
-    if (edit.dob && (edit.dob > new Date().toISOString().slice(0, 10) || edit.dob < '1900-01-01')) { setErr('Check the date of birth'); return }
+    if (edit.dob && !isPastDate(edit.dob)) { setErr('Check the date of birth: day, month, then year'); return }
     setBusy(true)
     const error = await onSave({ ...edit, full_name: edit.full_name.trim(), phone: edit.phone.trim(), email: edit.email.trim(), dob: profile.dob || edit.dob || null })
     setBusy(false)
@@ -491,7 +492,7 @@ export function DetailsPanel({ profile, loaded, onSave }) {
               <Field label="Date of birth">
                 {profile.dob
                   ? <input value={dobLabel(profile.dob)} disabled />
-                  : <input value={edit.dob} onChange={e => setEdit({ ...edit, dob: e.target.value })} type="date" max={new Date().toISOString().slice(0, 10)} />}
+                  : <DateField value={edit.dob} onChange={dob => setEdit(d => ({ ...d, dob }))} />}
               </Field>
               <div className="dt-hint">{profile.dob ? 'Your date of birth is set. Message us if it needs changing.' : 'Set once — your birthday discount is for that day.'}</div>
               <Field label="Where you live">
@@ -747,6 +748,7 @@ export const ACCOUNT_CSS = `
   .jn-l{ display:block; font-size:13px; font-weight:700; color:#0d1b2a; margin-bottom:6px; }
   .jn-l i{ font-style:normal; font-weight:400; color:#776e62; margin-left:4px; }
   .jn-f input{ display:block; width:100%; height:48px; box-sizing:border-box; border:1px solid #d9d4cb; background:#fff; border-radius:10px; padding:0 14px; font-size:16px; font-family:inherit; color:#0d1b2a; -webkit-appearance:none; appearance:none; }
+  .jn-f input.dt-bad, .joy-cap.dt-bad, .addr-form input.dt-bad{ border-color:#C62828; }
   .jn-f input:focus{ outline:none; border-color:#0d1b2a; box-shadow:0 0 0 1px #0d1b2a; }
   .jn-code{ align-self:flex-start; background:none; border:none; padding:4px 0; margin:-6px 0; font:600 13px/1.4 inherit; font-family:inherit; color:#0d1b2a; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
   .jn-tick{ display:flex; gap:10px; align-items:flex-start; font-size:13px; line-height:1.5; color:#5d554c; cursor:pointer; }

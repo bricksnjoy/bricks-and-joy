@@ -195,7 +195,8 @@ export default function Storefront() {
           </Section>
 
           <Section title="Footer">
-            <Input label="Line under the logo" value={settings.footer_tagline || ''} onChange={e => set('footer_tagline', e.target.value)} />
+            <Input label="Slogan" value={settings.slogan || ''} onChange={e => set('slogan', e.target.value)} style={{ marginBottom: 10 }} />
+            <Input label="Line under the slogan" value={settings.footer_tagline || ''} onChange={e => set('footer_tagline', e.target.value)} />
             <div style={{ fontSize: 12.5, color: '#888', marginTop: 6 }}>Phone, email and the policy links in the footer come from the Policies & business tab.</div>
           </Section>
 
@@ -209,6 +210,7 @@ export default function Storefront() {
           <Section title="Social links">
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
               <Input label="Instagram URL" value={settings.instagram} onChange={e => set('instagram', e.target.value)} placeholder="https://instagram.com/…" style={{ flex: 1, minWidth: 200 }} />
+              <Input label="Facebook URL" value={settings.facebook || ''} onChange={e => set('facebook', e.target.value)} placeholder="https://facebook.com/…" style={{ flex: 1, minWidth: 200 }} />
               <Input label="WhatsApp number" value={settings.whatsapp} onChange={e => set('whatsapp', e.target.value)} placeholder="9607xxxxxx" style={{ flex: 1, minWidth: 160 }} />
             </div>
           </Section>
