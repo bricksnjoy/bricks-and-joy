@@ -31,6 +31,15 @@ const SLIP_LABEL = {
 }
 const SLIP_REASONS = ['The amount does not match the order total', 'The slip is blurry or cannot be read', 'We have not received this transfer in our account', 'The transfer went to a different account', 'This slip was already used for another order']
 
+// An order this big is worth a call to the customer before it is confirmed
+const LARGE_ORDER = 10000
+const LargeTag = ({ style }) => (
+  <span title={`MVR ${LARGE_ORDER.toLocaleString('en-US')} or more. Call the customer before confirming.`}
+    style={{ display: 'inline-block', fontSize: 11.5, fontWeight: 700, borderRadius: 99, padding: '3px 10px', color: '#c62828', background: '#fdecea', whiteSpace: 'nowrap', ...style }}>
+    Large order · call first
+  </span>
+)
+
 const STATUSES = [{ value: 'review', label: 'Under review' },{ value: 'created', label: 'Order created' },{ value: 'transit', label: 'Dispatched' },{ value: 'delivered', label: 'Delivered' },{ value: 'cancelled', label: 'Cancelled' }]
 const PAY_METHODS = ['Cash','BML Transfer','Bank Transfer','Card','Other']
 const EMPTY_FORM = { customer_id:'', customer_name:'', channel:'Instagram', status:'created', order_date:'', notes:'', payment_status:'unpaid', payment_method:'', transfer_reference:'', invoice_number:'', fulfilment:'delivery', delivery_person:'', delivery_date:'', delivery_time:'', discount_value:0, discount_type:'amount', special_request:'', charges: [], came_from:'', paid_currency:'MVR', usd_rate:'', paid_usd:'' }
@@ -1082,6 +1091,8 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
   // What the customer pays for the whole invoice: every product plus its
   // charges, each already less its share of the discount.
   const invoiceTotal = o => sumNet([...productSiblings(o), ...chargesFor(o)])
+  // Until it is on its way: after that there is nothing left to check
+  const isLarge = o => ['review', 'created', 'pending'].includes(o.status) && !isChargeLine(o) && invoiceTotal(o) >= LARGE_ORDER
   // Collapse raw rows into the orders actually shown: charge lines fold into their
   // invoice, and the products of one invoice count once. Used by both the list and
   // the tab counts, so the numbers always match what's on screen.
@@ -1163,6 +1174,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
             MVR {(isChargeLine(r) ? Number(r.total_price || 0) : invoiceTotal(r)).toFixed(2)}
           </div>
           {items.length > 1 && <div style={{ fontSize: 10, color: '#bbb' }}>{items.length} items together</div>}
+          {isLarge(r) && <LargeTag style={{ fontSize: 10, padding: '2px 8px', marginTop: 3 }} />}
           {disc > 0 && <div style={{ fontSize: 10, color: '#1D9E75', fontWeight: 600 }}>-MVR {disc.toFixed(2)} off</div>}
         </div>
       )
@@ -1346,6 +1358,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                       <div>
                         <div className="ord-cust" style={{ fontSize: 22, fontWeight: 800, color: '#0d1b2a', letterSpacing: '-0.3px' }}>{o.customer_name || 'Walk-in'}</div>
+                        {isLarge(o) && <div style={{ marginTop: 4 }}><LargeTag /></div>}
                         {o.slip_status && SLIP_LABEL[o.slip_status] && (
                           <button onClick={() => setViewModal(o)} title="Open the payment review"
                             style={{ marginTop: 4, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 11.5, fontWeight: 700, borderRadius: 99, padding: '3px 10px', color: SLIP_LABEL[o.slip_status].color, background: SLIP_LABEL[o.slip_status].bg }}>
@@ -1545,6 +1558,11 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
               </div>
             )
           })()}
+          {isLarge(viewModal) && (
+            <div style={{ background: '#fdecea', borderRadius: 8, padding: '10px 14px', marginBottom: 12, fontSize: 13, fontWeight: 600, color: '#c62828' }}>
+              Large order: MVR {invoiceTotal(viewModal).toLocaleString('en-US')}. Call the customer before confirming it.
+            </div>
+          )}
           {viewModal.notes && (
             <div style={{ background: '#FFF8E1', border: '1px solid #FAEEDA', borderRadius: 8, padding: '10px 14px', marginBottom: 12, fontSize: 13, color: '#555' }}>
               <div style={{ fontSize: 11, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: 4 }}>Notes</div>
