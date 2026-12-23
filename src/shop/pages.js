@@ -1926,7 +1926,6 @@ export function AccountPage() {
   // ── signed in: dashboard ──
   const displayName = profile.full_name || user.user_metadata?.full_name || (user.email || '').replace(/@phone\..*$/, '').split('@')[0]
   const club = joy?.rules && (joy.rules.enabled || joy.staff) ? joy.rules : null
-  const go = id => () => { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }
 
   // ── sub-pages: /account/rewards, /points, /overview, /refer, /addresses ──
   if (sub) {
@@ -1952,45 +1951,38 @@ export function AccountPage() {
       <style>{ACCOUNT_CSS + TIER_CSS}</style>
       {pvBar}
       {/* full-width hero in the shopper's tier colour: name & menu · points and
-          their tier character · tier benefits */}
-      {(() => {
-        const lvl = club && joy.member ? Math.max(0, joy.member.tierIndex || 0) : 0
+          their tier character · tier benefits. Not a member yet: only the
+          invitation to join. No club: no hero, the page is the cards below. */}
+      {club && (() => {
+        const lvl = joy.member ? Math.max(0, joy.member.tierIndex || 0) : 0
         const look = tierLook(lvl)
         const dark = lvl > 0
         return (
-          <div className={'acctp-hero' + (dark ? ' dark' : '')} style={{ background: club && joy.member ? look.bg : '#ecebe8' }}>
-            <div className="acctp-hero-in" style={club ? null : { gridTemplateColumns: '1fr' }}>
-              <div className="acctp-left">
-                <div className="acctp-name">{displayName}</div>
-                {club && !joy.rules.enabled && <div className="joy-fine">Staff preview — the {club.club} is not open to customers yet.</div>}
-                <div className="acctp-menu">
-                  {club && joy.member ? <>
+          <div className={'acctp-hero' + (dark ? ' dark' : '') + (joy.member ? '' : ' joining')} style={{ background: joy.member ? look.bg : '#ecebe8' }}>
+            <div className="acctp-hero-in">
+              {joy.member ? (<>
+                <div className="acctp-left">
+                  <div className="acctp-name">{displayName}</div>
+                  {!joy.rules.enabled && <div className="joy-fine">Staff preview — the {club.club} is not open to customers yet.</div>}
+                  <div className="acctp-menu">
                     <button onClick={() => navigate('/account/rewards')}>Rewards</button>
                     <button onClick={() => navigate('/account/points')}>Points history</button>
                     <button onClick={() => navigate('/account/overview')}>{club.club} overview</button>
-                  </> : <>
-                    <button onClick={go('acctp-orders')}>Orders</button>
-                    <button onClick={() => navigate('/account/details')}>My details</button>
-                    <button onClick={() => navigate('/account/addresses')}>Address book</button>
-                  </>}
+                  </div>
                 </div>
-              </div>
-              {club && (joy.member ? (<>
                 <div className="acctp-mid">
                   <JoyPoints joy={joy} />
                   <div className="acctp-char"><TierBrick level={lvl} size={380} /></div>
                 </div>
                 <JoyTier joy={joy} />
               </>) : (
-                <div style={{ gridColumn: 'span 2' }}>
-                  <JoinCard rules={club} profile={profile} onJoined={(m, dob, optIn) => {
-                    setJoy(j => ({ ...j, member: m }))
-                    // the offers tick on the join card is the same thing as News & offers in My details
-                    const over = { ...(dob && !profile.dob ? { dob } : {}), ...(optIn ? { news_opt_in: true } : {}) }
-                    if (Object.keys(over).length) saveProfile(over)
-                  }} />
-                </div>
-              ))}
+                <JoinCard rules={club} profile={profile} onJoined={(m, dob, optIn) => {
+                  setJoy(j => ({ ...j, member: m }))
+                  // the offers tick on the join card is the same thing as News & offers in My details
+                  const over = { ...(dob && !profile.dob ? { dob } : {}), ...(optIn ? { news_opt_in: true } : {}) }
+                  if (Object.keys(over).length) saveProfile(over)
+                }} />
+              )}
             </div>
           </div>
         )

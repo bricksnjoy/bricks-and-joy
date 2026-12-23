@@ -31,7 +31,10 @@ export function JoinCard({ rules, profile, onJoined }) {
   })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  async function join() {
+  const [showCode, setShowCode] = useState(!!f.referral)
+  async function join(e) {
+    e.preventDefault()
+    if (f.phone.replace(/\D/g, '').length < 7) { setErr('Enter your 7-digit mobile number'); return }
     setBusy(true); setErr('')
     const { data, error } = await supabase.loyalty.post('join', {
       phone: f.phone, birthday: f.dob || null, region: profile.region || 'Maldives', opt_in: f.opt_in, referral: f.referral, name: profile.full_name,
@@ -42,24 +45,42 @@ export function JoinCard({ rules, profile, onJoined }) {
     onJoined(data, f.dob || null, f.opt_in)
   }
   return (
-    <div className="joy-join">
-      <div className="joy-kicker">{rules.club}</div>
-      <div className="joy-big">Join and get <b>{rules.actions.join}</b> {rules.points_name} to start</div>
-      <p className="joy-small">
-        1 point for every MVR {rules.earn_per_mvr} you spend. Every {rules.voucher_points} points become a
-        {' '}{money(rules.voucher_value)} voucher — automatically.
-      </p>
-      <div className="joy-form">
-        <input value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} inputMode="tel" placeholder="Mobile number (7 digits)" />
-        {!profile.dob && <label className="joy-dob">Date of birth (yours or your child’s) — for a birthday discount on the day
-          <input type="date" value={f.dob} max={new Date().toISOString().slice(0, 10)} onChange={e => setF({ ...f, dob: e.target.value })} /></label>}
-        <input value={f.referral} onChange={e => setF({ ...f, referral: e.target.value.toUpperCase() })} placeholder="Friend’s referral code (optional)" />
-        <label><input type="checkbox" checked={f.opt_in} onChange={e => setF({ ...f, opt_in: e.target.checked })} /> Send me offers by WhatsApp or email (+{rules.actions.optin} points)</label>
+    <>
+      <div className="jn-pitch">
+        <div className="joy-kicker">{rules.club}</div>
+        <div className="jn-big">Join and get <b>{rules.actions.join} {rules.points_name}</b> to start</div>
+        <p className="jn-sub">
+          Earn 1 point for every MVR {rules.earn_per_mvr} you spend. Every {rules.voucher_points} points
+          become a {money(rules.voucher_value)} voucher.
+        </p>
+        <div className="jn-brick"><TierBrick level={0} size={220} /></div>
       </div>
-      {err && <div className="joy-err">{err}</div>}
-      <button className="joy-btn" disabled={busy || f.phone.replace(/\D/g, '').length < 7} onClick={join}>{busy ? 'Joining…' : `Join the ${rules.club}`}</button>
-      <div className="joy-fine">Your mobile number is your member number, so we can add points to orders you place by DM too.</div>
-    </div>
+      <form className="jn-card" onSubmit={join} noValidate>
+        <label className="jn-f">
+          <span className="jn-l">Mobile number</span>
+          <input type="tel" value={f.phone} onChange={e => { setErr(''); setF({ ...f, phone: e.target.value }) }} autoComplete="tel-national" placeholder="7 digits" />
+        </label>
+        {!profile.dob && (
+          <label className="jn-f">
+            <span className="jn-l">Birthday <i>yours or your child’s, for a birthday discount</i></span>
+            <input type="date" value={f.dob} max={new Date().toISOString().slice(0, 10)} onChange={e => setF({ ...f, dob: e.target.value })} />
+          </label>
+        )}
+        {showCode ? (
+          <label className="jn-f">
+            <span className="jn-l">Friend’s code <i>optional</i></span>
+            <input value={f.referral} onChange={e => setF({ ...f, referral: e.target.value.toUpperCase() })} autoCapitalize="characters" autoComplete="off" />
+          </label>
+        ) : <button type="button" className="jn-code" onClick={() => setShowCode(true)}>Have a friend’s code?</button>}
+        <label className="jn-tick">
+          <input type="checkbox" checked={f.opt_in} onChange={e => setF({ ...f, opt_in: e.target.checked })} />
+          <span>Send me offers by WhatsApp or email <b>+{rules.actions.optin} {rules.points_name}</b></span>
+        </label>
+        {err && <div className="joy-err" role="alert">{err}</div>}
+        <button className="jn-btn" disabled={busy}>{busy ? 'Joining…' : `Join the ${rules.club}`}</button>
+        <div className="jn-fine">Your mobile number is your member number, so orders by DM earn points too.</div>
+      </form>
+    </>
   )
 }
 
@@ -656,8 +677,6 @@ export const ACCOUNT_CSS = `
   .dt-row b{ font-weight:600; color:#111; text-align:right; word-break:break-word; }
   .dt-row i{ font-style:normal; color:#b5aea5; font-weight:400; }
   .dt-hint{ font-size:11.5px; color:#8a8278; margin:-6px 0 12px; }
-  .joy-dob{ display:block; font-size:12px; color:#555; }
-  .joy-dob input{ display:block; width:100%; margin-top:4px; }
   .addr-kind{ display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:16px; }
   .addr-kind button{ text-align:left; background:#fff; border:1px solid #dedad3; padding:12px 14px; cursor:pointer; font-family:inherit; }
   .addr-kind button.on{ border-color:#111; box-shadow:inset 0 0 0 1px #111; }
@@ -714,15 +733,40 @@ export const ACCOUNT_CSS = `
     .acc-col svg{ color:#bbb; }
     .acc-col .acctp-row svg{ color:#E24B4A; }
   }
-  .joy-join{ text-align:left; max-width:440px; margin:0 auto; }
+  /* not a member yet: what the club is in the middle, the form in its own card */
+  .acctp-hero.joining{ padding-top:0; }
+  .acctp-hero.joining .acctp-hero-in{ grid-template-columns:minmax(0,1fr) 420px; gap:64px; max-width:1040px; align-items:center; padding-top:56px; padding-bottom:56px; }
+  .jn-pitch{ text-align:center; }
+  .jn-big{ font-size:clamp(26px,2.4vw,36px); font-weight:800; line-height:1.15; color:#0d1b2a; margin:10px auto 10px; max-width:460px; text-wrap:balance; }
+  .jn-big b{ color:#c62828; font-weight:800; white-space:nowrap; }
+  .jn-sub{ font-size:14px; line-height:1.6; color:#5d554c; margin:0 auto; max-width:380px; text-wrap:pretty; }
+  .jn-brick{ margin-top:22px; display:flex; justify-content:center; }
+  .jn-brick svg{ width:190px; height:auto; filter:drop-shadow(0 14px 22px rgba(0,0,0,.14)); }
+  .jn-card{ background:#fff; border-radius:16px; padding:28px; box-shadow:0 10px 30px rgba(13,27,42,.07); display:flex; flex-direction:column; gap:16px; text-align:left; }
+  .jn-f{ display:block; }
+  .jn-l{ display:block; font-size:13px; font-weight:700; color:#0d1b2a; margin-bottom:6px; }
+  .jn-l i{ font-style:normal; font-weight:400; color:#776e62; margin-left:4px; }
+  .jn-f input{ display:block; width:100%; height:48px; box-sizing:border-box; border:1px solid #d9d4cb; background:#fff; border-radius:10px; padding:0 14px; font-size:16px; font-family:inherit; color:#0d1b2a; -webkit-appearance:none; appearance:none; }
+  .jn-f input:focus{ outline:none; border-color:#0d1b2a; box-shadow:0 0 0 1px #0d1b2a; }
+  .jn-code{ align-self:flex-start; background:none; border:none; padding:4px 0; margin:-6px 0; font:600 13px/1.4 inherit; font-family:inherit; color:#0d1b2a; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+  .jn-tick{ display:flex; gap:10px; align-items:flex-start; font-size:13px; line-height:1.5; color:#5d554c; cursor:pointer; }
+  .jn-tick input{ width:18px; height:18px; margin:1px 0 0; flex:none; accent-color:#0d1b2a; }
+  .jn-tick b{ color:#0d1b2a; white-space:nowrap; }
+  .jn-card .joy-err{ margin:-4px 0; }
+  .jn-btn{ width:100%; height:50px; background:#111; color:#fff; border:none; border-radius:10px; font-weight:700; font-size:14.5px; font-family:inherit; cursor:pointer; transition:opacity .15s, transform .12s; }
+  .jn-btn:hover{ opacity:.88; } .jn-btn:active{ transform:scale(.98); } .jn-btn:disabled{ opacity:.5; cursor:default; }
+  .jn-btn:focus-visible, .jn-code:focus-visible{ outline:2px solid #0d1b2a; outline-offset:3px; }
+  .jn-fine{ font-size:12px; line-height:1.5; color:#776e62; text-align:center; margin-top:-4px; }
+  @media (max-width:900px){
+    .acctp-hero.joining .acctp-hero-in{ grid-template-columns:1fr; gap:22px; padding-top:28px; padding-bottom:28px; }
+    .jn-pitch{ width:100%; max-width:480px; margin:0 auto; }
+    .jn-brick{ margin-top:14px; } .jn-brick svg{ width:120px; }
+    .jn-card{ width:100%; max-width:480px; margin:0 auto; box-sizing:border-box; padding:22px 20px; }
+  }
   .joy-kicker{ font-size:11px; font-weight:800; letter-spacing:1.4px; text-transform:uppercase; color:#b8740a; }
-  .joy-big{ font-size:24px; font-weight:800; color:#0d1b2a; margin:6px 0 6px; line-height:1.2; }
-  .joy-big b{ color:#ff7a00; }
-  .joy-small{ font-size:13px; color:#6f665c; margin:0 0 12px; line-height:1.5; }
-  .joy-form{ display:flex; flex-direction:column; gap:8px; }
-  .joy-form input, .joy-form select, .joy-cap{ width:100%; box-sizing:border-box; border:1px solid #d9d0c1; background:#fff; border-radius:8px; padding:11px 12px; font-size:13.5px; font-family:inherit; }
-  .joy-form label, .joy-check{ display:flex; gap:8px; align-items:center; font-size:12.5px; color:#5d554c; margin:4px 0; }
-  .joy-form label input, .joy-check input{ width:auto; accent-color:#FFA500; }
+  .joy-check{ display:flex; gap:8px; align-items:center; font-size:12.5px; color:#5d554c; margin:4px 0; }
+  .joy-check input{ width:auto; accent-color:#FFA500; }
+  .joy-cap{ width:100%; box-sizing:border-box; border:1px solid #d9d0c1; background:#fff; border-radius:8px; padding:11px 12px; font-size:13.5px; font-family:inherit; }
   .joy-btn{ display:inline-flex; align-items:center; justify-content:center; gap:6px; margin-top:10px; background:#0d1b2a; color:#fff; border:none; border-radius:99px; padding:12px 22px; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; text-decoration:none; }
   .joy-btn:disabled{ opacity:.45; cursor:default; }
   .joy-btn.ghost{ background:#fff; color:#0d1b2a; border:1px solid #d9d0c1; }
