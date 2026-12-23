@@ -646,6 +646,10 @@ export const CAR_REVEAL_CSS = `
   .cr-cta button:hover{ background:#FFA500; border-color:#FFA500; }
   .cr-cta button:focus-visible{ outline:2px solid #fff; outline-offset:3px; }
 
+  /* on a computer the top of the next section peeks in under the banner */
+  @media(min-width:901px){
+    .cr-stage{ height:calc(100vh - clamp(44px, 5vh, 64px)); height:calc(100svh - clamp(44px, 5vh, 64px)); }
+  }
   @media(max-width:900px){
     .cr-stage{ --car-w:82vw; --floor:60%; }
   }
