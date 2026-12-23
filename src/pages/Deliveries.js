@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { localToday } from '../lib/dates'
+import { saleDay, byDelivery } from '../lib/orderDates'
+import { blockedByLock } from '../lib/periodLock'
 import { netOf } from '../lib/money'
 import { PageHeader, Card, Spinner, useToast, Toasts, StatusBadge, MetricCard } from '../components/UI'
 import { Truck, User, Bike, CalendarDays, Package, CheckCircle, Search, Instagram, LayoutGrid, List, Award, Save, ChevronRight, X } from 'lucide-react'
@@ -53,7 +55,7 @@ export default function Deliveries() {
       supabase.from('products').select('id, name, photo_url'),
     ])
     const all = o.data || []
-    setOrders(all.filter(r => !isChargeRow(r)))
+    setOrders(all.filter(r => !isChargeRow(r)).sort(byDelivery))
     setCharges(all.filter(isChargeRow))
     setContacts(c.data || [])
     setCustomers(cu.data || [])
@@ -71,6 +73,13 @@ export default function Deliveries() {
   async function saveDelivery(orderId) {
     const draft = drafts[orderId]
     if (!draft) return
+    // A new delivery date moves the whole invoice: every product on it, and the
+    // day the sale counts on in the Dashboard and reports.
+    const me = orders.find(o => o.id === orderId)
+    const moved = me && 'delivery_date' in draft && (draft.delivery_date || '') !== (me.delivery_date || '')
+    const sale = moved ? saleDay(draft.delivery_date, me.order_date) : me?.order_date
+    if (me && sale !== me.order_date
+      && await blockedByLock(sale < me.order_date ? sale : me.order_date, { action: 'move this sale' })) return
     setSavingId(orderId)
     const patch = { ...draft }
     let { error } = await supabase.from('orders').update(patch).eq('id', orderId)
@@ -88,7 +97,13 @@ export default function Deliveries() {
       toast.error('Could not save: ' + error.message)
     } else {
       // Merge saved values back into the orders list immediately
-      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, ...patch } : o))
+      const together = moved ? { delivery_date: draft.delivery_date, ...(sale !== me.order_date ? { order_date: sale } : {}) } : null
+      const ids = moved ? [...orders, ...charges].filter(x => x.id === orderId || (me.invoice_number && invKey(x) === invKey(me))).map(x => x.id) : []
+      if (together) {
+        const { error: e2 } = await supabase.from('orders').update(together).in('id', ids)
+        if (e2) { toast.error('Could not move the sale to that date: ' + e2.message); setSavingId(null); return }
+      }
+      setOrders(prev => prev.map(o => ({ ...o, ...(ids.includes(o.id) ? together : {}), ...(o.id === orderId ? patch : {}) })))
       // Clear only this order's draft
       setDrafts(prev => { const n = { ...prev }; delete n[orderId]; return n })
       toast.success('Saved!')

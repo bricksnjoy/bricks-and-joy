@@ -146,6 +146,13 @@ async function product(id) {
   return { title: p.name, desc, image: photos[0], data }
 }
 
+// The toy a review link is about, so the link shows its picture when it is sent
+async function reviewToy(token) {
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null
+  return (await db.query(
+    `select p.name, p.photo_url from review_requests r join products p on p.id = r.product_id where r.token = $1`, [token])).rows[0] || null
+}
+
 // Swap the contents of a tag that index.html already has, or leave it alone
 const setTitle = (html, t) => html.replace(/<title>[^<]*<\/title>/, `<title>${esc(t)}</title>`)
 const setMeta = (html, attr, key, value) => html.replace(
@@ -163,7 +170,20 @@ async function render(req, file) {
 
   const s = await readSettings()
   const graph = [store(s), website()]
-  let title = null, desc = null, image = null
+  let title = null, desc = null, image = null, share = null
+
+  // Whether or not the shop is live: these links are sent by hand
+  if (url === '/review') {
+    const toy = await reviewToy(req.query.t)
+    if (toy) {
+      title = `How do you like your ${toy.name}?`
+      desc = 'Tap to leave a review. It only takes a minute.'
+      image = absUrl(toy.photo_url)
+      // Instagram and Facebook read the page again at og:url, so it has to keep
+      // the token or the picture is lost
+      share = `${SITE()}/review?t=${req.query.t}`
+    }
+  }
 
   if (s.live === true) {
     const toy = url.match(/^\/product\/([^/]+)$/)
@@ -193,7 +213,7 @@ async function render(req, file) {
     : url === '/products' && typeof req.query.sale === 'string' && req.query.sale ? `?sale=${encodeURIComponent(req.query.sale)}` : ''}`
   const head = `<link rel="canonical" href="${esc(canonical)}" />`
     + `<meta property="og:site_name" content="${esc(NAME)}" />`
-    + `<meta property="og:url" content="${esc(canonical)}" />`
+    + `<meta property="og:url" content="${esc(share || canonical)}" />`
     + ld({ '@context': 'https://schema.org', '@graph': graph })
   return html.replace('</head>', head + '</head>')
 }
@@ -203,6 +223,9 @@ function page(file) {
   return async (req, res) => {
     res.set('Cache-Control', 'no-cache, must-revalidate')
     try {
+      // Somebody's own link: kept out of search results here, not in robots.txt,
+      // because Instagram and Facebook obey that and would show no picture
+      if (/^\/review\/?$/.test(req.path)) res.set('X-Robots-Tag', 'noindex')
       res.type('html').send(await render(req, file))
     } catch (e) {
       console.error('[seo] serving the plain page:', e.message)

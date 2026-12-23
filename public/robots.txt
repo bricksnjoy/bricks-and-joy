@@ -5,6 +5,10 @@
 # search engine has to be allowed to fetch a page to read that instruction —
 # listing it here would stop it from ever seeing the noindex.
 #
+# Review links (/review) work the same way: they carry a noindex, and are not
+# listed because Instagram and Facebook obey this file too, and would then show
+# no picture of the toy when a link is sent.
+#
 # What is listed is only ever somebody's own: their cart, checkout, account.
 User-agent: *
 Allow: /
@@ -13,7 +17,6 @@ Disallow: /cart
 Disallow: /checkout
 Disallow: /order-confirmed
 Disallow: /upload-slip
-Disallow: /review
 Disallow: /account
 Disallow: /wishlist
 Disallow: /*?preview=

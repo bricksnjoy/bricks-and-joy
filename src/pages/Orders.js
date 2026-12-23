@@ -11,8 +11,9 @@ import { getSettings } from '../lib/settings'
 import { printHtml } from '../lib/printWindow'
 import { escObj } from '../lib/escapeHtml'
 import { localToday } from '../lib/dates'
+import { saleDay, listDay, byDelivery, paidDay, paidAtFor } from '../lib/orderDates'
 import { logAudit } from '../lib/audit'
-import { blockedByLock } from '../lib/periodLock'
+import { blockedByLock, getLock, isLocked } from '../lib/periodLock'
 import { adjustStock, announceStock } from '../lib/stock'
 import { CAME_FROM, campaignOf } from '../lib/adLedger'
 
@@ -253,6 +254,11 @@ export default function Orders() {
     setScanning(null)
   }
 
+  // The sale counts on the day it is delivered, so the order date follows
+  function changeDelivery(v) {
+    setForm(p => ({ ...p, delivery_date: v, order_date: saleDay(v, editOrder?.order_date || today()) }))
+  }
+
   function handleCustomerChange(id) {
     const cust = customers.find(c => c.id === id)
     setForm(p => ({ ...p, customer_id: id, customer_name: cust?.name || '' }))
@@ -486,6 +492,12 @@ export default function Orders() {
     if (!form.customer_id) { toast.error('Please select a customer'); return }
     const validItems = cartItems.filter(i => i.product_id && i.qty)
     if (validItems.length === 0) { toast.error('Add at least one product'); return }
+    // Moving a sale out of or into a closed month changes figures already signed off
+    if (!editOrder || editOrder.order_date !== form.order_date) {
+      const from = editOrder?.order_date
+      const earliest = from && from < form.order_date ? from : form.order_date
+      if (await blockedByLock(earliest, { action: 'save this date' })) return
+    }
     setSaving(true)
 
     if (editOrder) {
@@ -591,6 +603,8 @@ export default function Orders() {
       transfer_amount: o.transfer_amount ?? '',
       transfer_date: o.transfer_date || '',
       transfer_time: o.transfer_time || '',
+      paid_on: paidDay(o) || o.transfer_date || today(),
+      move_sale: false,
     })
     // If a slip is attached but no reference was ever saved, read it now rather
     // than making you press a button every single time.
@@ -611,7 +625,7 @@ export default function Orders() {
         before = {
           transfer_reference: p.transfer_reference, transfer_payer: p.transfer_payer,
           transfer_amount: p.transfer_amount, transfer_date: p.transfer_date, transfer_time: p.transfer_time,
-          payment_status: p.payment_status,
+          payment_status: p.payment_status, paid_on: p.paid_on,
         }
         // Set Paid or Partial straight from the amount the slip shows: it covers
         // the order (or more) → paid; less but positive → partial. Still editable.
@@ -626,6 +640,8 @@ export default function Orders() {
           transfer_payer: found.counterparty || found.fromName || p.transfer_payer,
           transfer_amount: found.amount != null ? found.amount : p.transfer_amount,
           transfer_date: found.date || p.transfer_date,
+          // The slip says when the money was sent
+          paid_on: found.date && found.date <= today() ? found.date : p.paid_on,
           transfer_time: found.time || p.transfer_time,
           payment_status,
         }
@@ -641,7 +657,11 @@ export default function Orders() {
 
   async function savePayment() {
     if (!payModal) return
-    if (await blockedByLock(payModal.order_date, { action: 'record this payment' })) return
+    const isPaid = payForm.payment_status === 'paid'
+    const paidOn = payForm.paid_on || today()
+    if (isPaid && paidOn > today()) { toast.error('The payment date can’t be in the future'); return }
+    const lockDay = isPaid && paidOn < payModal.order_date ? paidOn : payModal.order_date
+    if (await blockedByLock(lockDay, { action: 'record this payment' })) return
     setSaving(true)
     const patch = {
       payment_status: payForm.payment_status,
@@ -652,7 +672,8 @@ export default function Orders() {
       transfer_amount: payForm.transfer_amount === '' || payForm.transfer_amount == null ? null : Number(payForm.transfer_amount),
       transfer_date: payForm.transfer_date || null,
       transfer_time: payForm.transfer_time || null,
-      paid_at: payForm.payment_status === 'paid' ? new Date().toISOString() : null,
+      paid_at: isPaid ? paidAtFor(paidOn, payModal) : null,
+      ...(isPaid && payForm.move_sale ? { order_date: paidOn } : {}),
     }
     // An invoice is one row PER LINE ITEM — mark every sibling row too, so a
     // multi-item invoice doesn't end up half paid / half unpaid.
@@ -665,7 +686,7 @@ export default function Orders() {
     let { error: payErr } = await run(patch)
     while (payErr && dropMissingCol(payErr, patch)) { payErr = (await run(patch)).error }
     if (payErr) { setSaving(false); toast.error('Could not save: ' + payErr.message); return }
-    logAudit('payment', 'order', `${payModal.invoice_number || payModal.id} — ${payModal.customer_name}`, { status: payForm.payment_status, method: payForm.payment_method })
+    logAudit('payment', 'order', `${payModal.invoice_number || payModal.id} — ${payModal.customer_name}`, { status: payForm.payment_status, method: payForm.payment_method, ...(isPaid ? { paid_on: paidOn } : {}), ...(isPaid && payForm.move_sale ? { sale_day: paidOn } : {}) })
     setSaving(false); toast.success('Payment recorded!'); setPayModal(null); load()
   }
 
@@ -726,9 +747,14 @@ export default function Orders() {
     if (!order) return
     const rows = invoiceRows(order)
     const want = stockAtDispatch ? consumesStock(newStatus) : (newStatus !== 'cancelled')  // should it hold stock after?
+    // Delivered on a day that has now come: the sale counts on that day, unless
+    // that would change a closed month.
+    const sale = newStatus === 'delivered' ? saleDay(rows.map(r => r.delivery_date).find(Boolean), order.order_date) : order.order_date
+    const lock = sale !== order.order_date ? await getLock() : null
+    const moveTo = sale !== order.order_date && !isLocked(sale, lock) && !isLocked(order.order_date, lock) ? { order_date: sale } : {}
     for (const row of rows) {
       const held = holdsStock(row)                                   // holding stock now?
-      const patch = { status: newStatus, ...(stockAtDispatch ? { stock_deducted: want } : {}) }
+      const patch = { status: newStatus, ...moveTo, ...(stockAtDispatch ? { stock_deducted: want } : {}) }
       let { error } = await supabase.from('orders').update(patch).eq('id', row.id)
       while (error && dropMissingCol(error, patch)) { error = (await supabase.from('orders').update(patch).eq('id', row.id)).error }
       // Move stock only when the holding state actually changes — take it out when
@@ -1075,7 +1101,8 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
   const countFor = status => groupRows(status === 'all' ? orders : orders.filter(o => inTab(o, status))).length
   // One card per invoice: the later products of a multi-item order are shown
   // inside the first card, not as separate orders.
-  const displayOrders = groupRows(filter === 'all' ? orders : orders.filter(o => inTab(o, filter)))
+  // Listed by delivery date, latest first.
+  const displayOrders = groupRows(filter === 'all' ? orders : orders.filter(o => inTab(o, filter))).sort(byDelivery)
   const filteredOrders = displayOrders
   // Same rule as the Profit & Loss page and the Business Sheet — it was spelled
   // out here a third time, which is how three places come to disagree.
@@ -1096,6 +1123,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
     { key: 'invoice_number', label: 'Invoice', render: r => (
       <span style={{ fontSize: 11, color: '#999', fontFamily: 'monospace', background: '#f5f5f5', padding: '3px 7px', borderRadius: 6 }}>
         {r.invoice_number || '—'}
+        <span style={{ display: 'block', fontFamily: 'inherit', color: '#aaa', marginTop: 2 }}>{listDay(r)}</span>
       </span>
     )},
     { key: 'customer_name', label: 'Customer', render: r => {
@@ -1443,7 +1471,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
 
                     {/* Date · created by · invoice */}
                     <div style={{ fontSize: 11, color: '#bbb' }}>
-                      {o.order_date}
+                      {listDay(o)}
                       {o.created_by_email && <span style={{ color: '#cfcfc9' }}> · by {creatorName(o.created_by_email)}</span>}
                       {o.invoice_number && <span style={{ fontFamily: 'monospace', color: '#d4d4d4' }}> · {o.invoice_number}</span>}
                     </div>
@@ -1469,6 +1497,8 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
               { label: 'Channel', value: viewModal.channel },
               ...(viewModal.came_from ? [{ label: 'Came from', value: cameFromLabel(viewModal.came_from) }] : []),
               { label: 'Order date', value: viewModal.order_date },
+              ...(viewModal.delivery_date ? [{ label: 'Delivery date', value: viewModal.delivery_date }] : []),
+              ...(viewModal.paid_at ? [{ label: 'Payment date', value: paidDay(viewModal) }] : []),
               { label: 'Status', value: viewModal.status },
               { label: 'Payment', value: viewModal.payment_status || 'unpaid' },
               { label: 'Pay method', value: viewModal.payment_method || '—' },
@@ -1632,6 +1662,18 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
             <Select label="Payment status" value={payForm.payment_status} onChange={pf('payment_status')} options={[{ value: 'paid', label: '✅ Paid' },{ value: 'partial', label: '⚠️ Partial' },{ value: 'unpaid', label: '❌ Unpaid' }]} />
             <Select label="Payment method" value={payForm.payment_method} onChange={pf('payment_method')} options={PAY_METHODS.map(m => ({ value: m, label: m }))} />
           </FormRow>
+          {payForm.payment_status === 'paid' && (
+            <div style={{ marginBottom: 12 }}>
+              <Input label="Payment date" type="date" max={today()} value={payForm.paid_on || ''}
+                onChange={e => { const v = e.target.value; setPayForm(p => ({ ...p, paid_on: v, move_sale: !!v && v !== payModal.order_date })) }} />
+              {payForm.paid_on && payForm.paid_on !== payModal.order_date && (
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12.5, color: '#555', marginTop: 8, lineHeight: 1.5, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={!!payForm.move_sale} onChange={e => { const on = e.target.checked; setPayForm(p => ({ ...p, move_sale: on })) }} style={{ marginTop: 3 }} />
+                  <span>Count the sale on this day too, on the Dashboard and in every report. It counts on {payModal.order_date} now.</span>
+                </label>
+              )}
+            </div>
+          )}
           <Input label="Transfer reference / note" value={payForm.transfer_reference} onChange={pf('transfer_reference')} placeholder="e.g. TXN123456" style={{ marginBottom: 12 }} />
           <div style={{ marginBottom: 16 }}>
             <SlipNote ocr={slip.ocr} onDismiss={slip.clear}
@@ -1839,7 +1881,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
               </div>
               <div style={{ flex: '1 1 140px', minWidth: 0 }}>
                 <label style={{ fontSize: 10, color: '#999', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'block', marginBottom: 4, fontWeight: 600 }}>Delivery date</label>
-                <input type="date" value={form.delivery_date || ''} onChange={f('delivery_date')}
+                <input type="date" value={form.delivery_date || ''} onChange={e => changeDelivery(e.target.value)}
                   style={{ width: '100%', padding: '8px 10px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', outline: 'none', boxSizing: 'border-box' }} />
               </div>
               <div style={{ flex: '1 1 120px', minWidth: 0 }}>
@@ -1849,7 +1891,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
               </div>
             </div>
             )}
-            {form.fulfilment !== 'pickup' && <div style={{ fontSize: 11, color: '#9aa7b8', marginTop: 8 }}>Also editable from the Deliveries tab.</div>}
+            {form.fulfilment !== 'pickup' && <div style={{ fontSize: 11, color: '#9aa7b8', marginTop: 8 }}>The sale counts on the delivery date on the Dashboard and in every report. Also editable from the Deliveries tab.</div>}
           </div>
 
           {/* Special request + any number of extra costs */}

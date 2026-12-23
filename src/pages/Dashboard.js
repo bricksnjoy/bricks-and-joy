@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { localToday, toLocalISO } from '../lib/dates'
+import { byDelivery } from '../lib/orderDates'
 import { StockBadge, StatusBadge, Spinner } from '../components/UI'
 import {
   Package, ShoppingCart, Users, TrendingUp, TrendingDown,
@@ -277,7 +278,7 @@ export default function Dashboard() {
 
     setStats({ products: prods.length, totalStock: prods.reduce((s, p) => s + (p.stock_qty || 0), 0), customers: custs.length, totalOrders: ords.length, activeOrders: ords.filter(o => o.status === 'pending' || o.status === 'transit').length, deliveredOrders: delivered.length, revenue, netProfit, pendingOrders: ords.filter(o => o.status === 'pending').length, todaySales, thisMonthSales, lastMonthSales, monthChange })
     setLowStock(prods.filter(p => p.stock_qty <= (p.low_stock_threshold ?? 10)).slice(0, 5))
-    setRecentOrders(ords.slice(0, 6))
+    setRecentOrders([...ords].sort(byDelivery).slice(0, 6))
     setRecentCustomers(custs.slice(0, 4))
     setLoading(false)
   }
