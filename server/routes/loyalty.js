@@ -235,7 +235,7 @@ router.post('/admin/adjust', staffOnly, async (req, res) => {
     if (!reason) throw new L.Refusal('Say why — it shows in the member’s history')
     await L.addRow(db, {
       member_id: b.member_id, kind: 'adjustment', base_points: b.counts_for_tier ? pts : 0, points: pts, status: 'active',
-      available_at: new Date(), expires_at: pts > 0 ? new Date(Date.now() + 365 * 86_400_000) : null,
+      available_at: new Date(),
       note: reason, created_by: req.auth.userId,
     })
     ok(res, await L.summary(b.member_id))
@@ -407,7 +407,7 @@ router.post('/admin/settings', staffOnly, async (req, res) => {
     const next = {
       enabled: !!b.enabled, club: text(b.club, 40) || 'Joy Club', points_name: text(b.points_name, 40) || 'Joy Points',
       earn_per_mvr: n(b.earn_per_mvr, 1, 1000), voucher_points: n(b.voucher_points, 1, 1e5), voucher_value: n(b.voucher_value, 1, 1e5),
-      voucher_days: n(b.voucher_days, 1, 3650), pending_days: n(b.pending_days, 0, 90), expiry_months: n(b.expiry_months, 1, 120),
+      voucher_days: n(b.voucher_days, 1, 3650), pending_days: n(b.pending_days, 0, 90),
       min_order: n(b.min_order, 0, 1e6), max_vouchers: n(b.max_vouchers, 1, 10), engagement_cap: n(b.engagement_cap, 0, 1e5),
       actions: {
         join: n(a.join, 0, 1e4), profile: n(a.profile, 0, 1e4), optin: n(a.optin, 0, 1e4),

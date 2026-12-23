@@ -1308,7 +1308,7 @@ create table if not exists loyalty_members (
   name           text,
   tier           text not null default 'smile',
   tier_since     timestamptz default now(),
-  tier_review_at timestamptz,
+  tier_review_at timestamptz,                     -- no longer used
   birthday_month int check (birthday_month between 1 and 12),
   opt_in         boolean not null default false,  -- WhatsApp / email updates
   referral_code  text unique not null,
@@ -1322,7 +1322,7 @@ create table if not exists loyalty_members (
 create table if not exists loyalty_ledger (
   id          bigserial primary key,
   member_id   uuid not null references loyalty_members(id) on delete cascade,
-  kind        text not null,       -- order | action | reversal | voucher | expiry | adjustment
+  kind        text not null,       -- order | action | reversal | voucher | adjustment
   action      text,                -- join | profile | optin | review | showcase | referral
   base_points int not null default 0,   -- before the tier multiplier; counts toward tiers
   points      int not null,             -- what moved on the balance
@@ -1330,7 +1330,7 @@ create table if not exists loyalty_ledger (
   invoice     text,
   ref         text,                -- what caused it, so nothing is credited twice
   available_at timestamptz,        -- pending points turn active then
-  expires_at  timestamptz,
+  expires_at  timestamptz,         -- no longer used: points never expire
   note        text,
   created_by  uuid references app_users(id) on delete set null,
   created_at  timestamptz not null default now()
@@ -1338,6 +1338,10 @@ create table if not exists loyalty_ledger (
 create unique index if not exists loyalty_ledger_ref_idx on loyalty_ledger(member_id, ref) where ref is not null;
 create index if not exists loyalty_ledger_member_idx on loyalty_ledger(member_id, created_at desc);
 create index if not exists loyalty_ledger_invoice_idx on loyalty_ledger(invoice) where invoice is not null;
+
+-- Points and tiers are for life: nothing runs out, and no tier is reviewed.
+update loyalty_ledger set expires_at = null where expires_at is not null;
+update loyalty_members set tier_review_at = null where tier_review_at is not null;
 
 create table if not exists loyalty_vouchers (
   id         uuid primary key default gen_random_uuid(),
@@ -1440,6 +1444,12 @@ update site_settings set data = jsonb_set(
   where id = 1 and not (data ? 'loyalty_rates_2026_12')
     and not exists (select 1 from schema_once where name = 'loyalty_rates_2026_12');
 insert into schema_once (name) values ('loyalty_rates_2026_12') on conflict do nothing;
+
+-- Joy Club, later in Dec 2026: 1 point per MVR 10, and points for life
+update site_settings set data = jsonb_set(data, '{loyalty,earn_per_mvr}', '10') #- '{loyalty,expiry_months}'
+  where id = 1 and data ? 'loyalty'
+    and not exists (select 1 from schema_once where name = 'loyalty_lifetime_2026_12');
+insert into schema_once (name) values ('loyalty_lifetime_2026_12') on conflict do nothing;
 
 -- Sign-up confirmation by a 6-digit code from the email, typed into the shop.
 -- One live code per account (a new email replaces it), stored hashed, good for

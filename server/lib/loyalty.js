@@ -1,15 +1,15 @@
 // Joy Club — the loyalty programme's rules, in one place.
 //
 // How points move:
-//   • An order earns 1 point per MVR 15 paid for toys (after discounts, not
+//   • An order earns 1 point per MVR 10 paid for toys (after discounts, not
 //     delivery or gift wrap), times the member's tier multiplier. The points
 //     wait as "pending" for the return window (7 days), then turn active.
 //   • Bonus points (joining, a full profile, opting in, reviews, build photos,
 //     referrals) are active at once; all but referrals share a yearly cap.
 //   • Every full 150 active points become a MVR 50 voucher automatically.
-//   • Active points expire 12 months after they were earned, oldest first.
-//   • Tiers come from the base points of the last 12 months. Reaching one
-//     gives its unlock voucher; a tier is kept 12 months, then reviewed.
+//   • Points never expire.
+//   • Tiers come from all the base points ever earned. Reaching one gives its
+//     unlock voucher, once; a tier is for life and never goes down.
 //
 // Nothing here keeps a running total. Each movement is a row in loyalty_ledger
 // and every balance is a sum over it, so it can always be checked and rebuilt.
@@ -28,12 +28,11 @@ const DEFAULTS = {
   enabled: false,
   club: 'Joy Club',
   points_name: 'Joy Points',
-  earn_per_mvr: 15,        // MVR paid per base point
+  earn_per_mvr: 10,        // MVR paid per base point
   voucher_points: 150,     // points per voucher
   voucher_value: 50,       // MVR value of a points voucher
   voucher_days: 90,
   pending_days: 7,
-  expiry_months: 12,
   min_order: 300,          // a voucher needs an order of at least this
   max_vouchers: 2,         // per order
   engagement_cap: 400,     // bonus points a year, referrals not counted
@@ -65,14 +64,6 @@ const int = v => Math.trunc(num(v))
 const round2 = n => Math.round(n * 100) / 100
 
 // Seven digits, the way people in the Maldives write their number
-// Same date N calendar months on (31 Jan + 1 month = 28/29 Feb)
-function addMonths(d, n) {
-  const r = new Date(d); const day = r.getUTCDate()
-  r.setUTCDate(1); r.setUTCMonth(r.getUTCMonth() + n)
-  r.setUTCDate(Math.min(day, new Date(Date.UTC(r.getUTCFullYear(), r.getUTCMonth() + 1, 0)).getUTCDate()))
-  return r
-}
-
 function normPhone(raw) {
   let d = String(raw || '').replace(/\D/g, '')
   if (d.length === 10 && d.startsWith('960')) d = d.slice(3)
@@ -166,8 +157,7 @@ async function totals(client, memberId) {
   const { rows } = await client.query(
     `select coalesce(sum(points) filter (where status = 'active'), 0)::int as balance,
             coalesce(sum(points) filter (where status = 'pending'), 0)::int as pending,
-            coalesce(sum(base_points) filter (where status = 'active' and kind in ('order', 'action', 'reversal')
-              and coalesce(available_at, created_at) > now() - interval '12 months'), 0)::int as qualifying
+            coalesce(sum(base_points) filter (where status = 'active' and kind in ('order', 'action', 'reversal', 'adjustment')), 0)::int as qualifying
        from loyalty_ledger where member_id = $1`, [memberId])
   return rows[0]
 }
@@ -188,8 +178,7 @@ async function award(client, L, member, action, ref, note) {
   if (pts <= 0) return false
   return addRow(client, {
     member_id: member.id, kind: 'action', action, base_points: pts, points: pts, status: 'active',
-    ref, available_at: new Date(),
-    expires_at: addMonths(new Date(), L.expiry_months), note,
+    ref, available_at: new Date(), note,
   })
 }
 
@@ -309,7 +298,6 @@ async function syncOrders(L) {
           member_id: inv.member_id, kind: 'order', base_points: expected, points: Math.floor(expected * mult),
           status: 'pending', invoice: inv.invoice, ref: `order:${inv.invoice}`,
           available_at: new Date(Date.now() + L.pending_days * 86_400_000),
-          expires_at: addMonths(new Date(Date.now() + L.pending_days * 86_400_000), L.expiry_months),
           note: `Order ${inv.invoice}${mult !== 1 ? ` · ${mult}× ${tiers[tierIndex(L, inv.tier)].name}` : ''}`,
         })
         credited++
@@ -450,27 +438,6 @@ async function activate() {
   return r.rowCount
 }
 
-// Oldest points go first: whatever has been spent is taken to have come out of
-// the oldest points, so only the part of the due points not yet spent expires.
-async function expirePoints() {
-  const { rows } = await db.query(
-    `select member_id,
-            coalesce(sum(points) filter (where points > 0 and status = 'active' and expires_at <= now()), 0)::int as due,
-            coalesce(-sum(points) filter (where points < 0 and status = 'active' and kind <> 'expiry'), 0)::int as spent,
-            coalesce(-sum(points) filter (where kind = 'expiry'), 0)::int as gone
-       from loyalty_ledger group by member_id`)
-  let expired = 0
-  const day = new Date().toISOString().slice(0, 10)
-  for (const r of rows) {
-    const n = r.due - r.spent - r.gone
-    if (n > 0) {
-      await addRow(db, { member_id: r.member_id, kind: 'expiry', points: -n, status: 'active', ref: `expiry:${day}`, note: 'Points older than 12 months' })
-      expired += n
-    }
-  }
-  return expired
-}
-
 async function convert(L, notes) {
   const per = int(L.voucher_points)
   if (per <= 0) return 0
@@ -498,35 +465,27 @@ async function expireVouchers() {
   return r.rowCount
 }
 
+// A tier is for life: it only ever goes up, and its unlock voucher is given once
 async function tiers(L, notes) {
   const { rows: members } = await db.query(
     `select lm.* from loyalty_members lm left join app_users u on u.id = lm.user_id
       where not lm.closed ${noStaff(L)}`)
-  let up = 0, kept = 0, down = 0
-  const today = new Date().toISOString().slice(0, 10)
+  let up = 0
   for (const m of members) {
     const { qualifying } = await totals(db, m.id)
-    const ci = tierIndex(L, m.tier), qi = tierForPoints(L, qualifying)
-    const review = m.tier_review_at && new Date(m.tier_review_at) <= new Date()
-    let next = null, unlock = false
-    if (qi > ci) { next = qi; unlock = true; up++ }
-    else if (review && ci > 0) {
-      if (qi >= ci) { next = ci; unlock = true; kept++ } else { next = ci - 1; down++ }
-    }
-    if (next == null) continue
+    const next = tierForPoints(L, qualifying)
+    if (next <= tierIndex(L, m.tier)) continue
+    up++
     const t = L.tiers[next]
     await db.withTransaction(async client => {
-      await client.query(
-        `update loyalty_members set tier = $2, tier_since = case when tier = $2 then tier_since else now() end,
-                tier_review_at = case when $3 then now() + interval '12 months' else null end where id = $1`,
-        [m.id, t.key, next > 0])
-      if (unlock && num(t.unlock) > 0) {
-        const v = await issueVoucher(client, L, m.id, { value: num(t.unlock), source: 'tier', ref: `tier:${t.key}:${today}`, note: `${t.name} unlocked` })
-        if (v) notes.push({ member_id: m.id, kind: 'tier', tier: t, voucher: v, kept: qi <= ci })
+      await client.query('update loyalty_members set tier = $2, tier_since = now(), tier_review_at = null where id = $1', [m.id, t.key])
+      if (num(t.unlock) > 0) {
+        const v = await issueVoucher(client, L, m.id, { value: num(t.unlock), source: 'tier', ref: `tier:${t.key}`, note: `${t.name} unlocked` })
+        if (v) notes.push({ member_id: m.id, kind: 'tier', tier: t, voucher: v })
       }
     })
   }
-  return { up, kept, down }
+  return { up }
 }
 
 // Birthday vouchers: good for the member's birthday only, 00:00 to 23:59 where
@@ -568,7 +527,7 @@ function message(L, n) {
   const v = n.voucher
   const until = `Use it by ${vDate(v.expires_at)} — code ${v.code}.`
   if (n.kind === 'voucher') return { subject: `Your ${vLabel(v)} ${L.club} voucher is ready`, text: `Your ${L.points_name} just turned into a ${vLabel(v)} voucher. ${until}` }
-  if (n.kind === 'tier') return { subject: n.kept ? `You're still ${n.tier.name} — here's your reward` : `Welcome to ${n.tier.name}!`, text: `${n.kept ? `You kept your ${n.tier.name} tier for another year` : `You've reached ${n.tier.name} in the ${L.club}`}. Here's a ${vLabel(v)} voucher to celebrate. ${until}` }
+  if (n.kind === 'tier') return { subject: `Welcome to ${n.tier.name}!`, text: `You've reached ${n.tier.name} in the ${L.club}, and it's yours for life. Here's a ${vLabel(v)} voucher to celebrate. ${until}` }
   if (n.kind === 'birthday') return { subject: 'Happy birthday from Bricks & Joy!', text: `Happy birthday! Enjoy ${vLabel(v)} one order today — it's good until midnight. Code ${v.code}.` }
   return { subject: `Your ${vLabel(v)} voucher runs out in 7 days`, text: `A reminder: your ${vLabel(v)} ${L.club} voucher expires on ${vDate(v.expires_at)}. Code ${v.code}.` }
 }
@@ -645,7 +604,6 @@ async function nightly() {
     orders: await syncOrders(L),
     actions: await syncActions(L),
     activated: await activate(),
-    expiredPoints: await expirePoints(),
     vouchersMade: await convert(L, notes),
     vouchersExpired: await expireVouchers(),
     tiers: await tiers(L, notes),
@@ -675,7 +633,7 @@ async function summary(memberId, L) {
   const { rows: [ref] } = await db.query(`select count(*)::int as n from loyalty_members where referred_by = $1`, [memberId])
   return {
     member: { id: m.id, phone: m.phone, name: m.name, birthday_month: m.birthday_month, birthday_day: m.birthday_day, region: m.region || 'Maldives', opt_in: m.opt_in,
-      referral_code: m.referral_code, joined_at: m.joined_at, tier_since: m.tier_since, tier_review_at: m.tier_review_at,
+      referral_code: m.referral_code, joined_at: m.joined_at, tier_since: m.tier_since,
       user_id: m.user_id, joined_via: m.joined_via, closed: m.closed, note: m.note },
     balance: t.balance, pending: t.pending, qualifying: t.qualifying,
     tier: L.tiers[ti], tierIndex: ti, earnedTier: L.tiers[qi],
@@ -691,7 +649,7 @@ function publicRules(L) {
   return {
     enabled: !!L.enabled, club: L.club, points_name: L.points_name,
     earn_per_mvr: L.earn_per_mvr, voucher_points: L.voucher_points, voucher_value: L.voucher_value,
-    voucher_days: L.voucher_days, pending_days: L.pending_days, expiry_months: L.expiry_months,
+    voucher_days: L.voucher_days, pending_days: L.pending_days,
     min_order: L.min_order, max_vouchers: L.max_vouchers, actions: L.actions, engagement_cap: L.engagement_cap,
     tiers: L.tiers.map(t => ({ key: t.key, name: t.name, min: t.min, multiplier: t.multiplier, unlock: t.unlock, birthday: t.birthday, perks: t.perks || [] })),
   }
@@ -728,5 +686,5 @@ async function reserveVouchers(client, vouchers, invoice) {
 module.exports = {
   DEFAULTS, Refusal, config, merge, normPhone, join, summary, publicRules, REGIONS, parseBirthday,
   quick, nightly, voucherDiscount, reserveVouchers, issueVoucher, addRow, totals,
-  _test: { syncOrders, syncActions, activate, expirePoints, convert, tiers, birthdays, localDay, birthdayToday },
+  _test: { syncOrders, syncActions, activate, convert, tiers, birthdays, localDay, birthdayToday },
 }

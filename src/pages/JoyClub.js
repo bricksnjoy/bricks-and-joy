@@ -160,7 +160,7 @@ function Member({ id, rules, toast, onClose }) {
   return (
     <Modal title={m.name || m.phone} subtitle={`${m.phone} · ${s.tier.name} · joined ${day(m.joined_at)} · code ${m.referral_code}${bday(m) ? ` · 🎂 ${bday(m)} (${m.region || 'Maldives'} time)` : ''}${m.opt_in ? ' · wants news & offers' : ''}`} onClose={onClose} width={760}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
-        {[['Points', s.balance], ['On the way', s.pending], [`Toward tier (12 mo)`, s.qualifying], ['Friends referred', s.referred]].map(([l, v]) => (
+        {[['Points', s.balance], ['On the way', s.pending], ['Toward tier (all time)', s.qualifying], ['Friends referred', s.referred]].map(([l, v]) => (
           <div key={l} style={{ background: '#faf8f4', borderRadius: 10, padding: 12 }}><div style={{ fontSize: 11, color: '#999', textTransform: 'uppercase' }}>{l}</div><div style={{ fontSize: 22, fontWeight: 800 }}>{v}</div></div>
         ))}
       </div>
@@ -384,12 +384,11 @@ function Rules({ rules, onSaved, toast }) {
         {numIn('Voucher value (MVR)', f.voucher_value, v => set('voucher_value', v))}
         {numIn('Voucher lasts (days)', f.voucher_days, v => set('voucher_days', v))}
         {numIn('Points wait (days)', f.pending_days, v => set('pending_days', v))}
-        {numIn('Points last (months)', f.expiry_months, v => set('expiry_months', v))}
         {numIn('Min. order for vouchers', f.min_order, v => set('min_order', v))}
         {numIn('Vouchers per order', f.max_vouchers, v => set('max_vouchers', v))}
       </div>
       <div style={{ fontSize: 12, color: '#999', margin: '-4px 0 14px' }}>
-        Now: every MVR {f.earn_per_mvr} = 1 point; {f.voucher_points} points = {mvr(f.voucher_value)} — that is {((Number(f.voucher_value) / Number(f.voucher_points) / Number(f.earn_per_mvr)) * 100).toFixed(1)}% back at the first tier.
+        Now: every MVR {f.earn_per_mvr} = 1 point; {f.voucher_points} points = {mvr(f.voucher_value)} — that is {((Number(f.voucher_value) / Number(f.voucher_points) / Number(f.earn_per_mvr)) * 100).toFixed(1)}% back at the first tier. Points never run out, and a tier is for life.
       </div>
       <h3 style={{ fontSize: 14, margin: '6px 0 10px' }}>Bonus points</h3>
       <div style={row}>
@@ -407,7 +406,7 @@ function Rules({ rules, onSaved, toast }) {
         <div key={i} style={{ background: '#faf8f4', borderRadius: 10, padding: 12, marginBottom: 8 }}>
           <div style={row}>
             <Input label="Name" value={t.name} onChange={e => setT(i, 'name', e.target.value)} style={{ width: 150 }} />
-            {numIn('From points (12 mo)', t.min, v => setT(i, 'min', v), 150)}
+            {numIn('From points (all time)', t.min, v => setT(i, 'min', v), 150)}
             {numIn('Points ×', t.multiplier, v => setT(i, 'multiplier', v), 100)}
             {numIn('Unlock voucher (MVR)', t.unlock, v => setT(i, 'unlock', v), 160)}
             {numIn('Birthday % (on the day)', t.birthday, v => setT(i, 'birthday', v), 150)}

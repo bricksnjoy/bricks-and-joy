@@ -187,7 +187,7 @@ export function PointsPage({ joy, navigate }) {
           <b className={h.points < 0 ? 'neg' : h.status === 'pending' ? 'pend' : ''}>{h.points > 0 ? '+' : ''}{h.points} {unit}</b>
         </div>
       ))}
-      <div className="subp-note">Points last {rules.expiry_months} months from when you earn them; every {rules.voucher_points} turn into a {money(rules.voucher_value)} reward overnight.</div>
+      <div className="subp-note">Your points never run out. Every {rules.voucher_points} turn into a {money(rules.voucher_value)} reward overnight.</div>
     </SubPage>
   )
 }
@@ -224,7 +224,7 @@ export function OverviewPage({ joy, navigate, setMember }) {
       )}
       <TierCards rules={rules} current={s.tierIndex} />
       <div className="subp-note" style={{ marginTop: 22 }}>
-        Bonus points (everything but orders and referrals) add up to {rules.engagement_cap} a year — {s.engagementLeft} left this year. Points arrive {rules.pending_days} days after delivery and last {rules.expiry_months} months. Your tier is set by the points you earn in 12 months.
+        Bonus points (everything but orders and referrals) add up to {rules.engagement_cap} a year — {s.engagementLeft} left this year. Points arrive {rules.pending_days} days after delivery and never run out. Your tier is set by all the points you ever earn, and it’s yours for life.
       </div>
     </SubPage>
   )

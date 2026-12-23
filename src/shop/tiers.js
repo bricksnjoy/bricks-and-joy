@@ -101,7 +101,7 @@ export function TierCards({ rules, current = -1, pointsName = 'points' }) {
                 <TierBrick level={i} size={150} style={{ position: 'relative', width: '62%', height: 'auto' }} />
                 {i === current && <div className="tierc-you">You’re here</div>}
               </div>
-              <div className="tierc-range">{range} · last 12 months</div>
+              <div className="tierc-range">{range} · yours for life</div>
               <div className="tierc-name">{t.name}</div>
               <ul className="tierc-perks">
                 {i > 0 && <li><span>✓</span> Everything in {tiers[i - 1].name}</li>}
