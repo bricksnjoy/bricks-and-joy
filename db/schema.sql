@@ -1910,3 +1910,19 @@ create table if not exists login_alerts (
   unique (email, ip)
 );
 create index if not exists login_alerts_seen_idx on login_alerts(last_seen desc);
+
+-- The dollar account (src/lib/dollars.js): dollars bought with rufiyaa, and
+-- what they were used for. 'amount' is the MVR a purchase cost; a use takes its
+-- MVR from the cost or supplier payment it points at.
+create table if not exists usd_movements (
+  id          uuid primary key default gen_random_uuid(),
+  kind        text not null check (kind in ('bought', 'used')),
+  usd         numeric(12,2) not null check (usd > 0),
+  amount      numeric(12,2),
+  occurred_on date not null default current_date,
+  book_id     text,                          -- 'expense:…' or 'spay:…'
+  reference   text,
+  note        text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists usd_movements_date_idx on usd_movements(occurred_on desc);

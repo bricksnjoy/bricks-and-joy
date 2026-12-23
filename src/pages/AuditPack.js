@@ -68,7 +68,7 @@ export default function AuditPack() {
   useEffect(() => { load() }, [])
   async function load() {
     setLoading(true); setLoadError('')
-    const [o, p, e, po, s, l, lp, sp, cm, rc, st, ac, am, inf] = await Promise.all([
+    const [o, p, e, po, s, l, lp, sp, cm, rc, st, ac, am, inf, um] = await Promise.all([
       supabase.from('orders').select('*').order('order_date'),
       supabase.from('products').select('id, name, category, sku, cost_price, sell_price, stock_qty, discontinued, created_at'),
       supabase.from('expenses').select('*').order('expense_date'),
@@ -83,12 +83,13 @@ export default function AuditPack() {
       supabase.from('ad_campaigns').select('*'),
       supabase.from('ad_campaign_months').select('*'),
       supabase.from('app_settings').select('value').eq('key', INFO_KEY).maybeSingle(),
+      supabase.from('usd_movements').select('*'),
     ])
     const err = o.error || p.error || e.error
     if (err) setLoadError(err.message || 'Could not load the books')
     setData({
       orders: o.data || [], products: p.data || [], expenses: e.data || [], purchaseOrders: po.data || [],
-      loans: l.data || [], loanPays: lp.data || [], supplierPayments: sp.data || [], cashMoves: cm.data || [],
+      loans: l.data || [], loanPays: lp.data || [], supplierPayments: sp.data || [], cashMoves: cm.data || [], usdMoves: um.data || [],
       reconciliations: rc.data || [],
       settledIds: [...new Set([...(st.data || []).map(r => r.book_id), ...Object.keys(readLocalSettled())])],
       campaigns: ac.data || [], campaignMonths: am.data || [],

@@ -24,6 +24,7 @@
 // within a year and what doesn't. Equipment is counted as a cost when bought, so
 // there are no long-term assets; a loan is split by its instalments.
 
+import { dollarsHeld, paidInDollars } from './dollars'
 import { netOf } from './money'
 
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
@@ -86,7 +87,9 @@ const principalOf = (p, loans) =>
  * not settled in cash, loans received and cash carried to the bank coming in;
  * costs not paid from the drawer, supplier payments and loan repayments going out.
  */
-export function bankEntries({ orders = [], expenses = [], supplierPayments = [], loans = [], loanPays = [], cashMoves = [] }) {
+export function bankEntries(data) {
+  const { orders = [], expenses = [], supplierPayments = [], loans = [], loanPays = [], cashMoves = [], usdMoves = [] } = data
+  const inUsd = paidInDollars(data)   // paid from the dollar account, not this one
   return [
     ...orders.filter(o => isPaid(o) && netOf(o) > 0 && !isCashMethod(o))
       .map(o => ({ id: 'order:' + o.id, date: dayOf(o.paid_at || o.order_date), amount: netOf(o), kind: 'sale' })),
@@ -95,9 +98,11 @@ export function bankEntries({ orders = [], expenses = [], supplierPayments = [],
     ...cashMoves.filter(m => m.kind === 'banked' && num(m.amount) > 0)
       .map(m => ({ id: 'cash:' + m.id, date: dayOf(m.occurred_on), amount: num(m.amount), kind: 'banked' })),
     ...expenses.filter(e => (e.paid_from || 'bank') !== 'cash')
-      .map(e => ({ id: 'expense:' + e.id, date: dayOf(e.expense_date), amount: -num(e.amount), kind: 'cost' })),
+      .map(e => ({ id: 'expense:' + e.id, date: dayOf(e.expense_date), amount: -num(e.amount), kind: 'cost' })).filter(e => !inUsd.has(e.id)),
     ...supplierPayments
-      .map(p => ({ id: 'spay:' + p.id, date: dayOf(p.payment_date), amount: -num(p.amount), kind: 'supplier' })),
+      .map(p => ({ id: 'spay:' + p.id, date: dayOf(p.payment_date), amount: -num(p.amount), kind: 'supplier' })).filter(e => !inUsd.has(e.id)),
+    ...usdMoves.filter(m => m.kind === 'bought' && num(m.amount) > 0)
+      .map(m => ({ id: 'usd:' + m.id, date: dayOf(m.occurred_on), amount: -num(m.amount), kind: 'dollars' })),
     ...loanPays
       .map(p => ({ id: 'lpay:' + p.id, date: dayOf(p.paid_on), amount: -num(p.amount), kind: 'repayment' })),
   ]
@@ -147,6 +152,8 @@ export function buildBalanceSheet(data, books = {}, today = new Date()) {
   const bank = (anchor ? num(anchor.closing_balance) : 0) + moneyIn - moneyOut
 
   const cash = cashInHand(data)
+  const held = dollarsHeld(data)
+  const dollars = held.mvr
 
   // ── Owed to us: delivered, not yet paid ──────────────────────────────────
   const owedRows = orders.filter(o => o.status === 'delivered' && !isPaid(o))
@@ -205,7 +212,7 @@ export function buildBalanceSheet(data, books = {}, today = new Date()) {
   const adHeld = num(books.adHeld)
   const adUnmatched = num(books.adUnmatched)
 
-  const currentAssets = bank + cash + receivable + adHeld + prepaid + inventory
+  const currentAssets = bank + cash + dollars + receivable + adHeld + prepaid + inventory
   const totalAssets = currentAssets
   const currentLiabilities = payable + adUnmatched + loansCurrent
   const totalLiabilities = currentLiabilities + loansLong
@@ -216,7 +223,7 @@ export function buildBalanceSheet(data, books = {}, today = new Date()) {
   const ownerMoney = netWorth - profit + personal
 
   return {
-    assets: { bank, cash, receivable, adHeld, prepaid, inventory, current: currentAssets, total: totalAssets },
+    assets: { bank, cash, dollars, receivable, adHeld, prepaid, inventory, current: currentAssets, total: totalAssets },
     liabilities: { payable, adUnmatched, loansCurrent, loansLong, loans: loansOwed, current: currentLiabilities, total: totalLiabilities },
     equity: { owner: ownerMoney, profit, personal, total: netWorth },
     ratios: {
@@ -226,7 +233,7 @@ export function buildBalanceSheet(data, books = {}, today = new Date()) {
     },
     detail: {
       anchor: anchor ? { account: anchor.account || 'Bank', date: dayOf(anchor.period_end), closing: num(anchor.closing_balance) } : null,
-      moneyIn, moneyOut,
+      moneyIn, moneyOut, dollars: held,
       owedCount: owedRows.length,
       stockedCount: stocked.length,
       payableCount, prepaidCount,

@@ -100,6 +100,7 @@ const TABLES = {
   app_settings:          backOffice,
   report_settings:       backOffice,
   cash_movements:        backOffice,
+  usd_movements:         backOffice,
   period_locks:          backOffice,
   tasks:                 backOffice,
   message_log:           backOffice,

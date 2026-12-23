@@ -281,7 +281,8 @@ export function auditNotes(pack, info) {
     ], table: [head('MVR'),
       two('Bank', y => y.pos.sheet.assets.bank),
       two('Cash in hand', y => y.pos.sheet.assets.cash),
-      two('Total', y => y.pos.sheet.assets.bank + y.pos.sheet.assets.cash, true)] },
+      two('Dollar account, at cost', y => y.pos.sheet.assets.dollars),
+      two('Total', y => y.pos.sheet.assets.bank + y.pos.sheet.assets.cash + y.pos.sheet.assets.dollars, true)] },
     { no: 8, title: 'Equity', paras: [
       'The records do not hold the money the owner first put into the business, so owner\'s capital is the balancing figure: what the business is worth (assets less liabilities) less the profit kept, plus the drawings taken.',
       `Drawings are money and goods taken out for personal use. In ${y1}: MVR ${Math.round(num(inc.personal)).toLocaleString('en-US')}.`,

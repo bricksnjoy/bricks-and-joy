@@ -19,6 +19,7 @@
 import { netOf, isRevenue, costOfRow } from './money'
 import { buildLedger, isTopup, topupInfo } from './adLedger'
 import { SHEET_GROUPS, sheetGroupOf, MARKETING_CATS } from './costCategories'
+import { dollarUses } from './dollars'
 import { bankEntries, financeCostOf, dayOf, isCashMethod, isPaid } from './balanceSheet'
 
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
@@ -250,6 +251,7 @@ export function moneyMovements(data) {
     if (e.kind === 'sale') out.push({ ...base, line: 'customers', amount: e.amount })
     else if (e.kind === 'loan') out.push({ ...base, line: 'loansIn', amount: e.amount })
     else if (e.kind === 'banked') out.push({ ...base, line: 'transfer', amount: e.amount })
+    else if (e.kind === 'dollars') out.push({ ...base, line: 'transfer', amount: e.amount }, { ...base, where: 'usd', id: e.id + ':in', line: 'transfer', amount: -e.amount })
     else if (e.kind === 'supplier') out.push({ ...base, line: 'suppliers', amount: e.amount })
     else if (e.kind === 'cost') out.push({ ...base, line: cashLineOf(expById[e.id] || {}), amount: e.amount })
     else if (e.kind === 'repayment') {
@@ -259,6 +261,13 @@ export function moneyMovements(data) {
       out.push({ ...base, id: e.id + ':principal', line: 'principal', amount: e.amount + interest })
     }
   })
+
+  // Paid in dollars: one record may have been sent in several transfers
+  const paid = new Map(dollarUses(data).map(u => [u.book_id, u]))
+  paid.forEach((u, id) => out.push({
+    date: u.date, where: 'usd', id, amount: -u.amount,
+    line: id.startsWith('spay:') ? 'suppliers' : cashLineOf(expById[id] || {}),
+  }))
 
   // The cash drawer
   orders.filter(o => isCashMethod(o) && isPaid(o) && (o.status !== 'cancelled' || isReturned(o)) && netOf(o) > 0)
@@ -283,11 +292,11 @@ export function cashFlow(data, period = 'all', movements = moneyMovements(data))
   const inside = m => inPeriodOf(period, m.date)
 
   const lines = Object.fromEntries(Object.keys(CASH_LINES).map(k => [k, 0]))
-  let openBank = 0, openCash = 0, moveBank = 0, moveCash = 0
+  let openBank = 0, openCash = 0, openUsd = 0, moveBank = 0, moveCash = 0, moveUsd = 0
   movements.forEach(m => {
-    if (before(m)) { if (m.where === 'bank') openBank += m.amount; else openCash += m.amount; return }
+    if (before(m)) { if (m.where === 'bank') openBank += m.amount; else if (m.where === 'usd') openUsd += m.amount; else openCash += m.amount; return }
     if (!inside(m)) return
-    if (m.where === 'bank') moveBank += m.amount; else moveCash += m.amount
+    if (m.where === 'bank') moveBank += m.amount; else if (m.where === 'usd') moveUsd += m.amount; else moveCash += m.amount
     if (m.line !== 'transfer') lines[m.line] += m.amount
   })
   const total = section => Object.entries(CASH_LINES).filter(([, d]) => d.section === section).reduce((s, [k]) => s + lines[k], 0)
@@ -303,8 +312,8 @@ export function cashFlow(data, period = 'all', movements = moneyMovements(data))
 
   return {
     lines, operating, investing: 0, financing, net: operating + financing,
-    open: { bank: openBank, cash: openCash, total: openBank + openCash },
-    close: { bank: openBank + moveBank, cash: openCash + moveCash, total: openBank + moveBank + openCash + moveCash },
+    open: { bank: openBank, cash: openCash, usd: openUsd, total: openBank + openCash + openUsd },
+    close: { bank: openBank + moveBank, cash: openCash + moveCash, usd: openUsd + moveUsd, total: openBank + moveBank + openCash + moveCash + openUsd + moveUsd },
     monthly: Object.entries(monthly).sort((a, b) => b[0].localeCompare(a[0])),
   }
 }

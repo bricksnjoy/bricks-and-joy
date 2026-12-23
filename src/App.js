@@ -36,6 +36,7 @@ import WebsiteTraffic from './pages/WebsiteTraffic'
 import JoyClub from './pages/JoyClub'
 import Loans from './pages/Loans'
 import Cash from './pages/Cash'
+import Dollars from './pages/Dollars'
 import {
   LayoutDashboard, ShoppingCart, Package, Users,
   DollarSign, BarChart2, Truck, ChevronDown, ChevronRight,
@@ -68,6 +69,7 @@ const ITEMS = {
   'future-plans':     { label: 'Future Plans',      icon: TrendingUp,      render: <FuturePlans /> },
   loans:              { label: 'Loans',             icon: Landmark,        render: <Loans /> },
   cash:               { label: 'Cash in Hand',      icon: Wallet,          render: <Cash /> },
+  dollars:            { label: 'Dollar Account',    icon: DollarSign,      render: <Dollars /> },
   'profit-loss':      { label: 'Financial Reports', icon: FileText,        render: <ProfitLoss /> },
   'audit-pack':       { label: 'Audit Pack',        icon: ClipboardCheck,  render: <AuditPack /> },
   reconciliation:     { label: 'Reconciliation',    icon: Scale,           render: <Reconciliation /> },
@@ -83,7 +85,7 @@ const DEFAULT_NAV = [
   { id: 'main',       section: null,             items: ['dashboard', 'website', 'traffic', 'joy-club'] },
   { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'invoices', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
   { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'categories', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'restock-planner', 'sales-report', 'stock-report'] },
-  { id: 'accounting', section: 'Accounting',     items: ['cash', 'loans', 'future-plans', 'profit-loss', 'audit-pack', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
+  { id: 'accounting', section: 'Accounting',     items: ['cash', 'dollars', 'loans', 'future-plans', 'profit-loss', 'audit-pack', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
 ]
 
 const NAV_KEY = 'bnj_nav_layout_v1'

@@ -35,6 +35,7 @@ export default function Accounting() {
   // the last bank statement, and entries settled as never reaching the bank
   const [supplierPayments, setSupplierPayments] = useState([])
   const [cashMoves, setCashMoves] = useState([])
+  const [usdMoves, setUsdMoves] = useState([])
   const [recons, setRecons] = useState([])
   const [settledIds, setSettledIds] = useState([])
   // Ad campaigns, so advertising counts in the month a campaign ran
@@ -57,7 +58,7 @@ export default function Accounting() {
 
   async function load() {
     setLoading(true)
-    const [o, p, e, po, c, s, l, lp, sp, cm, rc, st, ac, am] = await Promise.all([
+    const [o, p, e, po, c, s, l, lp, sp, cm, rc, st, ac, am, um] = await Promise.all([
       supabase.from('orders').select('*').order('order_date'),
       supabase.from('products').select('id, name, category, sku, cost_price, sell_price, stock_qty, low_stock_threshold, discontinued'),
       supabase.from('expenses').select('*').order('expense_date', { ascending: false }),
@@ -73,6 +74,7 @@ export default function Accounting() {
       supabase.from('settled_entries').select('book_id'),
       supabase.from('ad_campaigns').select('*'),
       supabase.from('ad_campaign_months').select('*'),
+      supabase.from('usd_movements').select('*'),
     ])
     setOrders(o.data || [])
     setProducts(p.data || [])
@@ -84,6 +86,7 @@ export default function Accounting() {
     setLoanPays(lp.data || [])
     setSupplierPayments(sp.data || [])
     setCashMoves(cm.data || [])
+    setUsdMoves(um.data || [])
     setRecons(rc.data || [])
     setCampaigns(ac.data || [])
     setCampaignMonths(am.data || [])
@@ -110,8 +113,8 @@ export default function Accounting() {
   // lib/statements.js, so they agree with each other and with the Business Sheet.
   const st = useMemo(() => buildStatements({
     orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays,
-    cashMoves, reconciliations: recons, settledIds, campaigns, campaignMonths,
-  }, periodFilter), [orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, recons, settledIds, campaigns, campaignMonths, periodFilter])
+    cashMoves, usdMoves, reconciliations: recons, settledIds, campaigns, campaignMonths,
+  }, periodFilter), [orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, usdMoves, recons, settledIds, campaigns, campaignMonths, periodFilter])
   const inc = st.income
   const prev = st.prior
 
@@ -944,7 +947,7 @@ export default function Accounting() {
         const all = st.allTime
         const bs = buildBalanceSheet({
           orders, products, expenses, purchaseOrders, supplierPayments,
-          loans, loanPays, cashMoves, reconciliations: recons, settledIds,
+          loans, loanPays, cashMoves, usdMoves, reconciliations: recons, settledIds,
         }, { profit: all.netProfit, personal: all.personal, adHeld: st.ad.held, adUnmatched: st.ad.unmatched, pl: all })
         const { assets, liabilities, equity, ratios, detail } = bs
         const longDate = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -993,6 +996,7 @@ export default function Accounting() {
                 <SubHeading>Current assets</SubHeading>
                 <Line label="Bank" sub={bankSub} val={assets.bank} />
                 <Line label="Cash in hand" sub="What the Cash page expects in the drawer" val={assets.cash} />
+                {Math.abs(assets.dollars) > 0.005 && <Line label="Dollar account" sub={`$${money2(detail.dollars.usd)}, at what you paid for them`} val={assets.dollars} />}
                 <Line label="Owed by customers" sub={assets.receivable > 0 ? `${plural(detail.owedCount, 'delivered order line', 'delivered order lines')} not paid yet` : 'Every delivered order is paid'} val={assets.receivable} />
                 {assets.adHeld > 0.005 && <Line label="Money in ad accounts, not spent yet" sub={`Top-ups no campaign has used yet${st.ad.heldUsd > 0.005 ? ` ($${money2(st.ad.heldUsd)})` : ''} — it becomes a cost as campaigns run`} val={assets.adHeld} />}
                 {assets.prepaid > 0.005 && <Line label="Paid to suppliers, goods not in yet" sub={`${plural(detail.prepaidCount, 'order', 'orders')} paid for that ${detail.prepaidCount === 1 ? "hasn't" : "haven't"} arrived, or paid over the bill`} val={assets.prepaid} />}
@@ -1101,8 +1105,9 @@ export default function Accounting() {
         const showsToday = periodFilter === 'all' || periodFilter >= toLocalISO(new Date()).slice(0, 7)
         let tie = null
         if (showsToday) {
-          const bs = buildBalanceSheet({ orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, reconciliations: recons, settledIds })
-          tie = { onSheet: bs.assets.bank + bs.assets.cash, gap: bs.assets.bank + bs.assets.cash - cf.close.total }
+          const bs = buildBalanceSheet({ orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, usdMoves, reconciliations: recons, settledIds })
+          const onSheet = bs.assets.bank + bs.assets.cash + bs.assets.dollars
+          tie = { onSheet, gap: onSheet - cf.close.total }
         }
         return (
           <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, alignItems: 'start' }}>
@@ -1130,7 +1135,7 @@ export default function Accounting() {
                 <tr style={{ borderTop: '1px solid #ddd' }}>
                   <td style={{ fontWeight: 700, paddingLeft: 12 }}>
                     Bank + cash at the end
-                    <div style={{ fontSize: 11, color: '#999', fontWeight: 400, marginTop: 2 }}>Bank {amt(cf.close.bank)} · drawer {amt(cf.close.cash)}</div>
+                    <div style={{ fontSize: 11, color: '#999', fontWeight: 400, marginTop: 2 }}>Bank {amt(cf.close.bank)} · drawer {amt(cf.close.cash)}{Math.abs(cf.close.usd) > 0.005 ? <> · dollars {amt(cf.close.usd)}</> : null}</div>
                   </td>
                   <td style={{ textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap', verticalAlign: 'top', color: cf.close.total < 0 ? red : undefined }}>{amt(cf.close.total)}</td>
                 </tr>

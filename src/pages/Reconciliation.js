@@ -10,6 +10,7 @@ import { loadBooksStart, saveBooksStart as persistBooksStart, loadSettled, addSe
 import { parseNum as sharedParseNum } from '../lib/parseNum'
 import { COST_CATEGORY_NAMES } from '../lib/costCategories'
 import { AD_CATS as AD_TOPUP_CATS } from '../lib/adLedger'
+import { paidInDollars } from '../lib/dollars'
 
 // Trading that happened before the shop started keeping records here has no
 // counterpart to match and never will. It is explained, not missing.
@@ -147,6 +148,7 @@ export default function Reconciliation() {
   const [loans, setLoans] = useState([])
   const [loanPays, setLoanPays] = useState([])
   const [cashMoves, setCashMoves] = useState([])
+  const [usdMoves, setUsdMoves] = useState([])
   const [history, setHistory] = useState([])
   const [usingLocal, setUsingLocal] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -192,13 +194,14 @@ export default function Reconciliation() {
     // transfer_reference…) makes Supabase reject the whole query, which silently
     // emptied every cost or sale from the reconciliation. The mapping below
     // guards each optional field, so extra or missing columns are both fine.
-    const [o, e, sp, ln, lp, cm] = await Promise.all([
+    const [o, e, sp, ln, lp, cm, um] = await Promise.all([
       supabase.from('orders').select('*'),
       supabase.from('expenses').select('*'),
       supabase.from('supplier_payments').select('*'),
       supabase.from('loans').select('*'),
       supabase.from('loan_payments').select('*'),
       supabase.from('cash_movements').select('*'),
+      supabase.from('usd_movements').select('*'),
     ])
     setOrders(o.data || [])
     setExpenses(e.data || [])
@@ -206,6 +209,7 @@ export default function Reconciliation() {
     setLoans(ln.data || [])
     setLoanPays(lp.data || [])
     setCashMoves(cm.data || [])
+    setUsdMoves(um.data || [])
     // reconciliation history — supabase table with localStorage fallback
     const r = await supabase.from('reconciliations').select('*').order('created_at', { ascending: false })
     if (r.error) { setUsingLocal(true); setHistory(readLocal()) }
@@ -229,8 +233,10 @@ export default function Reconciliation() {
     const set = new Set()
     history.forEach(h => (h.cleared || []).forEach(id => set.add(id)))
     Object.keys(settled).forEach(id => set.add(id))
+    // Paid from the dollar account: what this bank shows is the dollars being bought
+    paidInDollars({ expenses, supplierPayments, usdMoves }).forEach(id => set.add(id))
     return set
-  }, [history, settled])
+  }, [history, settled, expenses, supplierPayments, usdMoves])
 
   function openSettle(row) { setSettleTarget(row); setSettleReason(SETTLE_REASONS[0]) }
   async function confirmSettle() {
@@ -309,7 +315,12 @@ export default function Reconciliation() {
         label: `Loan repayment · ${l?.lender || 'lender'}`,
       }
     }),
-  ], [expenses, supplierPayments, loanPays, loans])
+    ...usdMoves.filter(m => m.kind === 'bought' && Number(m.amount) > 0).map(m => ({
+      id: 'usd:' + m.id, kind: 'usd',
+      date: new Date(m.occurred_on), amount: Number(m.amount), ref: m.reference || '',
+      label: `Dollars bought · $${Number(m.usd).toLocaleString()}`,
+    })),
+  ], [expenses, supplierPayments, loanPays, loans, usdMoves])
 
   // Categories already in use, so a new expense lands under a familiar heading
   const expenseCategories = useMemo(() => {
@@ -782,7 +793,7 @@ export default function Reconciliation() {
     const rows = [...bookIn.map(b => ({ ...b, dir: 'in' })), ...bookOut.map(b => ({ ...b, dir: 'out' }))]
       .filter(b => !reconciledIds.has(b.id))
       .sort((a, b) => (b.date || 0) - (a.date || 0))
-    const KIND = { order: 'Sales', loan: 'Loans received', expense: 'Costs', spay: 'Supplier payments', lpay: 'Loan repayments', cash: 'Cash banked' }
+    const KIND = { order: 'Sales', loan: 'Loans received', expense: 'Costs', spay: 'Supplier payments', lpay: 'Loan repayments', cash: 'Cash banked', usd: 'Dollars bought' }
     const groups = {}
     rows.forEach(r => {
       const k = KIND[r.kind] || 'Other'

@@ -107,6 +107,8 @@ export function dataAsAt(data, asAt) {
     loans: (data.loans || []).filter(l => on(l.received_date || l.taken_on)),
     loanPays: (data.loanPays || []).filter(p => on(p.paid_on)),
     cashMoves: (data.cashMoves || []).filter(m => on(m.occurred_on)),
+    // A use of dollars counts from the day of the cost it paid, which is filtered above
+    usdMoves: (data.usdMoves || []).filter(m => m.kind === 'used' || on(m.occurred_on)),
     reconciliations: (data.reconciliations || []).filter(r => r.period_end && dayOf(r.period_end) <= asAt),
     campaignMonths: (data.campaignMonths || []).filter(m => !m.month || m.month <= month),
     stock,
@@ -159,7 +161,7 @@ function positionLines(c, p) {
     both('Inventories', y => a(y).inventory, '4'),
     both('Trade receivables', y => a(y).receivable, '5'),
     both('Prepayments and advances', y => a(y).prepaid + a(y).adHeld, '6'),
-    both('Cash and cash equivalents', y => a(y).bank + a(y).cash, '7'),
+    both('Cash and cash equivalents', y => a(y).bank + a(y).cash + a(y).dollars, '7'),
     both('Total current assets', y => a(y).current, '', 'sub'),
     both('TOTAL ASSETS', y => a(y).total, '', 'grand'),
     L('gap'),
@@ -213,7 +215,7 @@ function cashLines(c, p) {
     .filter(([k]) => num(c.cash.lines[k]) || (p && num(p.cash.lines[k])))
     .map(([k, d]) => both(d.label, y => y.cash.lines[k]))
   const recorded = y => y.cash.close.total
-  const sheetCash = y => y.pos.sheet.assets.bank + y.pos.sheet.assets.cash
+  const sheetCash = y => y.pos.sheet.assets.bank + y.pos.sheet.assets.cash + y.pos.sheet.assets.dollars
   const diff = y => sheetCash(y) - recorded(y)
   const anyDiff = Math.abs(diff(c)) > 0.5 || (p && Math.abs(diff(p)) > 0.5)
   return [
@@ -284,7 +286,7 @@ function readiness(c, data, lock) {
     lockedThrough ? `Locked through ${lockedThrough}.` : 'Lock the year in Financial Reports once it is final, so nothing dated in it can change after the pack is sent.',
     'profit-loss')
   const recorded = c.cash.close.total
-  const sheetCash = c.pos.sheet.assets.bank + c.pos.sheet.assets.cash
+  const sheetCash = c.pos.sheet.assets.bank + c.pos.sheet.assets.cash + c.pos.sheet.assets.dollars
   add(Math.abs(sheetCash - recorded) <= 0.5, 'Cash flow matches the bank and cash balance',
     Math.abs(sheetCash - recorded) <= 0.5 ? 'They agree.' : `The records’ cash comes to ${Math.round(recorded).toLocaleString()} and the balance sheet’s to ${Math.round(sheetCash).toLocaleString()}; the difference shows on the cash flow statement.`,
     'reconciliation')

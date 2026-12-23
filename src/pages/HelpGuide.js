@@ -253,6 +253,18 @@ const GUIDES = [
     ],
   },
   {
+    id: 'dollars',
+    icon: DollarSign,
+    title: 'Dollar account',
+    desc: 'Dollars you bought, what they paid for, and what is left.',
+    steps: [
+      { text: 'Bought dollars? Open Dollar Account and press "Buy dollars". Enter the dollars, the rate and the date.', tip: 'Do not add it as a cost too. It is still your money.' },
+      { text: 'In Reconciliation, match that purchase to the transfer on the bank statement.' },
+      { text: 'Paid for something in dollars? Save the cost or supplier payment first, then press "Use dollars" and pick it.' },
+      { text: 'Compare "In the account" with your bank app. The Balance Sheet shows the same dollars in MVR.' },
+    ],
+  },
+  {
     id: 'sales-report',
     icon: BarChart2,
     color: '#FFA500',
