@@ -7,8 +7,8 @@
 //
 // Nothing here names anybody. The visitor and session ids are random strings
 // the browser made up; the IP address is used only to apply the rate limit and
-// is never stored. Staff previewing the shop are not counted (the browser does
-// not send anything while the preview switch is on).
+// is never stored. Staff looking at the shop are marked and left out of every
+// count, and so are robots (see lib/traffic.js for how those are told apart).
 //
 // Everything is first-party: no outside service sees any of it, and the
 // browser security policy does not have to allow anything new.
@@ -17,6 +17,7 @@ const express = require('express')
 const rateLimit = require('express-rate-limit')
 const db = require('../db')
 const { sendEmail } = require('../lib/mail')
+const traffic = require('../lib/traffic')
 
 const router = express.Router()
 
@@ -35,7 +36,7 @@ const errorLimit = rateLimit({
 // that as JSON too.
 const parse = express.json({ type: ['application/json', 'text/plain'], limit: '32kb' })
 
-const TYPES = new Set(['view', 'product', 'add', 'checkout', 'purchase', 'search', 'wish', 'perf', 'cart', 'wishlist'])
+const TYPES = new Set(['view', 'product', 'add', 'checkout', 'purchase', 'search', 'wish', 'perf', 'cart', 'wishlist', 'alive'])
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ID = /^[a-z0-9]{8,40}$/i
 
@@ -47,7 +48,7 @@ const text = (v, cap = 200) => {
 const number = v => { const n = Number(v); return Number.isFinite(n) && Math.abs(n) < 1e9 ? n : null }
 
 // Crawlers and link previews are not visitors.
-const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp\/|headless|lighthouse|pingdom|monitor|curl|wget|python|node-fetch|axios/i
+const BOT = /bot|meta-external|crawl|spider|slurp|preview|facebookexternalhit|whatsapp\/|headless|lighthouse|pingdom|monitor|curl|wget|python|node-fetch|axios/i
 
 function deviceOf(ua) {
   if (/ipad|tablet|(android(?!.*mobile))/i.test(ua)) return 'tablet'
@@ -97,12 +98,14 @@ router.post('/', noteLimit, parse, async (req, res) => {
   // sent as the tab closes, cannot — those stay unattributed).
   const userId = UUID.test(req.auth?.userId || '') ? req.auth.userId : null
 
+  const staff = req.auth?.role === 'staff' || b.staff === true
+
   for (const e of events) {
     const type = TYPES.has(e?.t) ? e.t : null
     if (!type) continue
     try {
-      if (type === 'cart') { await saveCart(visitor, e, userId); continue }
-      if (type === 'wishlist') { await saveWishlist(visitor, e, userId); continue }
+      if (type === 'cart') { await saveCart(visitor, e, userId, staff); continue }
+      if (type === 'wishlist') { await saveWishlist(visitor, e, userId, staff); continue }
       const path = text(e.p, 200)
       const productId = UUID.test(e.id || '') ? e.id : null
       const source = type === 'view' && e.first ? sourceOf(e.utm, e.ref, ownHost) : null
@@ -110,10 +113,10 @@ router.post('/', noteLimit, parse, async (req, res) => {
         ? { lcp: number(e.m.lcp), ttfb: number(e.m.ttfb), net: text(e.m.net, 10) }
         : null
       await db.query(
-        `insert into site_events (visitor, session, type, path, product_id, source, device, term, num, meta, user_id)
-              values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        `insert into site_events (visitor, session, type, path, product_id, source, device, term, num, meta, user_id, staff)
+              values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
         [visitor, session, type, path, productId, source, device,
-          text(e.term, 100), number(e.n), meta ? JSON.stringify(meta) : null, userId],
+          text(e.term, 100), number(e.n), meta ? JSON.stringify(meta) : null, userId, staff],
       )
       if (type === 'purchase' && ID.test(e.cart || '')) {
         await db.query(
@@ -131,7 +134,7 @@ router.post('/', noteLimit, parse, async (req, res) => {
 
 // The cart as it stands now. An emptied cart that never became an order is
 // deleted: there is nothing left to have abandoned.
-async function saveCart(visitor, e, userId) {
+async function saveCart(visitor, e, userId, staff) {
   const token = ID.test(e.cart || '') ? e.cart : null
   if (!token) return
   const items = (Array.isArray(e.items) ? e.items : []).slice(0, 50).flatMap(i =>
@@ -142,29 +145,29 @@ async function saveCart(visitor, e, userId) {
   }
   const value = items.reduce((s, i) => s + i.qty * i.price, 0)
   await db.query(
-    `insert into site_carts (token, visitor, user_id, items, value)
-          values ($1, $2, $3, $4, $5)
+    `insert into site_carts (token, visitor, user_id, items, value, staff)
+          values ($1, $2, $3, $4, $5, $6)
      on conflict (token) do update
            set items = excluded.items, value = excluded.value, updated_at = now(),
-               user_id = coalesce(excluded.user_id, site_carts.user_id)
+               user_id = coalesce(excluded.user_id, site_carts.user_id), staff = site_carts.staff or excluded.staff
          where not site_carts.ordered`,
-    [token, visitor, UUID.test(userId || '') ? userId : null, JSON.stringify(items), value])
+    [token, visitor, UUID.test(userId || '') ? userId : null, JSON.stringify(items), value, staff])
 }
 
 // The wishlist as it stands now; an emptied one is deleted.
-async function saveWishlist(visitor, e, userId) {
+async function saveWishlist(visitor, e, userId, staff) {
   const items = [...new Set((Array.isArray(e.items) ? e.items : []).slice(0, 100).filter(i => UUID.test(i || '')))]
   if (!items.length) {
     await db.query('delete from site_wishlists where visitor = $1', [visitor])
     return
   }
   await db.query(
-    `insert into site_wishlists (visitor, user_id, items) values ($1, $2, $3)
+    `insert into site_wishlists (visitor, user_id, items, staff) values ($1, $2, $3, $4)
      on conflict (visitor) do update
            set items = excluded.items, seen_at = now(),
                updated_at = case when excluded.items = site_wishlists.items then site_wishlists.updated_at else now() end,
-               user_id = coalesce(excluded.user_id, site_wishlists.user_id)`,
-    [visitor, userId, JSON.stringify(items)])
+               user_id = coalesce(excluded.user_id, site_wishlists.user_id), staff = site_wishlists.staff or excluded.staff`,
+    [visitor, userId, JSON.stringify(items), staff])
 }
 
 // ── something broke in a visitor's browser ──────────────────────────────────
@@ -265,103 +268,86 @@ async function identities(visitors) {
 }
 
 // ── the back office's report ────────────────────────────────────────────────
-const TZ = process.env.TZ || 'Indian/Maldives'
-
 router.get('/summary', async (req, res) => {
   if (req.auth?.role !== 'staff') return res.status(403).json({ data: null, error: { message: 'Staff only' } })
   const days = Math.max(1, Math.min(365, Math.trunc(Number(req.query.days) || 30)))
 
   try {
-    const span = [`${days} days`]
-    const q = (sql, params = span) => db.query(sql, params).then(r => r.rows)
-    const inRange = `at >= now() - $1::interval`
-
-    const totalsSql = range => `
-      select count(distinct visitor)::int as visitors,
-             count(distinct session)::int as sessions,
-             count(*) filter (where type = 'view')::int as views,
-             count(*) filter (where type = 'product')::int as product_views,
-             count(distinct session) filter (where type = 'add')::int as add_sessions,
-             count(distinct session) filter (where type = 'checkout')::int as checkout_sessions,
-             count(*) filter (where type = 'purchase')::int as orders,
-             coalesce(sum(num) filter (where type = 'purchase'), 0)::float as revenue,
-             count(distinct session) filter (where type = 'product')::int as product_sessions
-        from site_events where ${range}`
-
-    const [totals, previous, daily, products, pages, sources, devices, searches, carts, speed, slowPages, onNow, newVisitors, errors, wishRows] = await Promise.all([
-      q(totalsSql(inRange)),
-      q(totalsSql(`at >= now() - 2 * $1::interval and at < now() - $1::interval`)),
-      q(`select to_char(at at time zone '${TZ}', 'YYYY-MM-DD') as day,
-                count(distinct visitor)::int as visitors,
-                count(*) filter (where type = 'view')::int as views,
-                count(*) filter (where type = 'purchase')::int as orders
-           from site_events where ${inRange} group by 1 order by 1`),
-      q(`select e.product_id as id, p.name, p.category, p.photo_url as photo,
+    const r = await db.withTransaction(async c => {
+      const { from, before } = await traffic.prepare(c, days)
+      const q = (sql, params) => c.query(sql, params).then(x => x.rows)
+      const today = `(now() at time zone '${traffic.ZONE}')::date`
+      const since = `('${from}'::timestamp at time zone '${traffic.ZONE}')`
+      const o = { from }
+      // One after another: they share the temporary tables of one connection
+      o.totals = (await q(traffic.totalsSql(`day >= '${from}'`)))[0]
+      o.previous = (await q(traffic.totalsSql(`day >= '${before}' and day < '${from}'`)))[0]
+      o.today = (await q(traffic.totalsSql(`day = ${today}`)))[0]
+      o.yesterday = (await q(traffic.totalsSql(`day = ${today} - 1`)))[0]
+      o.month = (await q(traffic.totalsSql(`day >= date_trunc('month', ${today})`)))[0]
+      o.lastMonth = (await q(traffic.totalsSql(`day >= date_trunc('month', ${today}) - interval '1 month' and day < date_trunc('month', ${today})`)))[0]
+      o.robots = (await q(`select count(*)::int as n from v where not person and not staff and day >= '${from}'`))[0].n
+      o.staffVisits = (await q(`select count(*)::int as n from v where staff and day >= '${from}'`))[0].n
+      o.newVisitors = (await q(`select count(*)::int as n from (select visitor, min(day) as first from v where person and not staff group by 1) f where first >= '${from}'`))[0].n
+      o.daily = await q(traffic.perSql('day', 'YYYY-MM-DD', `day >= '${from}'`))
+      o.monthly = await q(traffic.perSql('month', 'YYYY-MM', 'true'))
+      const seen = new Map((await q(traffic.seenSql)).map(x => [x.page, x.visits]))
+      o.exits = (await q(traffic.exitsSql(from))).map(x => ({ ...x, visits: Math.max(x.leaves, seen.get(x.page) || 0) }))
+      o.exitToys = await q(traffic.exitToysSql(from))
+      o.products = await q(`select e.product_id as id, p.name, p.category, p.photo_url as photo,
                 count(*) filter (where e.type = 'product')::int as views,
                 count(distinct e.visitor) filter (where e.type = 'product')::int as people,
                 count(*) filter (where e.type = 'add')::int as adds,
                 count(*) filter (where e.type = 'wish')::int as wishes
-           from site_events e left join products p on p.id = e.product_id
-          where e.${inRange} and e.product_id is not null
-          group by 1, 2, 3, 4 order by views desc, adds desc limit 50`),
-      q(`select path, count(*)::int as views, count(distinct visitor)::int as people
-           from site_events where ${inRange} and type = 'view'
-          group by 1 order by 2 desc limit 20`),
-      q(`select source, count(distinct session)::int as visits
-           from site_events where ${inRange} and source is not null
-          group by 1 order by 2 desc limit 12`),
-      q(`select device, count(distinct visitor)::int as visitors
-           from site_events where ${inRange} group by 1 order by 2 desc`),
-      q(`select lower(term) as term, count(*)::int as times, round(avg(num))::int as results
-           from site_events where ${inRange} and type = 'search' and term is not null
-          group by 1 order by 2 desc limit 30`),
+           from ev e left join products p on p.id = e.product_id
+          where e.product_id is not null
+          group by 1, 2, 3, 4 order by views desc, adds desc limit 50`)
+      o.pages = await q(`select path, count(*)::int as views, count(distinct visitor)::int as people
+           from ev where type = 'view' group by 1 order by 2 desc limit 20`)
+      o.sources = await q(`select source, count(distinct session)::int as visits
+           from ev where source is not null group by 1 order by 2 desc limit 12`)
+      o.devices = await q(`select device, count(distinct visitor)::int as visitors from ev group by 1 order by 2 desc`)
+      o.searches = await q(`select lower(term) as term, count(*)::int as times, round(avg(num))::int as results
+           from ev where type = 'search' and term is not null group by 1 order by 2 desc limit 30`)
       // Every cart that has not become an order: being filled right now, or
       // left behind (quiet for over an hour). The page tells them apart.
-      q(`select c.token, c.visitor, c.items, c.value::float, c.reached_checkout, c.updated_at, c.created_at,
+      o.carts = await q(`select c.token, c.visitor, c.items, c.value::float, c.reached_checkout, c.updated_at, c.created_at,
+                c.staff or exists (select 1 from v where v.visitor = c.visitor and v.staff) as staff,
                 (select device from site_events e where e.visitor = c.visitor order by at desc limit 1) as device,
                 (select source from site_events e where e.visitor = c.visitor and source is not null order by at desc limit 1) as source
            from site_carts c
-          where not c.ordered and c.updated_at >= now() - $1::interval
-          order by c.updated_at desc limit 100`),
-      q(`select device, count(*)::int as samples,
+          where not c.ordered and c.updated_at >= ${since}
+          order by c.updated_at desc limit 200`)
+      o.speed = await q(`select device, count(*)::int as samples,
                 percentile_cont(0.5) within group (order by num)::int as load_median,
                 percentile_cont(0.75) within group (order by num)::int as load_p75,
-                percentile_cont(0.75) within group (order by (meta->>'lcp')::numeric)::int as lcp_p75
-           from site_events where ${inRange} and type = 'perf' and num > 0
-          group by 1 order by 2 desc`),
-      q(`select path, count(*)::int as samples,
+                percentile_cont(0.75) within group (order by nullif((meta->>'lcp')::numeric, 0))::int as lcp_p75
+           from ev where type = 'perf' and num > 0 group by 1 order by 2 desc`)
+      o.slowPages = await q(`select path, count(*)::int as samples,
                 percentile_cont(0.75) within group (order by num)::int as load_p75
-           from site_events where ${inRange} and type = 'perf' and num > 0
-          group by 1 having count(*) >= 3 order by 3 desc limit 8`),
+           from ev where type = 'perf' and num > 0
+          group by 1 having count(*) >= 3 order by 3 desc limit 8`)
       // Everybody on the shop in the last five minutes: where they are now,
       // how they got here, and how much they have looked at.
-      q(`select session, visitor,
-                max(at) as last_at, min(at) as first_at,
-                (array_agg(path order by at desc) filter (where type = 'view'))[1] as page,
-                (array_agg(device order by at desc))[1] as device,
-                (array_agg(source order by at) filter (where source is not null))[1] as source,
-                count(*) filter (where type = 'view')::int as pages,
-                count(*) filter (where type = 'product')::int as toys
-           from site_events
-          where session in (select distinct session from site_events where at >= now() - interval '5 minutes')
-            and at >= now() - interval '1 day'
-          group by session, visitor
-         having count(*) filter (where type = 'view') > 0
-         order by last_at desc limit 50`, []),
-      q(`select count(*)::int as n from (
-           select visitor, min(at) as first from site_events group by visitor
-         ) f where f.first >= now() - $1::interval`),
-      q(`select * from site_errors order by acknowledged, last_seen desc limit 50`, []),
+      o.onNow = await q(`select v.session, v.visitor, v.staff, v.last_at, v.started as first_at, v.exit as page,
+                v.device, v.source, v.views as pages,
+                (select count(*) from site_events e where e.session = v.session and e.type = 'product' and e.at >= v.started)::int as toys
+           from v where v.last_at >= now() - interval '5 minutes' and v.views > 0 and (v.person or v.staff)
+          order by v.last_at desc limit 50`)
+      o.errors = await q(`select * from site_errors order by acknowledged, last_seen desc limit 50`)
       // Wishlists of everybody who has been on the shop in this period
-      q(`select w.visitor, w.updated_at, w.seen_at,
+      o.wishRows = await q(`select w.visitor, w.updated_at, w.seen_at,
+                w.staff or exists (select 1 from v where v.visitor = w.visitor and v.staff) as staff,
                 (select device from site_events e where e.visitor = w.visitor order by at desc limit 1) as device,
                 (select source from site_events e where e.visitor = w.visitor and source is not null order by at desc limit 1) as source,
                 (select json_agg(json_build_object('id', p.id, 'name', p.name, 'photo', p.photo_url, 'sold_out', coalesce(p.stock_qty, 0) <= 0) order by i.n desc)
                    from jsonb_array_elements_text(w.items) with ordinality i(id, n) join products p on p.id::text = i.id) as items
            from site_wishlists w
-          where w.seen_at >= now() - $1::interval
-          order by w.updated_at desc limit 200`),
-    ])
+          where w.seen_at >= ${since}
+          order by w.updated_at desc limit 200`)
+      return o
+    })
+    const { carts, onNow, wishRows, ...rest } = r
 
     // Who they are, where the shop knows; and what is in each live visitor's cart
     const who = await identities([...carts.map(c => c.visitor), ...onNow.map(v => v.visitor), ...wishRows.map(w => w.visitor)])
@@ -393,14 +379,24 @@ router.get('/summary', async (req, res) => {
 
     res.json({
       data: {
-        wishlists, days, totals: totals[0], previous: previous[0], daily, products, pages, sources, devices,
-        searches, carts, speed, slowPages, live: nowList.length, onNow: nowList, newVisitors: newVisitors[0]?.n || 0, errors,
+        ...rest, days, carts, wishlists, onNow: nowList, live: nowList.filter(v => !v.staff).length,
       },
       error: null,
     })
   } catch (err) {
     console.error('[visits] summary failed:', err.message)
     res.status(500).json({ data: null, error: { message: 'Could not build the traffic report' } })
+  }
+})
+
+// Every account, and every guest who put a toy in a cart or wishlist
+router.get('/people', async (req, res) => {
+  if (req.auth?.role !== 'staff') return res.status(403).json({ data: null, error: { message: 'Staff only' } })
+  try {
+    res.json({ data: await traffic.people(), error: null })
+  } catch (err) {
+    console.error('[visits] people failed:', err.message)
+    res.status(500).json({ data: null, error: { message: 'Could not load the list of people' } })
   }
 })
 

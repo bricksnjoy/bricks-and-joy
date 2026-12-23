@@ -1236,7 +1236,7 @@ create table if not exists site_events (
   at         timestamptz not null default now(),
   visitor    text not null,
   session    text not null,
-  type       text not null,      -- view | product | add | checkout | purchase | search | wish | perf
+  type       text not null,      -- view | product | add | checkout | purchase | search | wish | perf | alive
   path       text,
   product_id uuid,
   source     text,               -- where the visit came from: Instagram, Google, Direct …
@@ -1879,6 +1879,13 @@ create table if not exists site_wishlists (
   seen_at    timestamptz not null default now()                  -- last time the shopper was here
 );
 create index if not exists site_wishlists_seen_idx on site_wishlists(seen_at desc);
+
+-- The shop's own team looking at the shop: kept, so their cart and wishlist can
+-- be seen like anybody's, but never counted as visitors.
+alter table site_events    add column if not exists staff boolean not null default false;
+alter table site_carts     add column if not exists staff boolean not null default false;
+alter table site_wishlists add column if not exists staff boolean not null default false;
+create index if not exists site_events_user_idx on site_events(user_id) where user_id is not null;
 
 -- ── STAFF LOGINS ────────────────────────────────────────────────────────────
 -- What the back office calls somebody ("Welcome …"), their job, and which login

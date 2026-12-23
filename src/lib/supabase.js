@@ -603,6 +603,7 @@ export const supabase = {
     send: body => apiFetch('/visits', { body }),
     error: body => apiFetch('/visits/error', { body }),
     summary: days => apiFetch(`/visits/summary?days=${encodeURIComponent(days)}`, { method: 'GET' }),
+    people: () => apiFetch('/visits/people', { method: 'GET' }),
   },
 
   // Back-office logins (server/routes/staff.js)

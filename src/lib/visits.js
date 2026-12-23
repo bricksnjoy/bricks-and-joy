@@ -34,14 +34,16 @@ const store = {
   del: k => { try { localStorage.removeItem(k) } catch {} },
 }
 
-// Staff looking at the shop with the preview switch on are not visitors, and
-// neither is a browser being driven by a test script.
+// A browser being driven by a test script is not a visitor.
 function counting() {
   if (typeof window === 'undefined') return false
-  if (store.get(PREVIEW_KEY) === '1') return false
   if (navigator.webdriver) return false
   return true
 }
+
+// Staff looking at the shop with the preview switch on are marked as such: the
+// back office can show their cart and wishlist, but never counts them.
+const isStaff = () => store.get(PREVIEW_KEY) === '1'
 
 function visitorId() {
   let v = store.get(VISITOR_KEY)
@@ -87,6 +89,7 @@ let timer = null
 function payload() {
   const s = session()
   const body = { v: visitorId(), s: s.id, e: queue.slice(0, 20) }
+  if (isStaff()) body.staff = true
   queue = queue.slice(20)
   return body
 }
@@ -102,6 +105,7 @@ function flush() {
 // The tab is closing or going to the background: hand what is left to the
 // browser to deliver on its own.
 function flushNow() {
+  sendCart(); sendWishlist()
   if (!queue.length) return
   clearTimeout(timer); timer = null
   while (queue.length) {
@@ -120,7 +124,26 @@ if (typeof window !== 'undefined') {
 function push(note) {
   if (!counting()) return
   queue.push(note)
+  // What somebody wanted is worth more than a page view: it goes at once, so a
+  // reload a moment later cannot lose it.
+  if (note.t === 'add' || note.t === 'wish' || note.t === 'checkout') { clearTimeout(timer); timer = setTimeout(flush, 30); return }
   if (!timer) timer = setTimeout(flush, 2000)
+}
+
+// The first touch, key press or mouse movement of a page load says a person is
+// there. Facebook, Instagram and the search engines open every link they are
+// shown in a real browser of their own, and without this each of those counts
+// as a visitor. (Scrolling is left out: a script can do that.)
+const SIGNS = ['pointerdown', 'pointermove', 'touchstart', 'keydown', 'wheel']
+export function watchForPerson() {
+  if (!counting() || window.__bnjAlive) return
+  window.__bnjAlive = true
+  const seen = e => {
+    if (!e.isTrusted) return
+    SIGNS.forEach(n => window.removeEventListener(n, seen, true))
+    push({ t: 'alive', p: window.location.pathname })
+  }
+  SIGNS.forEach(n => window.addEventListener(n, seen, { capture: true, passive: true }))
 }
 
 // ── what the shop calls ─────────────────────────────────────────────────────
@@ -144,9 +167,15 @@ export function track(type, data = {}) {
   push({ t: type, p: window.location.pathname, ...data })
 }
 
-// The cart as it stands, a moment after it stops changing.
+// The cart as it stands, a moment after it stops changing — or straight away if
+// the visitor is leaving.
 let cartTimer = null
+let cartNote = null
 let lastCart = ''
+function sendCart() {
+  clearTimeout(cartTimer)
+  if (cartNote) { push(cartNote); cartNote = null }
+}
 export function syncCart(cart) {
   if (!counting()) return
   const items = (cart || []).map(i => ({ id: i.id, name: i.name, qty: i.qty, price: i.price }))
@@ -157,13 +186,19 @@ export function syncCart(cart) {
   // The cart read back from storage on page load is not a change.
   if (first && !items.length) return
   clearTimeout(cartTimer)
-  cartTimer = setTimeout(() => push({ t: 'cart', cart: cartToken(), items }), first ? 0 : 1500)
+  cartNote = { t: 'cart', cart: cartToken(), items }
+  cartTimer = setTimeout(sendCart, first ? 0 : 1500)
 }
 
 // The wishlist as it stands. Sent on each visit too, which is what tells the
 // back office that its shopper is still coming back.
 let wishTimer = null
+let wishNote = null
 let lastWish = null
+function sendWishlist() {
+  clearTimeout(wishTimer)
+  if (wishNote) { push(wishNote); wishNote = null }
+}
 export function syncWishlist(ids) {
   if (!counting()) return
   const items = (ids || []).slice(-100)
@@ -173,11 +208,13 @@ export function syncWishlist(ids) {
   lastWish = key
   if (first && !items.length) return
   clearTimeout(wishTimer)
-  wishTimer = setTimeout(() => push({ t: 'wishlist', items }), first ? 0 : 1500)
+  wishNote = { t: 'wishlist', items }
+  wishTimer = setTimeout(sendWishlist, first ? 0 : 1500)
 }
 
 // An order went through: tie the cart to it, and start a fresh cart id.
 export function trackPurchase(invoice, total) {
+  sendCart()
   push({ t: 'purchase', cart: cartToken(), term: invoice, n: total })
   lastCart = JSON.stringify([])
   flush()

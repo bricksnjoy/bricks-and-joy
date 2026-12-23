@@ -9,7 +9,7 @@ import {
 import { Home, ByAge, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, UploadSlipPage, AccountPage, Wishlist, LISTS, PolicyPage } from './pages'
 import { ReviewLinkPage } from './reviews'
 import { POLICY_PAGES } from './policies'
-import { trackView, track, syncCart, syncWishlist, measureSpeed, watchErrors } from '../lib/visits'
+import { trackView, track, syncCart, syncWishlist, measureSpeed, watchErrors, watchForPerson } from '../lib/visits'
 // The 3D showroom and three.js load only when it is opened
 const Showroom = lazy(() => import('./Showroom'))
 
@@ -90,7 +90,7 @@ export default function Shop() {
   // Website traffic (back office → Website Traffic). A note for each page
   // opened and each toy looked at; the cart is kept in step so abandoned carts
   // can be seen. See src/lib/visits.js for what is sent.
-  useEffect(() => { watchErrors(); measureSpeed() }, [])
+  useEffect(() => { watchErrors(); measureSpeed(); watchForPerson() }, [])
   useEffect(() => { trackView(loc.path) }, [loc.path, loc.search])
   useEffect(() => {
     const m = loc.path.match(/^\/product\/([0-9a-f-]{36})$/i)

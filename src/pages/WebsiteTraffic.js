@@ -1,17 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { PageHeader, Card, MetricCard, Spinner, Button, useToast, Toasts } from '../components/UI'
-import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
+import { ResponsiveContainer, AreaChart, Area, BarChart, Bar, LabelList, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
 import {
   Users, Eye, ShoppingBag, Percent, RefreshCw, Search, ShoppingCart, Smartphone, Gauge,
-  AlertTriangle, Check, Trash2, CheckCircle2, AlertCircle, XCircle, Radio, Heart,
+  AlertTriangle, Check, Trash2, CheckCircle2, AlertCircle, XCircle, Radio, Heart, CalendarDays, DoorOpen, UserRound,
 } from 'lucide-react'
 
 // Website Traffic: who visits the shop, what they look at, and where they drop
 // off. The numbers come from server/routes/visits.js, which collects them from
-// the shop as people browse (src/lib/visits.js). Nobody is named — a visitor
-// is a random id their browser made up — except a signed-in shopper's own
-// cart and wishlist, which show their account so somebody can follow up.
+// the shop as people browse (src/lib/visits.js). A visitor is a random id their
+// browser made up; a name shows only for somebody with an account, or who has
+// ordered. Our own visits and robots are left out of every count.
 
 const ORANGE = '#FFA500'
 const INK = '#0d1b2a'
@@ -82,19 +82,23 @@ function Empty({ children }) {
 
 // Who a shopper is — only when they told us: signed in, or ordered before from
 // the same phone or computer. Otherwise a guest, described by how they came.
-function Who({ who, device, source }) {
+const Tag = ({ children, color = '#556' }) => (
+  <span style={{ display: 'inline-block', marginLeft: 6, padding: '1px 7px', borderRadius: 99, background: '#f1eee8', color, fontSize: 10.5, fontWeight: 800, verticalAlign: 'middle' }}>{children}</span>
+)
+
+function Who({ who, device, source, staff }) {
   const how = [device && device[0].toUpperCase() + device.slice(1), source && `from ${source}`].filter(Boolean).join(' · ')
   if (!who) {
     return (
       <div>
-        <div style={{ color: MUTED, fontWeight: 600 }}>Guest</div>
+        <div style={{ color: MUTED, fontWeight: 600 }}>{staff ? <>Us<Tag>Staff</Tag></> : 'Guest'}</div>
         {how && <div style={{ fontSize: 11.5, color: MUTED }}>{how}</div>}
       </div>
     )
   }
   return (
     <div>
-      <div style={{ color: INK, fontWeight: 700 }}>{who.name || who.email || 'Customer'}</div>
+      <div style={{ color: INK, fontWeight: 700 }}>{who.name || who.email || 'Customer'}{staff && <Tag>Staff</Tag>}</div>
       <div style={{ fontSize: 11.5, color: MUTED, lineHeight: 1.5 }}>
         {[who.email, who.phone].filter(Boolean).join(' · ')}
         {(who.email || who.phone) && <br />}
@@ -125,15 +129,213 @@ function speedStatus(lcp, load) {
   return { icon: XCircle, color: '#c0392b', label: 'Slow' }
 }
 
-function ChartTip({ active, payload, label }) {
+const dayLabel = (d, o = { weekday: 'short', day: 'numeric', month: 'short' }) => new Date(d + 'T00:00').toLocaleDateString('en-GB', o)
+const monthLabel = (m, o = { month: 'long', year: 'numeric' }) => new Date(m + '-01T00:00').toLocaleDateString('en-GB', o)
+
+function ChartTip({ active, payload }) {
   if (!active || !payload?.length) return null
   const d = payload[0].payload
   return (
     <div style={{ background: '#fff', border: '1px solid #eee', borderRadius: 10, padding: '9px 12px', boxShadow: '0 6px 20px rgba(0,0,0,0.1)', fontSize: 12.5 }}>
-      <div style={{ fontWeight: 800, color: INK, marginBottom: 4 }}>{new Date(label + 'T00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</div>
-      <div style={{ color: INK }}><b>{fmt(d.visitors)}</b> visitors</div>
-      <div style={{ color: MUTED }}>{fmt(d.views)} pages opened · {fmt(d.orders)} orders</div>
+      <div style={{ fontWeight: 800, color: INK, marginBottom: 4 }}>{d.month ? monthLabel(d.month) : dayLabel(d.day)}</div>
+      <div style={{ color: INK }}><b>{fmt(d.visitors)}</b> {Number(d.visitors) === 1 ? 'visitor' : 'visitors'}</div>
+      <div style={{ color: MUTED }}>{many(d.visits, 'visit')} · {many(d.views, 'page')} opened · {many(d.orders, 'order')}</div>
     </div>
+  )
+}
+
+const Chip = ({ on, children, ...rest }) => (
+  <button {...rest} aria-pressed={on} style={{ padding: '6px 11px', borderRadius: 8, border: '1px solid ' + (on ? INK : '#e4e1dc'), background: on ? INK : '#fff', color: on ? '#fff' : '#556', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>{children}</button>
+)
+const TH = ({ children, right }) => <th style={{ padding: '8px 10px', textAlign: right ? 'right' : 'left', whiteSpace: 'nowrap' }}>{children}</th>
+const HEAD = { textAlign: 'left', color: MUTED, fontSize: 11.5, textTransform: 'uppercase', letterSpacing: '0.4px' }
+const CELL = { padding: '9px 10px' }
+
+// ── how many people came, by day or by month ────────────────────────────────
+function VisitorsCard({ series, monthly, days, robots, staffVisits }) {
+  const [by, setBy] = useState('day')
+  const [table, setTable] = useState(false)
+  const rows = by === 'day' ? series : monthly
+  const came = series.filter(d => d.visitors)
+  const best = [...came].sort((a, b) => b.visitors - a.visitors)[0]
+  // Days before counting began say nothing about how busy the shop is
+  const since = series.slice(series.findIndex(d => d.visitors))
+  const avg = came.length ? since.reduce((s, d) => s + d.visitors, 0) / since.length : 0
+  return (
+    <Card style={{ marginBottom: 18 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+        <SectionHead icon={CalendarDays} title="How many people came"
+          note={by === 'day'
+            ? (best ? `About ${avg < 10 ? Math.round(avg * 10) / 10 : Math.round(avg)} people a day. Busiest: ${dayLabel(best.day)} with ${fmt(best.visitors)}.` : 'Nobody yet in this period.')
+            : 'Each person is counted once a month, however often they came.'} />
+        <div style={{ display: 'flex', gap: 6 }}>
+          <Chip on={by === 'day'} onClick={() => setBy('day')}>Per day</Chip>
+          <Chip on={by === 'month'} onClick={() => setBy('month')}>Per month</Chip>
+        </div>
+      </div>
+      <div style={{ height: 230 }}>
+        <ResponsiveContainer width="100%" height="100%">
+          {by === 'day' && days > 1 ? (
+            <AreaChart data={series} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
+              <CartesianGrid stroke="#f1efeb" vertical={false} />
+              <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: MUTED }} minTickGap={24}
+                tickFormatter={d => dayLabel(d, { day: 'numeric', month: 'short' })} />
+              <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: MUTED }} />
+              <Tooltip content={<ChartTip />} cursor={{ stroke: '#d9d4cc', strokeWidth: 1 }} />
+              <Area type="linear" dataKey="visitors" stroke={ORANGE} strokeWidth={2} fill={ORANGE} fillOpacity={0.12}
+                dot={false} activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2, fill: ORANGE }} isAnimationActive={false} />
+            </AreaChart>
+          ) : (
+            <BarChart data={rows} margin={{ top: 20, right: 8, left: -18, bottom: 0 }}>
+              <CartesianGrid stroke="#f1efeb" vertical={false} />
+              <XAxis dataKey={by} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: MUTED }}
+                tickFormatter={x => (by === 'month' ? monthLabel(x, { month: 'short', year: '2-digit' }) : dayLabel(x))} />
+              <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: MUTED }} />
+              <Tooltip content={<ChartTip />} cursor={{ fill: 'rgba(0,0,0,0.03)' }} />
+              <Bar dataKey="visitors" fill={ORANGE} radius={[4, 4, 0, 0]} maxBarSize={56} isAnimationActive={false}>
+                <LabelList dataKey="visitors" position="top" style={{ fontSize: 12, fontWeight: 700, fill: INK }} />
+              </Bar>
+            </BarChart>
+          )}
+        </ResponsiveContainer>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginTop: 10, fontSize: 12, color: MUTED }}>
+        <button onClick={() => setTable(t => !t)} style={{ background: 'none', border: 'none', padding: 0, color: '#b8740a', fontWeight: 700, fontSize: 12.5, cursor: 'pointer', fontFamily: 'inherit' }}>
+          {table ? 'Hide the list' : `Show every ${by} as a list`}
+        </button>
+        <span>Left out: {many(robots, 'visit')} by robots (Facebook, Google and others checking links) and {many(staffVisits, 'visit')} by us.</span>
+      </div>
+      {table && (
+        <div className="x-scroll-wrap" style={{ marginTop: 10, maxHeight: 360, overflowY: 'auto' }}>
+          <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <thead><tr style={HEAD}><TH>{by === 'day' ? 'Day' : 'Month'}</TH><TH right>People</TH><TH right>Visits</TH><TH right>Pages opened</TH><TH right>Orders</TH></tr></thead>
+            <tbody>
+              {[...rows].reverse().map(r => (
+                <tr key={r[by]} style={{ borderTop: '1px solid #f3f1ed' }}>
+                  <td style={{ ...CELL, color: INK, fontWeight: 600, whiteSpace: 'nowrap' }}>{by === 'day' ? dayLabel(r.day) : monthLabel(r.month)}</td>
+                  {['visitors', 'visits', 'views', 'orders'].map(k => <td key={k} style={{ ...CELL, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: k === 'visitors' ? 700 : 500 }}>{fmt(r[k])}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+// ── everybody with an account, or who put a toy in a cart or wishlist ───────
+const names = list => (list || []).map(i => i.name).filter(Boolean)
+function Toys({ list, note }) {
+  const all = names(list)
+  if (!all.length) return <span style={{ color: MUTED }}>—</span>
+  return (
+    <div title={all.join('\n')} style={{ lineHeight: 1.45 }}>
+      <b>{all.length}</b> · {all.slice(0, 2).join(', ')}{all.length > 2 ? ` +${all.length - 2} more` : ''}
+      {note && <div style={{ fontSize: 11.5, color: MUTED }}>{note}</div>}
+    </div>
+  )
+}
+
+function PersonDetail({ p, pageName }) {
+  const inCart = new Set((p.cart?.items || []).map(i => i.id)), saved = new Set(p.wishlist.map(i => i.id))
+  const List = ({ title, list, here, label }) => !list.length ? null : (
+    <div style={{ minWidth: 0 }}>
+      <div style={{ fontSize: 12, fontWeight: 800, color: INK, marginBottom: 6 }}>{title}</div>
+      {list.map(i => (
+        <div key={i.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '3px 0', fontSize: 12.5 }}>
+          {i.photo ? <img src={i.photo} alt="" style={{ width: 28, height: 28, objectFit: 'contain', background: '#fff', borderRadius: 6 }} /> : <span style={{ width: 28 }} />}
+          <span style={{ color: INK, minWidth: 0 }}>{i.name}</span>
+          <span style={{ color: here.has(i.id) ? '#167a58' : MUTED, fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap' }}>{here.has(i.id) ? label : 'taken out or ordered'}</span>
+        </div>
+      ))}
+    </div>
+  )
+  return (
+    <div style={{ background: '#faf8f5', borderRadius: 10, padding: 14, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 18 }}>
+      <div style={{ fontSize: 12.5, color: INK, lineHeight: 1.8 }}>
+        {p.joined && <div><span style={{ color: MUTED }}>Account since</span> {new Date(p.joined).toLocaleDateString('en-GB')}{p.provider === 'google' ? ' with Google' : ''}</div>}
+        {!p.joined && p.first_at && <div><span style={{ color: MUTED }}>First came</span> {new Date(p.first_at).toLocaleDateString('en-GB')}</div>}
+        <div>{many(p.visits, 'visit')} · {many(p.toys, 'toy')} looked at{p.checkouts ? ' · got to checkout' : ''}</div>
+        {p.page && <div><span style={{ color: MUTED }}>Last page</span> {pageName(p.page)}</div>}
+        {p.device && <div>{p.device[0].toUpperCase() + p.device.slice(1)}{p.source ? `, from ${p.source}` : ''}</div>}
+        {p.searches.length > 0 && <div><span style={{ color: MUTED }}>Searched for</span> {p.searches.map(s => `“${s}”`).join(', ')}</div>}
+        {!p.visits && <div style={{ color: MUTED }}>No visits noted yet while signed in.</div>}
+      </div>
+      <List title="Ever put in the cart" list={p.added} here={inCart} label="in the cart now" />
+      <List title="Ever saved to the wishlist" list={p.wished} here={saved} label="saved now" />
+    </div>
+  )
+}
+
+function PeopleCard({ people, error, pageName }) {
+  const [tab, setTab] = useState('all')
+  const [find, setFind] = useState('')
+  const [open, setOpen] = useState(null)
+  const [max, setMax] = useState(25)
+  const all = people || []
+  const tabs = {
+    all: ['Everybody', () => true],
+    accounts: ['Accounts', p => p.kind === 'account'],
+    guests: ['Guests', p => p.kind === 'guest'],
+    cart: ['Something in the cart', p => !!p.cart],
+    wish: ['Something on the wishlist', p => p.wishlist.length > 0],
+    never: ['Account, no order yet', p => p.kind === 'account' && !p.orders],
+  }
+  const words = find.trim().toLowerCase()
+  const shown = all.filter(tabs[tab][1]).filter(p => !words
+    || [p.name, p.email, p.phone, ...names(p.added), ...names(p.wished)].join(' ').toLowerCase().includes(words))
+  return (
+    <Card style={{ marginBottom: 18 }}>
+      <SectionHead icon={UserRound} title="Everybody who used the shop"
+        note="Every account ever made, and every guest who put a toy in a cart or wishlist, searched, or went to pay — whichever period is picked above. Press a row to see everything they did." />
+      {error ? <Empty>{error}</Empty> : !people ? <Spinner /> : (
+        <>
+          <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            {Object.entries(tabs).map(([k, [label, f]]) => <Chip key={k} on={tab === k} onClick={() => { setTab(k); setMax(25) }}>{label} · {all.filter(f).length}</Chip>)}
+            <input value={find} onChange={e => setFind(e.target.value)} placeholder="Find a name, email, phone or toy" aria-label="Find a person"
+              style={{ flex: '1 1 200px', maxWidth: 300, marginLeft: 'auto', border: '1px solid #e4e1dc', borderRadius: 8, padding: '7px 11px', fontSize: 13, fontFamily: 'inherit' }} />
+          </div>
+          {shown.length === 0 ? <Empty>{words ? 'Nobody matches that.' : 'Nobody yet.'}</Empty> : (
+            <div className="x-scroll-wrap">
+              <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead><tr style={HEAD}><TH>Who</TH><TH>In the cart</TH><TH>Wishlist</TH><TH right>Visits</TH><TH right>Orders</TH><TH>Last here</TH></tr></thead>
+                <tbody>
+                  {shown.slice(0, max).map(p => {
+                    const flip = () => setOpen(o => (o === p.key ? null : p.key))
+                    const gone = p.added.filter(i => !(p.cart?.items || []).some(x => x.id === i.id)).length
+                    const unsaved = p.wished.length - p.wishlist.length
+                    return (
+                      <React.Fragment key={p.key}>
+                        <tr onClick={flip} style={{ borderTop: '1px solid #f3f1ed', verticalAlign: 'top', cursor: 'pointer' }}>
+                          <td style={{ ...CELL, minWidth: 180 }}>
+                            <button onClick={e => { e.stopPropagation(); flip() }} aria-expanded={open === p.key}
+                              style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', textAlign: 'left', cursor: 'pointer', color: p.kind === 'guest' ? '#556' : INK, fontWeight: 700 }}>
+                              {p.name || p.email || p.phone || (p.kind === 'staff' ? 'Us' : 'Guest')}
+                            </button>
+                            {p.kind === 'staff' && <Tag>Staff</Tag>}{p.member && <Tag color="#b8740a">Joy Club</Tag>}
+                            <div style={{ fontSize: 11.5, color: MUTED }}>
+                              {[p.name && p.email, p.phone].filter(Boolean).join(' · ') || (p.kind === 'guest' ? [p.device && p.device[0].toUpperCase() + p.device.slice(1), p.source && `from ${p.source}`].filter(Boolean).join(' · ') : '')}
+                            </div>
+                          </td>
+                          <td style={CELL}><Toys list={p.cart?.items} note={[p.cart && money(p.cart.value), gone > 0 && `${gone} taken out or ordered`].filter(Boolean).join(' · ')} />{!p.cart && gone > 0 && <div style={{ fontSize: 11.5, color: MUTED }}>{gone} before</div>}</td>
+                          <td style={CELL}><Toys list={p.wishlist} />{unsaved > 0 && <div style={{ fontSize: 11.5, color: MUTED }}>{unsaved} before</div>}</td>
+                          <td style={{ ...CELL, textAlign: 'right' }}>{fmt(p.visits)}</td>
+                          <td style={{ ...CELL, textAlign: 'right', fontWeight: p.orders ? 700 : 500 }}>{fmt(p.orders)}</td>
+                          <td style={{ ...CELL, whiteSpace: 'nowrap', color: INK }}>{p.last_at ? ago(p.last_at) : '—'}</td>
+                        </tr>
+                        {open === p.key && <tr><td colSpan={6} style={{ padding: '0 10px 12px' }}><PersonDetail p={p} pageName={pageName} /></td></tr>}
+                      </React.Fragment>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {shown.length > max && <div style={{ marginTop: 10 }}><Button size="sm" variant="ghost" onClick={() => setMax(m => m + 50)}>Show more ({shown.length - max} left)</Button></div>}
+        </>
+      )}
+    </Card>
   )
 }
 
@@ -146,7 +348,16 @@ export default function WebsiteTraffic() {
   const [showAllToys, setShowAllToys] = useState(false)
   const [cartTab, setCartTab] = useState('all')
   const [wishTab, setWishTab] = useState('all')
+  const [people, setPeople] = useState(null)
+  const [peopleErr, setPeopleErr] = useState('')
   const toast = useToast()
+
+  async function loadPeople() {
+    const { data: res, error } = await supabase.visits.people()
+    if (error) setPeopleErr(error.message || 'Could not load the list of people')
+    else { setPeopleErr(''); setPeople(res) }
+  }
+  useEffect(() => { loadPeople() }, [])
 
   async function load(d = days) {
     setLoading(true); setErr('')
@@ -165,7 +376,7 @@ export default function WebsiteTraffic() {
     const n = Math.min(days, 365)
     for (let i = n - 1; i >= 0; i--) {
       const d = new Date(Date.now() - i * 86400000).toLocaleDateString('en-CA', { timeZone: 'Indian/Maldives' })
-      out.push(byDay.get(d) || { day: d, visitors: 0, views: 0, orders: 0 })
+      out.push(byDay.get(d) || { day: d, visitors: 0, visits: 0, views: 0, orders: 0 })
     }
     return out
   }, [data, days])
@@ -190,7 +401,7 @@ export default function WebsiteTraffic() {
               {label}
             </button>
           ))}
-          <Button variant="ghost" size="sm" onClick={() => load()} title="Refresh"><RefreshCw size={13} /></Button>
+          <Button variant="ghost" size="sm" onClick={() => { load(); loadPeople() }} title="Refresh"><RefreshCw size={13} /></Button>
         </div>
       } />
   )
@@ -218,6 +429,10 @@ export default function WebsiteTraffic() {
   const found = (data.searches || []).filter(s => s.results)
   const totalDevices = (data.devices || []).reduce((s, d) => s + d.visitors, 0)
   const nothingYet = !t.sessions
+  const exitName = page => (page === '/product' ? 'A toy’s page' : pageName(page))
+  const exits = data.exits || []
+  const left = exits.reduce((s, x) => s + x.leaves, 0)
+  const period = RANGES.find(r => r[0] === days)[1].toLowerCase()
 
   return (
     <div>
@@ -246,7 +461,7 @@ export default function WebsiteTraffic() {
               <tbody>
                 {data.onNow.map(v => (
                   <tr key={v.session} style={{ borderTop: '1px solid #f3f1ed', verticalAlign: 'top' }}>
-                    <td style={{ padding: '9px 10px', minWidth: 170 }}><Who who={v.who} device={v.device} source={v.source} /></td>
+                    <td style={{ padding: '9px 10px', minWidth: 170 }}><Who who={v.who} device={v.device} source={v.source} staff={v.staff} /></td>
                     <td style={{ padding: '9px 10px', color: INK, fontWeight: 600 }}>{pageName(v.page) || '—'}</td>
                     <td style={{ padding: '9px 10px', color: v.cart ? INK : MUTED }}>
                       {v.cart ? <>{cartText(v.cart.items)} <b style={{ whiteSpace: 'nowrap' }}>· {money(v.cart.value)}</b></> : 'Empty'}
@@ -265,39 +480,55 @@ export default function WebsiteTraffic() {
       {nothingYet && (
         <Card style={{ marginBottom: 18, background: '#fffaf0', borderColor: '#f5dfb5' }}>
           <div style={{ fontSize: 13.5, color: INK, lineHeight: 1.6 }}>
-            <b>No visits counted yet for this period.</b> Counting started when this page was added. Visits from
-            a device with the staff preview switched on are not counted, so your own browsing will not show here.
+            <b>No visits counted yet for this period.</b> Our own visits (a staff login, or a device with the
+            staff preview switched on) are never counted. Your own cart and wishlist show in the list of people below, marked Staff.
           </div>
         </Card>
       )}
 
       <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 14, marginBottom: 18 }}>
-        <MetricCard icon={Users} label="Visitors" value={fmt(t.visitors)} sub={change(t.visitors, p.visitors) || `${fmt(data.newVisitors)} first-time`} />
-        <MetricCard icon={Eye} label="Pages opened" value={fmt(t.views)} sub={many(t.product_views, 'toy page')} />
-        <MetricCard icon={ShoppingBag} label="Website orders" value={fmt(t.orders)} sub={t.revenue ? money(t.revenue) : change(t.orders, p.orders)} />
-        <MetricCard icon={Percent} label="Visits that ordered" value={`${pct(t.orders, t.sessions)}%`} sub={`${many(t.sessions, 'visit')} in all`} />
+        <MetricCard icon={Users} label="People today" value={fmt(data.today?.visitors)} sub={`${fmt(data.yesterday?.visitors)} yesterday`} />
+        <MetricCard icon={CalendarDays} label="People this month" value={fmt(data.month?.visitors)} sub={`${fmt(data.lastMonth?.visitors)} last month`} />
+        <MetricCard icon={Eye} label={days === 1 ? 'Visits today' : `Visits, ${period}`} value={fmt(t.sessions)} sub={change(t.sessions, p.sessions) || `${many(t.views, 'page')} opened`} />
+        <MetricCard icon={Percent} label="Visits that ordered" value={`${pct(t.orders, t.sessions)}%`} sub={`${many(t.orders, 'order')}${t.revenue ? ` · ${money(t.revenue)}` : ''}`} />
       </div>
 
-      {days > 1 && (
-        <Card style={{ marginBottom: 18 }}>
-          <SectionHead title="Visitors per day" note="Hover over (or tap) a day to see pages opened and orders." />
-          <div style={{ height: 230 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={series} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
-                <CartesianGrid stroke="#f1efeb" vertical={false} />
-                <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: MUTED }} minTickGap={24}
-                  tickFormatter={d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} />
-                <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: MUTED }} />
-                <Tooltip content={<ChartTip />} cursor={{ stroke: '#d9d4cc', strokeWidth: 1 }} />
-                <Area type="monotone" dataKey="visitors" stroke={ORANGE} strokeWidth={2} fill={ORANGE} fillOpacity={0.12}
-                  dot={false} activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2, fill: ORANGE }} />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-      )}
+      <VisitorsCard series={series} monthly={data.monthly || []} days={days} robots={data.robots} staffVisits={data.staffVisits} />
 
-      <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: 18, marginBottom: 18 }}>
+      <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 18, marginBottom: 18 }}>
+        <Card>
+          <SectionHead icon={DoorOpen} title="Where people leave"
+            note="The last page each visit had open before the person went away." />
+          {!left ? <Empty>No finished visits in this period yet.</Empty> : (
+            <>
+              <div style={{ fontSize: 13.5, color: INK, marginBottom: 8, lineHeight: 1.5 }}>
+                Most people leave from <b>{exitName(exits[0].page)}</b>. {many(t.one_page, 'visit')} of {fmt(t.sessions)} never opened a second page.
+              </div>
+              {exits.slice(0, 8).map(x => (
+                <BarRow key={x.page} label={exitName(x.page)} title={x.page} value={x.leaves} max={exits[0].leaves}
+                  right={`${fmt(x.leaves)} left · ${Math.round(pct(x.leaves, left))}%`}
+                  sub={x.page === '/product' && data.exitToys?.length
+                    ? `Mostly ${data.exitToys.slice(0, 3).map(e => `${e.name} (${e.leaves})`).join(', ')}`
+                    : `Of ${many(x.visits, 'visit')} that opened it, ${Math.round(pct(x.leaves, x.visits))}% ended here`} />
+              ))}
+            </>
+          )}
+        </Card>
+
+        <Card>
+          <SectionHead icon={ShoppingBag} title="From visit to order"
+            note="Of all the visits, how many got to each step. The biggest drop is where shoppers are being lost." />
+          {nothingYet ? <Empty>Nothing yet.</Empty> : funnel.map(([label, n], i) => (
+            <BarRow key={label} label={label} value={n || 0} max={funnel[0][1] || 1}
+              right={`${fmt(n)}${i ? ` · ${pct(n, t.sessions)}%` : ''}`}
+              sub={i > 0 && funnel[i - 1][1] > n ? `${many(funnel[i - 1][1] - n, 'visit')} stopped before this` : null} />
+          ))}
+        </Card>
+      </div>
+
+      <PeopleCard people={people} error={peopleErr} pageName={pageName} />
+
+      <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 18, marginBottom: 18 }}>
         <Card>
           <SectionHead icon={Eye} title="Most viewed toys"
             note="How often each toy's page was opened, by how many people, and how many times it went into a cart." />
@@ -330,16 +561,6 @@ export default function WebsiteTraffic() {
               )}
             </>
           )}
-        </Card>
-
-        <Card>
-          <SectionHead icon={ShoppingBag} title="From visit to order"
-            note="Of all the visits, how many got to each step. The biggest drop is where shoppers are being lost." />
-          {nothingYet ? <Empty>Nothing yet.</Empty> : funnel.map(([label, n], i) => (
-            <BarRow key={label} label={label} value={n || 0} max={funnel[0][1] || 1}
-              right={`${fmt(n)}${i ? ` · ${pct(n, t.sessions)}%` : ''}`}
-              sub={i > 0 && funnel[i - 1][1] ? `${pct(n, funnel[i - 1][1])}% of the step before` : null} />
-          ))}
         </Card>
       </div>
 
@@ -417,7 +638,7 @@ export default function WebsiteTraffic() {
         {(() => {
           const all = (data.carts || []).map(c => ({ ...c, state: cartState(c) }))
           if (!all.length) return <Empty>No open carts in this period.</Empty>
-          const left = all.filter(c => c.state.key === 'left')
+          const left = all.filter(c => c.state.key === 'left' && !c.staff)
           const now = all.filter(c => c.state.key === 'now')
           const shown = cartTab === 'now' ? now : cartTab === 'left' ? left : all
           return (
@@ -451,7 +672,7 @@ export default function WebsiteTraffic() {
                     <tbody>
                       {shown.map(c => (
                         <tr key={c.token} style={{ borderTop: '1px solid #f3f1ed', verticalAlign: 'top' }}>
-                          <td style={{ padding: '9px 10px', minWidth: 170 }}><Who who={c.who} device={c.device} source={c.source} /></td>
+                          <td style={{ padding: '9px 10px', minWidth: 170 }}><Who who={c.who} device={c.device} source={c.source} staff={c.staff} /></td>
                           <td style={{ padding: '9px 10px', color: INK }}>{cartText(c.items)}</td>
                           <td style={{ padding: '9px 10px', textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{money(c.value)}</td>
                           <td style={{ padding: '9px 10px', whiteSpace: 'nowrap', color: c.reached_checkout ? '#b8740a' : MUTED, fontWeight: c.reached_checkout ? 700 : 500 }}>{c.reached_checkout ? 'Checkout' : 'Cart'}</td>
@@ -493,7 +714,7 @@ export default function WebsiteTraffic() {
                   {shown.map(w => (
                     <div key={w.key} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 18px', padding: '13px 4px', borderTop: '1px solid #f3f1ed', fontSize: 13 }}>
                       <div style={{ flex: '0 1 230px', minWidth: 190 }}>
-                        <Who who={w.who} device={w.device} source={w.source} />
+                        <Who who={w.who} device={w.device} source={w.source} staff={w.staff} />
                         {w.kind === 'member' && <div style={{ fontSize: 11.5, fontWeight: 700, color: '#6a1b9a', marginTop: 2 }}>Joy Club member</div>}
                         <div style={{ fontSize: 11.5, color: MUTED, marginTop: 4 }}>{many(w.items.length, 'toy')} · changed {ago(w.updated_at)}</div>
                       </div>

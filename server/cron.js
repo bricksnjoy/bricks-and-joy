@@ -44,11 +44,11 @@ function start() {
     const s = await db.query('delete from auth_sessions where expires_at < now()')
     const r = await db.query("delete from password_resets where expires_at < now() - interval '7 days'")
     // Website traffic is kept for 13 months, so a month can always be set
-    // beside the same month last year. Old abandoned carts are no use to
-    // anyone after three.
-    const v = await db.query("delete from site_events where at < now() - interval '13 months'")
-    const c = await db.query("delete from site_carts where updated_at < now() - interval '90 days'")
-    await db.query("delete from site_wishlists where seen_at < now() - interval '90 days'")
+    // beside the same month last year. What somebody with an account did is
+    // kept for as long as the account is.
+    const v = await db.query("delete from site_events where at < now() - interval '13 months' and user_id is null")
+    const c = await db.query("delete from site_carts where updated_at < now() - interval '13 months' and user_id is null")
+    await db.query("delete from site_wishlists where seen_at < now() - interval '13 months' and user_id is null")
     await db.query("delete from login_alerts where last_seen < now() - interval '90 days'")
     return { sessions: s.rowCount, resets: r.rowCount, events: v.rowCount, carts: c.rowCount }
   }), { timezone: TZ })
