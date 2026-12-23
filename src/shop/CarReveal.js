@@ -546,7 +546,7 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
 }
 
 export const CAR_REVEAL_CSS = `
-  .cr-stage{ --car-w:min(1340px, 72vw); --floor:78%; position:relative; overflow:hidden; height:100vh; height:100svh; min-height:600px; max-height:1100px; background:#07080b; color:#fff; isolation:isolate; }
+  .cr-stage{ --car-w:min(1340px, 72vw); --floor:78%; position:relative; overflow:hidden; height:100vh; height:100svh; min-height:600px; max-height:max(1100px, 100vw); background:#07080b; color:#fff; isolation:isolate; }
   .cr-stage.cr-empty{ height:auto; min-height:420px; background:linear-gradient(135deg,#FFA500,#ff7a00); display:flex; align-items:flex-end; justify-content:center; }
 
   /* backdrops: one per car, crossfading, each moving slowly */
