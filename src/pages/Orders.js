@@ -748,19 +748,49 @@ export default function Orders() {
     load()
   }
 
+  // The refund costs saved for these rows, found by the wording saveReturn gives
+  // them; null if they couldn't be looked up.
+  async function refundCostsOf(rows) {
+    if (!rows.some(r => Number(r.refund_amount) > 0 || /^RETURNED:/.test(r.notes || ''))) return []
+    const [x, h] = await Promise.all([
+      supabase.from('expenses').select('*').eq('category', 'Returns / Refunds'),
+      supabase.from('reconciliations').select('id, cleared'),
+    ])
+    if (x.error || h.error) return null
+    const starts = rows.map(r => `Refund — ${r.product_name} (${r.invoice_number || r.id.slice(0, 6)})`)
+    const cleared = new Set((h.data || []).flatMap(r => (Array.isArray(r.cleared) ? r.cleared : [])))
+    return (x.data || []).filter(e => starts.some(t => (e.description || '').startsWith(t)))
+      .map(e => ({ ...e, matched: cleared.has('expense:' + e.id) }))
+  }
+
   async function del(id) {
     const order = orders.find(o => o.id === id)
     const rows = invoiceRows(order)
     const many = rows.length > 1
-    if (!window.confirm(many
+    // A return saved its refund as a cost of its own (saveReturn). Left behind, it
+    // would lower profit for a sale that is no longer there. A refund already
+    // matched to the bank statement was really paid, so that one stays.
+    const refunds = await refundCostsOf(rows)
+    if (refunds === null) { toast.error('Could not check this order for refunds. Try again.'); return }
+    const drop = refunds.filter(e => !e.matched)
+    const kept = refunds.length - drop.length
+    if (!window.confirm((many
       ? `Delete this order and all ${rows.length} of its lines? Stock will be restored.`
-      : 'Delete this order? Stock will be restored.')) return
+      : 'Delete this order? Stock will be restored.')
+      + (drop.length ? `\n\nIts refund of MVR ${drop.reduce((t, e) => t + Number(e.amount), 0).toFixed(2)} will be deleted from your costs too.` : '')
+      + (kept ? '\n\nIts refund is matched to your bank statement, so that cost will stay.' : ''))) return
+    for (const e of drop) if (await blockedByLock(e.expense_date, { action: 'delete its refund' })) return
     for (const row of rows) {
       if (holdsStock(row) && row.product_id) {
         // Atomic, for the same reason as dispatching above.
         await supabase.rpc('adjust_stock', { p_product_id: row.product_id, p_delta: Number(row.qty) || 0 })
       }
       await supabase.from('orders').delete().eq('id', row.id)
+    }
+    for (const e of drop) {
+      const { error } = await supabase.from('expenses').delete().eq('id', e.id)
+      if (error) toast.error('The order is deleted, but its refund is still in Cost Management: ' + error.message)
+      else logAudit('delete', 'expense', `Returns / Refunds · ${e.description}`, { amount: Number(e.amount), expense_date: e.expense_date, why: 'its order was deleted' })
     }
     logAudit('delete', 'order', `${order?.invoice_number || id} — ${order?.customer_name || ''}`,
       { total: sumNet(rows), items: rows.length })
@@ -1039,10 +1069,13 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
         return true
       })
   }
-  const countFor = status => groupRows(status === 'all' ? orders : orders.filter(o => o.status === status)).length
+  // Orders saved as "pending", or with no status, belong under Created: they had
+  // no tab of their own and only showed under All.
+  const inTab = (o, status) => (!o.status || o.status === 'pending' ? 'created' : o.status) === status
+  const countFor = status => groupRows(status === 'all' ? orders : orders.filter(o => inTab(o, status))).length
   // One card per invoice: the later products of a multi-item order are shown
   // inside the first card, not as separate orders.
-  const displayOrders = groupRows(filter === 'all' ? orders : orders.filter(o => o.status === filter))
+  const displayOrders = groupRows(filter === 'all' ? orders : orders.filter(o => inTab(o, filter)))
   const filteredOrders = displayOrders
   // Same rule as the Profit & Loss page and the Business Sheet — it was spelled
   // out here a third time, which is how three places come to disagree.

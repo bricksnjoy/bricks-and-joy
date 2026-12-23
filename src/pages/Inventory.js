@@ -310,7 +310,11 @@ export default function Inventory() {
       customer_id: orderForm.customer_id || null,
       customer_name: cust?.name || orderForm.customer_name || '',
       channel: orderForm.channel,
-      status: 'pending',
+      // 'created' is the first status the Orders page knows. The toy leaves the
+      // shelf below, so the order says so: dispatching it won't take a second one
+      // and deleting it puts this one back.
+      status: 'created',
+      stock_deducted: true,
       order_date: localToday(),
       payment_status: orderForm.payment_status,
       invoice_number: `INV-${Date.now().toString().slice(-6)}`,
