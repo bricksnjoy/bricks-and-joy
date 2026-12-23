@@ -108,7 +108,8 @@ async function people() {
     q(`select u.id, u.email::text, u.role, u.provider, u.created_at, u.last_sign_in,
               coalesce(nullif(pr.full_name, ''), u.full_name, u.metadata->>'full_name') as name,
               coalesce(nullif(pr.phone, ''), u.phone, u.metadata->>'phone') as phone,
-              exists (select 1 from loyalty_members m where m.user_id = u.id and not m.closed) as member
+              exists (select 1 from loyalty_members m where m.user_id = u.id and not m.closed) as member,
+              pr.id is not null as profile
          from app_users u left join customer_profiles pr on pr.id = u.id`),
     // Browsers that belong to an account, or did more than look
     q(`select visitor, (array_agg(user_id order by at desc) filter (where user_id is not null))[1] as user_id,
@@ -150,7 +151,7 @@ async function people() {
   for (const u of accounts) {
     rows.set(u.id, blank({
       key: u.id, kind: u.role === 'staff' ? 'staff' : 'account', name: u.name, email: mailOf(u), phone: phoneOf(u),
-      provider: u.provider, joined: u.created_at, last_sign_in: u.last_sign_in, member: u.member,
+      provider: u.provider, joined: u.created_at, last_sign_in: u.last_sign_in, member: u.member, profile: u.profile,
       first_at: u.created_at, last_at: u.last_sign_in || u.created_at,
     }))
   }
@@ -207,8 +208,8 @@ async function people() {
     }
     delete r.last_seen; delete r.invoice
   }
-  // Our own logins are only of interest once they have used the shop
-  const list = [...rows.values()].filter(r => r.kind !== 'staff' || r.visits || r.added.length || r.wished.length)
+  // Our own logins show once they have used the shop, or joined the club
+  const list = [...rows.values()].filter(r => r.kind !== 'staff' || r.visits || r.member || r.profile || r.added.length || r.wished.length)
   return list.sort((a, b) => new Date(b.last_at || 0) - new Date(a.last_at || 0))
 }
 
