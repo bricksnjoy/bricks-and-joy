@@ -129,10 +129,24 @@ jobs:
           #
           # The Google login codes go down standard input, never as a command or
           # an argument. The script accepts those two names and nothing else.
+          # Picked out by shape from whatever was pasted, so the two swapped
+          # round, stray quotes or the whole downloaded file all still work.
+          # Nothing is printed but what KIND of thing is missing.
+          gid=""; gsec=""
+          if [ -n "${GOOGLE_ID:-}${GOOGLE_SECRET:-}" ]; then
+            both="$(printf '%s\n%s\n' "${GOOGLE_ID:-}" "${GOOGLE_SECRET:-}")"
+            gid="$(printf '%s' "$both" | grep -oE '[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com' | head -n1 || true)"
+            gsec="$(printf '%s' "$both" | grep -oE 'GOCSPX-[A-Za-z0-9_-]+' | head -n1 || true)"
+            [ -z "$gid" ] || echo "::add-mask::$gid"
+            [ -z "$gsec" ] || echo "::add-mask::$gsec"
+            [ -n "$gid" ] || echo "::warning::No Google Client ID found in either secret. It ends in .apps.googleusercontent.com"
+            [ -n "$gsec" ] || echo "::warning::No Google Client secret found in either secret. It starts with GOCSPX-"
+            case "$both" in *@*) echo "::warning::One of the Google secrets contains an email address";; esac
+            case "$both" in *'****'*|*'…'*|*'...'*) echo "::warning::One of the Google secrets is a shortened or hidden copy";; esac
+          fi
           {
-            if [ -n "${GOOGLE_ID:-}" ] || [ -n "${GOOGLE_SECRET:-}" ]; then
-              printf 'GOOGLE_CLIENT_ID=%s\n' "$(printf '%s' "${GOOGLE_ID:-}" | tr -d '[:space:]')"
-              printf 'GOOGLE_CLIENT_SECRET=%s\n' "$(printf '%s' "${GOOGLE_SECRET:-}" | tr -d '[:space:]')"
+            if [ -n "$gid" ] && [ -n "$gsec" ]; then
+              printf 'GOOGLE_CLIENT_ID=%s\nGOOGLE_CLIENT_SECRET=%s\n' "$gid" "$gsec"
             fi
           } | ssh -i ~/.ssh/deploy_key \
               -o StrictHostKeyChecking=yes \
