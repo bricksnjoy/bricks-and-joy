@@ -21,3 +21,4 @@ deploy/docker/*/*.env
 # Somebody else's built site, dropped in on the server.
 deploy/docker/urahacreativehub/site/*
 !deploy/docker/urahacreativehub/site/README.md
+server/.env.new

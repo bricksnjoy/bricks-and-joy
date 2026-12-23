@@ -43,6 +43,49 @@ as_app() {
 
 step() { printf '\n\033[1m▸ %s\033[0m\n' "$1"; }
 
+# The Google login codes can arrive on standard input as NAME=value lines, sent
+# by the GitHub deploy from its own secrets, so nobody has to edit server/.env
+# over SSH. Only these two names, only in the shape Google issues them; anything
+# else is ignored, and with nothing sent the file is left exactly as it is. The
+# values are never printed.
+ENV_FILE="${ENV_FILE:-$APP_DIR/server/.env}"
+google_settings() {
+	local line id="" secret="" next
+	[ -t 0 ] && return 0
+	while IFS= read -r -t 5 line; do
+		case "$line" in
+			GOOGLE_CLIENT_ID=*) id="${line#*=}" ;;
+			GOOGLE_CLIENT_SECRET=*) secret="${line#*=}" ;;
+		esac
+	done
+	[ -z "$id$secret" ] && return 0
+
+	step "Google login"
+	if ! [[ "$id" =~ ^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$ ]]; then
+		echo "  the Client ID is missing or does not look like one — left as it was"; return 0
+	fi
+	if ! [[ "$secret" =~ ^[A-Za-z0-9_-]{16,100}$ ]]; then
+		echo "  the Client secret is missing or does not look like one — left as it was"; return 0
+	fi
+	if [ ! -s "$ENV_FILE" ]; then
+		echo "  no settings file at $ENV_FILE — left as it was"; return 0
+	fi
+	next="$(grep -vE '^(GOOGLE_CLIENT_ID|GOOGLE_CLIENT_SECRET|GOOGLE_REDIRECT_URI)=' "$ENV_FILE" || true)
+GOOGLE_CLIENT_ID=$id
+GOOGLE_CLIENT_SECRET=$secret
+GOOGLE_REDIRECT_URI=https://bricksandjoy.com/api/auth/google/callback"
+	if [ "$next" = "$(cat "$ENV_FILE")" ]; then echo "  already set"; return 0; fi
+	# Complete copy first, then swapped in whole: the database password lives in
+	# this file, so a half-written one would take the shop down.
+	(
+		umask 077
+		tmp="$ENV_FILE.new"
+		cp -p "$ENV_FILE" "$tmp" && printf '%s\n' "$next" >"$tmp" && mv -f "$tmp" "$ENV_FILE"
+	) || { rm -f "$ENV_FILE.new"; echo "  could not write the settings — left as they were"; return 0; }
+	echo "  saved"
+}
+google_settings
+
 cd "$APP_DIR"
 
 step "Fetching $BRANCH"

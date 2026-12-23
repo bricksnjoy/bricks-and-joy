@@ -54,6 +54,9 @@ jobs:
           SSH_HOST: ${{ secrets.DEPLOY_HOST }}
           SSH_USER: ${{ secrets.DEPLOY_USER }}
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          # Optional. When both are set, deploy.sh puts them in server/.env.
+          GOOGLE_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |
           set -euo pipefail
 
@@ -123,7 +126,15 @@ jobs:
           # the deploy script that line names. If this workflow — or the token
           # that triggered it — were ever misused, that is the whole of what it
           # could do.
-          ssh -i ~/.ssh/deploy_key \
+          #
+          # The Google login codes go down standard input, never as a command or
+          # an argument. The script accepts those two names and nothing else.
+          {
+            if [ -n "${GOOGLE_ID:-}" ] || [ -n "${GOOGLE_SECRET:-}" ]; then
+              printf 'GOOGLE_CLIENT_ID=%s\n' "$(printf '%s' "${GOOGLE_ID:-}" | tr -d '[:space:]')"
+              printf 'GOOGLE_CLIENT_SECRET=%s\n' "$(printf '%s' "${GOOGLE_SECRET:-}" | tr -d '[:space:]')"
+            fi
+          } | ssh -i ~/.ssh/deploy_key \
               -o StrictHostKeyChecking=yes \
               -o PasswordAuthentication=no \
               -o ConnectTimeout=20 \
