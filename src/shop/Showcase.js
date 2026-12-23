@@ -229,14 +229,46 @@ async function makeCutout(src) {
   const total = hues.reduce((a, v) => a + v, 0)
   const color = best >= 0 && bestV > total * 0.08 ? best * 10 + 5 : null
   const blob = await new Promise(r => out.toBlob(r, 'image/png'))
-  return { url: URL.createObjectURL(blob), color }
+  return { url: URL.createObjectURL(blob), color, shadow: shadowOf(out) }
+}
+
+// The toy's soft shadow as a tiny picture: its outline, a little lower and
+// blurred, on a canvas twice its size (as in scripts/make-cutouts.py). A CSS
+// drop-shadow would do it live, but a phone is slow at that and an iPhone
+// shows a dark box around the toy until it has caught up.
+function shadowOf(toy) {
+  const k = 160 / Math.max(toy.width, toy.height)
+  const tw = Math.max(1, Math.round(toy.width * k)), th = Math.max(1, Math.round(toy.height * k))
+  const c = document.createElement('canvas')
+  const w = c.width = tw * 2, h = c.height = th * 2
+  const ctx = c.getContext('2d', { willReadFrequently: true })
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(toy, tw >> 1, (th >> 1) + 11, tw, th)
+  const img = ctx.getImageData(0, 0, w, h)
+  let a = Float32Array.from({ length: w * h }, (_, i) => img.data[i * 4 + 3])
+  // Averaging along rows then columns, three times over, is a soft blur
+  const R = 6
+  const smooth = (n, m, step, line) => {
+    const b = new Float32Array(w * h)
+    for (let l = 0; l < m; l++) for (let i = 0; i < n; i++) {
+      let sum = 0
+      for (let j = Math.max(0, i - R); j <= Math.min(n - 1, i + R); j++) sum += a[l * line + j * step]
+      b[l * line + i * step] = sum / (2 * R + 1)
+    }
+    a = b
+  }
+  for (let pass = 0; pass < 3; pass++) { smooth(w, h, 1, w); smooth(h, w, w, 1) }
+  for (let i = 0; i < w * h; i++) { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = 0; img.data[i * 4 + 3] = a[i] }
+  ctx.putImageData(img, 0, 0)
+  return c.toDataURL('image/png')
 }
 
 function job(src) {
   if (!src) return null
   if (!cutCache.has(src)) {
     const j = { res: undefined }
-    j.p = makeCutout(src).catch(() => null).then(r => { j.res = r; return r })
+    // If it can't be cut out, the plain photo is shown rather than nothing
+    j.p = makeCutout(src).catch(() => null).then(r => { j.res = r || { url: src, color: null }; return j.res })
     cutCache.set(src, j)
   }
   return cutCache.get(src)
@@ -267,6 +299,7 @@ export function preloadPic(url) {
   return loadingPics.get(url)
 }
 export function preloadLarge(srcs) {
+  srcs.forEach(s => preloadPic(readyFor(s)?.sh))   // the shadows, tiny, first
   const urls = srcs.map(s => readyFor(s)?.lg).filter(Boolean)
   if (!urls.length) return
   const go = () => urls.reduce((p, u) => p.then(() => preloadPic(u)), Promise.resolve())
@@ -309,7 +342,7 @@ export function useCutout(src, size = 'lg') {
     else { setRes(null); j.p.then(r => { if (live) setRes(r) }) }
     return () => { live = false }
   }, [src])
-  if (ready) return { url: size === 'lg' && big ? ready.lg : ready.sm, color: ready.hue ?? null }
+  if (ready) return { url: size === 'lg' && big ? ready.lg : ready.sm, color: ready.hue ?? null, shadow: ready.sh }
   return res
 }
 
@@ -327,7 +360,8 @@ export function Toy({ p, src, className = '', onClick, size = 'lg' }) {
   if (!url0) return <div className={`${className} sc-nopic`} onClick={onClick}><Package size={40} strokeWidth={1.2} /></div>
   return (
     <div className={`${className} sc-toy${cut ? ' is-cut' : ' is-wait'}`} onClick={onClick}>
-      <img src={cut?.url || url0} alt={p?.name || ''} draggable={false} />
+      {cut?.shadow && <img className="toy-sh" src={cut.shadow} alt="" aria-hidden="true" draggable={false} />}
+      <img className="toy-pic" src={cut?.url || url0} alt={p?.name || ''} draggable={false} />
     </div>
   )
 }
@@ -352,10 +386,13 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
   const count = items.length
   const p = items[idx] || items[0]
 
-  // Learn each toy's colour as its cutout arrives
+  // Most toys' colours are known beforehand. Only a toy with no ready-made
+  // picture has to be looked at here, and its colour follows when that is done.
+  const hueOf = it => { const r = readyFor(it.photo_url); return r ? r.hue : hues[it.id] }
   useEffect(() => {
     let live = true
-    items.forEach(it => job(it.photo_url)?.p.then(r => { if (live && r) setHues(h => (h[it.id] === r.color ? h : { ...h, [it.id]: r.color })) }))
+    preloadLarge(items.map(it => it.photo_url))
+    items.filter(it => !readyFor(it.photo_url)).forEach(it => job(it.photo_url)?.p.then(r => { if (live && r) setHues(h => (h[it.id] === r.color ? h : { ...h, [it.id]: r.color })) }))
     return () => { live = false }
   }, [items])
 
@@ -389,8 +426,8 @@ export default function Showcase({ title, items, onClose, startAt = null }) {
   const word = useMemo(() => String(title || '').toUpperCase(), [title])
   if (!count) return null
   // The row takes the colour of the category's first set; one set, its own colour
-  const firstHue = items.map(it => hues[it.id]).find(h => h != null)
-  const look = mode === 'one' ? backdrop(hues[p.id], idx) : backdrop(firstHue, 0)
+  const firstHue = items.map(hueOf).find(h => h != null)
+  const look = mode === 'one' ? backdrop(hueOf(p), idx) : backdrop(firstHue, 0)
   const sale = onSale(p)
 
   // To the product page with the toy gliding from here into its photo there,
@@ -568,8 +605,9 @@ function CollectionPanel({ c, i, onOpen }) {
   // next one's as it moves along. A set with no strong colour of its own
   // (black, white, grey) keeps the colour that was there before.
   const midCut = useCutout(near ? mid?.photo_url : null, 'sm')
-  const [hue, setHue] = useState(null)
-  useEffect(() => { if (midCut?.color != null) setHue(midCut.color) }, [midCut])
+  const known = readyFor(mid?.photo_url)?.hue ?? midCut?.color ?? null
+  const [hue, setHue] = useState(known)
+  if (known != null && known !== hue) setHue(known)
   const look = backdrop(hue, i)
   // Swipe sideways anywhere on the panel to move along; a tap anywhere else
   // on it (not on a side toy or an arrow) opens the collection
@@ -632,10 +670,10 @@ function CollectionPanel({ c, i, onOpen }) {
 }
 
 export const SHOWCASE_CSS = `
-.sc-root{position:fixed;inset:0;z-index:400;overflow:hidden;color:#fff;background:radial-gradient(120% 90% at 50% 40%,var(--sc-glow) 0%,var(--sc-base) 62%);transition:background .7s ease;touch-action:pan-y;user-select:none;-webkit-user-select:none;font-family:'Poppins',system-ui,sans-serif;animation:scFade .35s ease}
+.sc-root{position:fixed;inset:0;z-index:400;overflow:hidden;color:#fff;background:radial-gradient(120% 90% at 50% 40%,var(--sc-glow) 0%,var(--sc-base) 62%);touch-action:pan-y;user-select:none;-webkit-user-select:none;font-family:'Poppins',system-ui,sans-serif;animation:scFade .35s ease}
 .sc-root.sc-row{overflow-y:auto}
 @keyframes scFade{from{opacity:0}to{opacity:1}}
-.sc-word{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);white-space:nowrap;font-weight:900;letter-spacing:-.02em;line-height:.85;font-size:clamp(90px,19vw,330px);color:var(--sc-ink);pointer-events:none;transition:color .7s ease}
+.sc-word{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);white-space:nowrap;font-weight:900;letter-spacing:-.02em;line-height:.85;font-size:clamp(90px,19vw,330px);color:var(--sc-ink);pointer-events:none}
 .sc-row .sc-word{top:60%}
 .sc-top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:18px 22px;z-index:3}
 .sc-btn{display:inline-flex;align-items:center;gap:7px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.1);color:#fff;border-radius:999px;padding:8px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;backdrop-filter:blur(6px)}
@@ -655,14 +693,14 @@ export const SHOWCASE_CSS = `
 .sc-tile-name{font-size:14px;font-weight:700;text-align:center;line-height:1.25;margin-top:4px}
 .sc-tile-price{font-size:13px;opacity:.75;font-weight:600}
 .sc-hint{margin-top:22px;font-size:12px;opacity:.6;letter-spacing:.06em}
-.sc-toy{display:flex;align-items:center;justify-content:center}
-.sc-toy img{width:100%;height:100%;object-fit:contain;transition:opacity .4s ease,filter .4s ease}
-.sc-toy.is-cut img{filter:drop-shadow(0 18px 22px rgba(0,0,0,.35))}
+.sc-toy{position:relative;display:flex;align-items:center;justify-content:center}
+.sc-toy img{width:100%;height:100%;object-fit:contain}
+.toy-pic{position:relative;transition:opacity .25s ease}
+.sc-toy .toy-sh{position:absolute;inset:0;transform:scale(2);opacity:.45;pointer-events:none}
 .sc-toy.is-wait img{opacity:0}
 .sc-nopic{display:flex;align-items:center;justify-content:center;opacity:.5}
 .sc-stage{position:absolute;left:0;right:0;top:70px;bottom:clamp(190px,28vh,236px);display:flex;align-items:center;justify-content:center;z-index:2;pointer-events:none}
 .sc-hero{height:100%;width:min(88vw,1100px);pointer-events:auto;cursor:pointer}
-.sc-hero.is-cut img{filter:drop-shadow(0 34px 34px rgba(0,0,0,.4))}
 .sc-hero.from-right{animation:scInR .65s cubic-bezier(.2,.8,.2,1)}
 .sc-hero.from-left{animation:scInL .65s cubic-bezier(.2,.8,.2,1)}
 @keyframes scInR{from{opacity:0;transform:translateX(42vw) rotate(4deg) scale(.9)}to{opacity:1;transform:none}}
@@ -702,8 +740,8 @@ export const SHOWCASE_CSS = `
 .ln-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:28px}
 .ln-title{font-size:clamp(30px,4.2vw,52px);font-weight:700;letter-spacing:-.02em;margin:0;color:#1d1d1f;line-height:1.05}
 .ln-sub{font-size:14px;color:#6e6e73;font-weight:500}
-.ln-panel{position:relative;overflow:hidden;border-radius:28px;cursor:pointer;touch-action:pan-y;-webkit-tap-highlight-color:transparent;color:#fff;background-color:var(--sc-base);background-image:radial-gradient(120% 90% at 50% 40%,rgba(255,255,255,.16) 0%,rgba(255,255,255,0) 65%);transition:background-color .8s ease;padding:clamp(30px,4vw,52px) 0 clamp(24px,3vw,36px);display:flex;flex-direction:column;align-items:center;font-family:'Poppins',system-ui,sans-serif}
-.ln-word{position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);white-space:nowrap;font-weight:900;letter-spacing:-.02em;line-height:.85;font-size:clamp(70px,14vw,230px);color:var(--sc-ink);pointer-events:none;text-transform:uppercase;transition:color .7s ease}
+.ln-panel{position:relative;overflow:hidden;border-radius:28px;cursor:pointer;touch-action:pan-y;-webkit-tap-highlight-color:transparent;color:#fff;background-color:var(--sc-base);background-image:radial-gradient(120% 90% at 50% 40%,rgba(255,255,255,.16) 0%,rgba(255,255,255,0) 65%);transition:background-color .35s ease;padding:clamp(30px,4vw,52px) 0 clamp(24px,3vw,36px);display:flex;flex-direction:column;align-items:center;font-family:'Poppins',system-ui,sans-serif}
+.ln-word{position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);white-space:nowrap;font-weight:900;letter-spacing:-.02em;line-height:.85;font-size:clamp(70px,14vw,230px);color:var(--sc-ink);pointer-events:none;text-transform:uppercase;transition:color .35s ease}
 .ln-top{position:relative;z-index:2;text-align:center;animation:scRise .5s cubic-bezier(.2,.8,.2,1) both;padding:0 60px}
 .ln-eyebrow{font-size:11px;letter-spacing:.24em;text-transform:uppercase;opacity:.72;font-weight:700}
 .ln-name{font-size:clamp(26px,3.4vw,46px);letter-spacing:.06em;text-transform:uppercase;font-weight:600;margin:8px 0 0;line-height:1.1}
@@ -713,15 +751,13 @@ export const SHOWCASE_CSS = `
 .ln-item{position:absolute;top:50%;left:50%;aspect-ratio:4/3;border:0;background:none;padding:0;cursor:pointer;transform-origin:50% 50%;will-change:transform;transition:transform .9s cubic-bezier(.22,1,.36,1),opacity .7s ease}
 .ln-item.mid .ln-toy{animation:lnFloat 5s ease-in-out infinite}
 @keyframes lnFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
-.ln-panel{opacity:0;transform:translateY(60px);transition:opacity .9s ease,transform 1.1s cubic-bezier(.22,1,.36,1),background-color .8s ease}
+.ln-panel{opacity:0;transform:translateY(60px);transition:opacity .9s ease,transform 1.1s cubic-bezier(.22,1,.36,1),background-color .35s ease}
 .ln-panel.in{opacity:1;transform:none}
 @media (prefers-reduced-motion: reduce){.ln-item,.ln-item.mid .ln-toy,.ln-panel,.ln-info{animation:none!important;transition:none!important}.ln-panel{opacity:1;transform:none}}
 .ln-item.jump{transition:none}
 .ln-toy{width:100%;height:100%}
-.ln-toy.is-cut img{filter:drop-shadow(0 16px 18px rgba(0,0,0,.35))}
-.ln-item.mid .ln-toy.is-cut img{filter:drop-shadow(0 28px 28px rgba(0,0,0,.42))}
-.ln-item.mid:hover .ln-toy img{transform:scale(1.04)}
-.ln-toy img{transition:transform .7s cubic-bezier(.22,1,.36,1),opacity .5s}
+.ln-item.mid:hover .ln-toy .toy-pic{transform:scale(1.04)}
+.ln-toy .toy-pic{transition:transform .7s cubic-bezier(.22,1,.36,1),opacity .25s}
 .ln-info{position:relative;z-index:3;text-align:center;margin-top:clamp(6px,1.2vw,14px);animation:scRise .8s cubic-bezier(.22,1,.36,1) .12s both;padding:0 20px}
 .ln-iname{font-size:clamp(15px,1.4vw,18px);font-weight:700;letter-spacing:.02em}
 .ln-iprice{font-size:14px;opacity:.85;margin-top:3px;font-weight:600}

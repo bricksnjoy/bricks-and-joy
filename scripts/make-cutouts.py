@@ -18,6 +18,10 @@ Run it after main photos are added or changed, then commit and deploy:
     pip install "rembg[cpu]" pillow
     python3 scripts/make-cutouts.py
 
+Each toy's soft shadow is made here too, as a tiny picture of its own
+(public/cutouts/sh/*.webp). A phone drawing that blur itself is slow, and an iPhone shows it
+as a dark box first. To remake only the shadows: make-cutouts.py --shadows
+
 It writes those pictures and src/shop/cutouts.json (photo URL -> small, large,
 colour), and removes pictures whose photo is no longer used. A photo without
 one still works: the browser makes a rougher one itself.
@@ -27,11 +31,11 @@ import hashlib
 import io
 import json
 import os
+import sys
 import urllib.parse
 import urllib.request
 
-from PIL import Image
-from rembg import new_session, remove
+from PIL import Image, ImageFilter
 
 SITE = 'https://bricksandjoy.com'
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -103,10 +107,44 @@ def save(im, path, size, quality):
     out.save(path, 'WEBP', quality=quality, method=6)
 
 
+# The toy's soft shadow: its outline, a little lower and blurred, on a canvas
+# twice its size so the blur has room. The page shows it at twice the toy's
+# size, behind it (.toy-sh in src/shop/Showcase.js; shadowOf there does the same
+# for a toy cut out in the browser).
+def shadow_of(cut):
+    w, h = cut.size
+    k = 160 / max(w, h)
+    tw, th = max(1, round(w * k)), max(1, round(h * k))
+    a = Image.new('L', (tw * 2, th * 2), 0)
+    a.paste(cut.getchannel('A').resize((tw, th), Image.LANCZOS), (tw // 2, th // 2 + 11))
+    a = a.filter(ImageFilter.GaussianBlur(6.5))
+    out = Image.new('RGBA', a.size, (0, 0, 0, 0))
+    out.putalpha(a)
+    return out
+
+
+def shadows(made):
+    folder = os.path.join(OUT, 'sh')
+    os.makedirs(folder, exist_ok=True)
+    for e in made.values():
+        name = e['sm'].rsplit('/', 1)[1]
+        cut = Image.open(os.path.join(OUT, 'sm', name)).convert('RGBA')
+        shadow_of(cut).save(os.path.join(folder, name), 'WEBP', quality=1, alpha_quality=90, method=6)
+        e['sh'] = '/cutouts/sh/' + name
+    keep = {e['sh'].rsplit('/', 1)[1] for e in made.values()}
+    for f in os.listdir(folder):
+        if f not in keep:
+            os.remove(os.path.join(folder, f))
+    with open(MANIFEST, 'w') as fh:
+        json.dump(made, fh, indent=1)
+        fh.write('\n')
+
+
 def main():
     res = post('/api/db/query', {'table': 'shop_products', 'op': 'select', 'columns': 'id,name,photo_url'})
     products = res.get('data', res)
     os.makedirs(os.path.join(OUT, 'sm'), exist_ok=True)
+    from rembg import new_session, remove
     session = None
     old = json.load(open(MANIFEST)) if os.path.exists(MANIFEST) else {}
     made = {}
@@ -151,9 +189,7 @@ def main():
             if f.endswith('.webp') and f not in keep:
                 os.remove(os.path.join(folder, f))
                 print('removed', f)
-    with open(MANIFEST, 'w') as fh:
-        json.dump(made, fh, indent=1)
-        fh.write('\n')
+    shadows(made)
     emails(made)
 
 
@@ -178,4 +214,7 @@ def emails(made):
 
 
 if __name__ == '__main__':
-    main()
+    if '--shadows' in sys.argv:
+        shadows(json.load(open(MANIFEST)))
+    else:
+        main()
