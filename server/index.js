@@ -85,18 +85,23 @@ app.use('/api/storage', require('./lib/pictures').fromMemory(require('./lib/r2')
 // Too much from one place is turned away here, before anything is read or looked
 // up (lib/flood.js). RATE_LIMIT_PER_MINUTE is the API; pages get twice
 // that, and a short burst has its own ceiling so a minute's worth can't arrive
-// in one second.
-const perMinute = Number(process.env.RATE_LIMIT_PER_MINUTE || 600)
-app.use('/api', flood.limiter(10 * 1000, Number(process.env.RATE_LIMIT_PER_10S || 250)))
+// in one second. Generous on purpose: a mobile network puts a whole crowd of
+// shoppers behind one address.
+const perMinute = Number(process.env.RATE_LIMIT_PER_MINUTE || 2000)
+app.use('/api', flood.limiter(10 * 1000, Number(process.env.RATE_LIMIT_PER_10S || 600)))
 app.use('/api', flood.limiter(60 * 1000, perMinute))
 app.use('/api', flood.atOnce({ each: Number(process.env.AT_ONCE_EACH || 80), total: Number(process.env.AT_ONCE_TOTAL || 400) }))
 
 // Bodies are JSON except for uploads, which multer handles. 2 MB is roomy for a
 // query or a batch insert and far too small to be worth using as an attack.
-app.use('/api', express.json({ limit: process.env.JSON_LIMIT || '2mb' }))
+// Only the back office sends anything that long; a shopper's cart is a few hundred
+// letters, so everyone else gets far less room to fill the database with.
+const jsonBig = express.json({ limit: process.env.JSON_LIMIT || '2mb' })
+const jsonSmall = express.json({ limit: '100kb' })
 
 // Works out who is asking. Anonymous is a valid answer: the shop is public.
 app.use('/api', identify)
+app.use('/api', (req, res, next) => (req.auth?.role === 'staff' ? jsonBig : jsonSmall)(req, res, next))
 
 // ── routes ──────────────────────────────────────────────────────────────────
 app.use('/api/csp-report', require('./routes/csp-report'))
@@ -144,6 +149,7 @@ if (fs.existsSync(buildDir)) {
   app.use('/static', express.static(path.join(buildDir, 'static'), {
     immutable: true, maxAge: '1y',
   }))
+  app.use('/ocr', express.static(path.join(buildDir, 'ocr'), { immutable: true, maxAge: '1y' }))   // the version is in the address
   app.use(express.static(buildDir, { maxAge: '1h', index: false }))
 }
 app.use(notApi, flood.limiter(60 * 1000, perMinute * 2))
@@ -156,6 +162,7 @@ app.use(notApi, flood.limiter(60 * 1000, perMinute * 2))
 // engine has to be allowed to fetch a page to read that it must not list it.
 app.use('/backoffice', (_req, res, next) => { res.set('X-Robots-Tag', 'noindex, nofollow'); next() })
 app.get('/share/:id.jpg', require('./routes/shareImage').image)
+app.get('/shop-by-age', (_req, res) => res.redirect(301, '/products'))   // a page we no longer have
 app.get('/sitemap.xml', require('./routes/sitemap').sitemap)
 
 // ── the site itself ─────────────────────────────────────────────────────────

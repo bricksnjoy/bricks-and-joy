@@ -1074,7 +1074,7 @@ export default function OrderAnalysis() {
     const totalPages = pages.length
     const bigHead = `
       <div class="head big">
-        <img class="logo" src="${logo}" alt="${esc(shop)}" onerror="this.style.display='none';var f=document.getElementById('bnjName');if(f)f.style.display='block'" />
+        <img class="logo" src="${logo}" alt="${esc(shop)}" />
         <div id="bnjName" class="fallback">${esc(shop)}</div>
         <div class="htext">
           <div class="doc">Order request</div>
@@ -1084,7 +1084,7 @@ export default function OrderAnalysis() {
       </div>`
     const smallHead = v => `
       <div class="head sm">
-        <img class="logo sm" src="${logo}" alt="" onerror="this.style.display='none'" />
+        <img class="logo sm" src="${logo}" alt="" />
         <div class="hsm">${esc(open.name || 'Order')}${v && multi ? ' · ' + esc(v) : ''}</div>
       </div>`
 

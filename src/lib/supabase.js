@@ -76,7 +76,15 @@ async function refreshSession() {
   if (!session?.refresh_token) return null
   if (refreshing) return refreshing
 
-  refreshing = (async () => {
+  const used = session.refresh_token
+  const go = async () => {
+    // Each refresh works once. Another tab may have just done it: use what it
+    // got, rather than being told the old one is spent and signing everybody out.
+    const now = readStored()
+    if (now?.refresh_token && now.refresh_token !== used && now.expires_at * 1000 > Date.now() + 30_000) {
+      session = now
+      return session
+    }
     try {
       const res = await fetch(`${API}/auth/refresh`, {
         method: 'POST',
@@ -91,10 +99,11 @@ async function refreshSession() {
       // The server is unreachable, which is not the same as being signed out —
       // keep the session and let the failing call report the network error.
       return null
-    } finally {
-      refreshing = null
     }
-  })()
+  }
+  // One tab at a time, where the browser can arrange it
+  const locks = typeof navigator !== 'undefined' && navigator.locks
+  refreshing = (locks?.request ? locks.request('bnj-refresh', go) : go()).finally(() => { refreshing = null })
 
   return refreshing
 }
@@ -492,8 +501,8 @@ const auth = {
   },
 
   // The 6-digit code from the sign-up email: confirms the account and signs in
-  async verifyEmailCode({ email, code }) {
-    const { data, error } = await apiFetch('/auth/verify-code', { body: { email, code } })
+  async verifyEmailCode({ email, code, password }) {
+    const { data, error } = await apiFetch('/auth/verify-code', { body: { email, code, password } })
     if (error) return { data: { user: null, session: null }, error }
     setSession(data.session, 'SIGNED_IN')
     return { data: { user: data.user, session: data.session }, error: null }

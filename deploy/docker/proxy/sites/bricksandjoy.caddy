@@ -21,11 +21,10 @@ bricksandjoy.com, www.bricksandjoy.com {
 		-Server
 	}
 
-	# Still report-only, for the reasons written out at length in
-	# deploy/Caddyfile: the OCR and the demo videos each needed a directive
-	# that loading the app never exercised, and the Security page has to stay
-	# empty through a stretch of ordinary use before this is enforced.
-	header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' wss://bricksandjoy.com https://api.emailjs.com https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src https://www.youtube.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; report-uri /api/csp-report"
+	# What the page may load and run, enforced by the browser. Each line is
+	# explained in deploy/Caddyfile. Anything it refuses is still reported to the
+	# Security page; to go back to only watching, add -Report-Only to the name.
+	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' data: blob: wss://bricksandjoy.com https://files.bricksandjoy.com https://api.emailjs.com; worker-src 'self' blob:; frame-src https://www.youtube.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; report-uri /api/csp-report"
 
 	@backoffice path /backoffice /backoffice/*
 	header @backoffice X-Robots-Tag "noindex, nofollow"

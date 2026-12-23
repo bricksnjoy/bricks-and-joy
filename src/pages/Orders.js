@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { supabase } from '../lib/supabase'
+import { orderAddress } from '../lib/orderAddress'
 import { uploadImage, SLIP, savingLabel } from '../lib/uploadImage'
 import { PageHeader, Card, Button, Input, Select, SearchSelect, Table, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
 import { Plus, Trash2, AlertTriangle, Package, Upload, Eye, CreditCard, X, Camera, Edit2, RotateCcw, MessageSquare, MoreVertical, LayoutGrid, List, Instagram, Printer } from 'lucide-react'
@@ -884,11 +885,12 @@ export default function Orders() {
     // Every product on the invoice and the amount for the whole order — the
     // driver is delivering all of it and collects one total.
     const { items, list, total } = invoiceSummary(o)
+    const place = orderAddress(items, cust)
     return [
       `Delivery - Brick's & Joy`,
       `${items.length > 1 ? 'Items' : 'Item'}: ${list}`,
       `Name: ${o.customer_name || 'Walk-in'}${phone ? ` - ${phone}` : ''}`,
-      cust?.address ? `Address: ${cust.address}${cust.landmark ? `, ${cust.landmark}` : ''}` : null,
+      place.address ? `Address: ${place.address}${place.landmark ? `, ${place.landmark}` : ''}` : null,
       when ? `When: ${when}` : null,
       `Total: MVR ${Number(total || 0).toFixed(2)} (${pay})`,
       cust?.notes ? `Drop: ${cust.notes}` : null,
@@ -1004,7 +1006,7 @@ export default function Orders() {
       <body>
         <div class="doc-header">
           <div class="brand">
-            <img src="${logoUrl}" alt="Brick's &amp; Joy" onerror="this.style.display='none';document.getElementById('bFb').style.display='block'" />
+            <img src="${logoUrl}" alt="Brick's &amp; Joy" />
             <div id="bFb" style="display:none;font-size:18px;font-weight:800;color:#0d1b2a">Brick's &amp; Joy</div>
             <div class="brand-tag">Official Receipt</div>
           </div>

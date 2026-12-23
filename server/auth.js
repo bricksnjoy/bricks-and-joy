@@ -167,6 +167,16 @@ async function setPassword(userId, password) {
   await db.query('update password_resets set used_at = now() where user_id = $1 and used_at is null', [userId])
 }
 
+// An account nobody has confirmed yet, signed up for again: the newest details
+// replace the old ones.
+async function renewUnconfirmed(userId, password, data) {
+  const hash = await hashPassword(password)
+  await db.query(
+    `update app_users set password_hash = $2, full_name = coalesce($3, full_name), metadata = $4
+      where id = $1 and confirmed_at is null and role = 'customer'`,
+    [userId, hash, data.full_name || null, JSON.stringify(data)])
+}
+
 // ── password reset ──────────────────────────────────────────────────────────
 async function createResetToken(userId) {
   const token = randomToken()
@@ -273,7 +283,7 @@ const requireUser = (req, res, next) =>
 
 module.exports = {
   publicUser, signAccessToken, createSession, refreshSession, endSession, endAllSessions,
-  findUserByEmail, findUserById, createUser, verifyPassword, setPassword,
+  findUserByEmail, findUserById, createUser, verifyPassword, setPassword, renewUnconfirmed,
   createResetToken, consumeResetToken,
   createVerificationToken, consumeVerificationToken, isConfirmed, VERIFY_TTL_HOURS,
   whoIs, identify, requireStaff, requireUser,

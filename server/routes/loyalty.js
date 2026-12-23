@@ -9,11 +9,12 @@ const rateLimit = require('express-rate-limit')
 const db = require('../db')
 const L = require('../lib/loyalty')
 const { isShopperPhoto } = require('../lib/r2')
+const { visitor } = require('../lib/flood')
 
 const router = express.Router()
 
 const limit = rateLimit({
-  windowMs: 10 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false,
+  windowMs: 10 * 60 * 1000, max: 60, keyGenerator: req => req.auth?.userId || visitor(req), standardHeaders: true, legacyHeaders: false,
   message: { data: null, error: { message: 'Too many tries — please wait a few minutes' } },
 })
 
@@ -27,6 +28,12 @@ const signedIn = req => (req.auth.role === 'customer' || req.auth.role === 'staf
 const staffOnly = (req, res, next) => (req.auth.role === 'staff' ? next() : res.status(403).json({ data: null, error: { message: 'Staff only' } }))
 const text = (v, max) => String(v ?? '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, max)
 const int = v => Math.trunc(Number(v) || 0)
+
+// A shopper's own card, without what staff have written about them
+const own = async (...a) => {
+  const s = await L.summary(...a)
+  return s && { ...s, member: { ...s.member, note: undefined } }
+}
 
 // ── shoppers ────────────────────────────────────────────────────────────────
 
@@ -43,7 +50,7 @@ router.get('/me', async (req, res) => {
     const uid = signedIn(req)
     if (!uid || (!conf.enabled && req.auth.role !== 'staff')) return ok(res, { rules, member: null })
     const { rows } = await db.query('select id from loyalty_members where user_id = $1', [uid])
-    ok(res, { rules, member: rows[0] ? await L.summary(rows[0].id, conf) : null, staff: req.auth.role === 'staff' })
+    ok(res, { rules, member: rows[0] ? await own(rows[0].id, conf) : null, staff: req.auth.role === 'staff' })
   } catch (e) { fail(res, e, 'me') }
 })
 
@@ -55,7 +62,7 @@ router.post('/join', limit, async (req, res) => {
     if (!conf.enabled && req.auth.role !== 'staff') throw new L.Refusal(`The ${conf.club} is not open yet`, 403)
     const b = req.body || {}
     const m = await L.join({ userId: uid, phone: b.phone, name: text(b.name, 120), birthdayMonth: b.birthday_month, birthday: b.birthday, region: b.region, optIn: !!b.opt_in, referral: text(b.referral, 20) })
-    ok(res, await L.summary(m.id, conf))
+    ok(res, await own(m.id, conf))
   } catch (e) { fail(res, e, 'join') }
 })
 
@@ -81,7 +88,7 @@ router.post('/me', limit, async (req, res) => {
       `update loyalty_members set name = coalesce($2, name), opt_in = coalesce($3, opt_in), birthday_month = coalesce(birthday_month, $4),
               birthday_day = coalesce(birthday_day, $5), region = coalesce($6, region) where id = $1`,
       [m.id, b.name != null ? text(b.name, 120) || null : null, typeof b.opt_in === 'boolean' ? b.opt_in : null, month, bd ? bd.day : null, b.region || null])
-    ok(res, await L.summary(m.id))
+    ok(res, await own(m.id))
   } catch (e) { fail(res, e, 'update') }
 })
 
@@ -100,7 +107,7 @@ router.post('/showcase', limit, async (req, res) => {
     await db.query(
       `insert into loyalty_submissions (member_id, photo_url, caption, may_use) values ($1, $2, $3, $4)`,
       [rows[0].id, url, text(req.body?.caption, 300) || null, !!req.body?.may_use])
-    ok(res, await L.summary(rows[0].id))
+    ok(res, await own(rows[0].id))
   } catch (e) { fail(res, e, 'showcase') }
 })
 

@@ -36,7 +36,6 @@ const PAGES = {
   '/new-arrivals': ['New arrivals', 'The newest toys, building sets and gifts at Bricks & Joy — delivered free across the Maldives.'],
   '/best-sellers': ['Best sellers', 'The toys and building sets our customers love most — delivered free across the Maldives.'],
   '/sale': ['Sale', 'Toys and building sets on sale now at Bricks & Joy — delivered free across the Maldives.'],
-  '/shop-by-age': ['Shop by age', 'Find the right toy for every age, from little ones to grown-up builders.'],
   '/about': ['About & Contact', 'Who we are and how to reach Bricks & Joy — phone, email and Instagram.'],
   '/terms': ['Terms & Conditions', null],
   '/refund-policy': ['Refund, Return & Cancellation Policy', null],

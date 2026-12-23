@@ -177,8 +177,8 @@ const TABLES = {
   // could pay whatever they liked. A signed-in shopper reads their history.
   orders: {
     select: STAFF, insert: STAFF, update: STAFF, delete: STAFF,
-    // Not what the toy cost us, nor which of us typed the order in.
-    own: { role: 'customer', column: 'customer_id', ops: ['select'], hide: ['unit_cost', 'extra_cost', 'created_by', 'created_by_email'] },
+    // Not what the toy cost us, which of us typed the order in, nor staff's notes.
+    own: { role: 'customer', column: 'customer_id', ops: ['select'], hide: ['unit_cost', 'extra_cost', 'created_by', 'created_by_email', 'notes'] },
   },
 
   // Saved delivery details. Yours and only yours.

@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { PageHeader, Card, Button, Input, Select, Spinner, useToast, Toasts, Badge } from '../components/UI'
 import { DEFAULT_SETTINGS, mergeSettings, settingsToStore } from '../shop/core'
 import {
-  Globe, ExternalLink, Copy, Check, Eye, ShoppingBag, Baby, Grid3x3, ShoppingCart,
+  Globe, ExternalLink, Copy, Check, Eye, ShoppingBag, Grid3x3, ShoppingCart,
   Settings2, Ticket, Plus, Trash2, Rocket, EyeOff, MessageSquare, FileText, ChevronUp, ChevronDown
 } from 'lucide-react'
 import { localToday } from '../lib/dates'
@@ -106,7 +106,6 @@ export default function Storefront() {
 
   const pages = [
     { icon: ShoppingBag, label: 'Homepage', path: '/' },
-    { icon: Baby, label: 'Shop by Age', path: '/shop-by-age' },
     { icon: Grid3x3, label: 'All Toys (listing + filters)', path: '/products' },
     { icon: ShoppingCart, label: 'Cart', path: '/cart' },
     ...POLICY_PAGES.map(pg => ({ icon: FileText, label: pg.title, path: pg.path })),
@@ -326,7 +325,7 @@ function HeroSlidesEditor({ slides, sales, onChange, toast }) {
   const move = (i, d) => { const n = [...slides]; const j = i + d; if (j < 0 || j >= n.length) return; [n[i], n[j]] = [n[j], n[i]]; onChange(n) }
   const links = [
     { value: '/products', label: 'All products' }, { value: '/new-arrivals', label: 'New arrivals' },
-    { value: '/best-sellers', label: 'Best sellers' }, { value: '/sale', label: 'Sale' }, { value: '/shop-by-age', label: 'Shop by age' },
+    { value: '/best-sellers', label: 'Best sellers' }, { value: '/sale', label: 'Sale' },
     ...sales.map(x => ({ value: saleLink(x), label: `Campaign: ${x.name || 'untitled'}` })),
   ]
   async function pick(i, file) {

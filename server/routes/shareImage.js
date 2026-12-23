@@ -38,7 +38,7 @@ async function picture(photo) {
   if (await r2.exists(kept).catch(() => false)) return read(kept)
   if (!making.has(kept)) {
     making.set(kept, (async () => {
-      const out = await require('sharp')(await read(key), { failOn: 'none' }).rotate()
+      const out = await require('sharp')(await read(key), { failOn: 'none', limitInputPixels: 60_000_000 }).rotate()
         .resize({ width: WIDTH, height: HEIGHT - 40, fit: 'contain', background: '#ffffff' })
         .flatten({ background: '#ffffff' })
         .extend({ top: 20, bottom: 20, background: '#ffffff' })

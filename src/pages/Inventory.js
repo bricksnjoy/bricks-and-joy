@@ -409,7 +409,7 @@ export default function Inventory() {
         <div class="label">
           <div class="label-top">
             <div class="logo-wrap">
-              <img class="brand-logo" src="${logoUrl}" alt="Brick's & Joy" onerror="this.style.display='none'" />
+              <img class="brand-logo" src="${logoUrl}" alt="Brick's & Joy" />
             </div>
             <div class="top-right">
               <div class="top-tag">Product Label</div>

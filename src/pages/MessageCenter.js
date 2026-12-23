@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { orderAddress } from '../lib/orderAddress'
 import { PageHeader, Card, Button, Modal, Spinner, useToast, Toasts, Badge } from '../components/UI'
 import { BNJ_EMAIL } from '../lib/email'
 import { sendEmail } from '../lib/emailer'
@@ -246,8 +247,11 @@ export default function MessageCenter() {
   }
 
   // Short SMS delivery note — fixed format
+  // The order's lines, for the one that carries the address
+  const linesOf = o => (o.invoice_number ? [o, ...orders.filter(x => x.invoice_number === o.invoice_number && x.customer_id === o.customer_id)] : [o])
   function deliveryNoteSMS(order) {
     const customer = customers.find(c => c.id === order.customer_id) || {}
+    const place = orderAddress(linesOf(order), customer)
     const pay = (order.payment_status || 'unpaid').toUpperCase()
     const phone = localPhone(customer.phone)
     const name = customer.name || order.customer_name || 'Walk-in'
@@ -256,7 +260,7 @@ export default function MessageCenter() {
       `Delivery — ${BNJ_NAME}`,
       `Item: ${order.product_name} × ${order.qty}`,
       `Name: ${name}${phone ? ` - ${phone}` : ''}`,
-      customer.address ? `Address: ${customer.address}${customer.landmark ? `, ${customer.landmark}` : ''}` : null,
+      place.address ? `Address: ${place.address}${place.landmark ? `, ${place.landmark}` : ''}` : null,
       when ? `When: ${when}` : null,
       `Total: MVR ${netOf(order).toFixed(2)} (${pay})`,
       customer.notes ? `Drop: ${customer.notes}` : null,
@@ -266,13 +270,14 @@ export default function MessageCenter() {
   // Long, detailed email delivery note
   function deliveryNoteEmail(order) {
     const customer = customers.find(c => c.id === order.customer_id) || {}
+    const place = orderAddress(linesOf(order), customer)
     const pay = (order.payment_status || 'unpaid').toUpperCase()
     const phone = localPhone(customer.phone)
     const info = [
       `Name:        ${customer.name || order.customer_name || 'Walk-in'}`,
       phone ? `Phone:       ${phone}` : null,
-      customer.address ? `Address:     ${customer.address}` : null,
-      customer.landmark ? `Landmark:    ${customer.landmark}` : null,
+      place.address ? `Address:     ${place.address}` : null,
+      place.landmark ? `Landmark:    ${place.landmark}` : null,
       customer.instagram ? `Instagram:   ${customer.instagram}` : null,
       customer.email ? `Email:       ${customer.email}` : null,
       customer.notes ? `Drop note:   ${customer.notes}` : null,

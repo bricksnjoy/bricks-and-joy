@@ -36,19 +36,6 @@ function GoogleG() {
   )
 }
 
-const ageEmoji = a => {
-  const s = String(a || '')
-  if (/all|any/i.test(s)) return '🎁'
-  if (/baby|infant/i.test(s)) return '🍼'
-  const n = parseInt((s.match(/\d+/) || [])[0])   // first number in the label
-  if (isNaN(n)) return '🎁'
-  if (n <= 2) return '🍼'
-  if (n <= 5) return '🧸'
-  if (n <= 8) return '🚀'
-  if (n <= 12) return '🎮'
-  return '🎯'
-}
-const TILE_COLORS = ['#FFE7C2', '#D9F2E4', '#DCE9FF', '#F3E2FF', '#FFE0E0', '#E9F5C9', '#FDE8CF']
 
 function Loading() { return <div className="sh-wrap"><div className="sh-spin" /></div> }
 
@@ -214,34 +201,6 @@ function DriveOff({ lines = [] }) {
         <button className="do-start" onClick={go} disabled={state !== 'parked'} aria-label="Start the engine">
           <span><i aria-hidden="true" /><b>START</b><small>ENGINE</small></span>
         </button>
-      )}
-    </div>
-  )
-}
-
-// ── Shop by Age ─────────────────────────────────────────────────────────────────
-export function ByAge() {
-  const { products, loading, navigate } = useShop()
-  const ages = useMemo(() => {
-    const map = {}
-    products.forEach(p => { if (p.age_range) map[p.age_range] = (map[p.age_range] || 0) + 1 })
-    return Object.entries(map).sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }))
-  }, [products])
-  if (loading) return <Loading />
-  return (
-    <div className="sh-wrap">
-      <h1 className="sh-h2" style={{ fontSize: 26 }}>Shop by age 🎈</h1>
-      <p style={{ color: '#77706a', margin: '0 0 22px', maxWidth: 560, lineHeight: 1.6 }}>Not sure what to get? Pick the child's age and we'll show toys that are just right.</p>
-      {ages.length === 0 ? <div className="sh-empty">No products yet.</div> : (
-        <div className="sh-tiles" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(170px,1fr))' }}>
-          {ages.map(([a, n], i) => (
-            <button key={a} className="sh-tile" style={{ background: TILE_COLORS[i % TILE_COLORS.length], padding: '32px 16px' }} onClick={() => navigate(`/products?age=${encodeURIComponent(a)}`)}>
-              <span className="emoji" style={{ fontSize: 38 }}>{ageEmoji(a)}</span>
-              <span style={{ fontSize: 17 }}>Ages {a}</span>
-              <span style={{ fontSize: 12, fontWeight: 600, color: '#8a7f6e' }}>{n} toy{n === 1 ? '' : 's'}</span>
-            </button>
-          ))}
-        </div>
       )}
     </div>
   )
@@ -1798,7 +1757,7 @@ export function AccountPage() {
   }
   async function checkCode() {
     setBusy(true); setErr(''); setInfo('')
-    const { error } = await supabase.auth.verifyEmailCode({ email: codeFor, code })
+    const { error } = await supabase.auth.verifyEmailCode({ email: codeFor, code, password: auth.password })
     setBusy(false)
     if (error) setErr(error.message)
     // signed in: the account page takes over

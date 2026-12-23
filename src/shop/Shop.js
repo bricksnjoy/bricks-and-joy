@@ -6,7 +6,7 @@ import {
   previewAllowed, num, effPrice, DEFAULT_SETTINGS, mergeSettings, isSoldOut, inStockFirst,
   ShopContext, Header, Footer, ShopStyles, CartDrawer, readCart, writeCart, readWish, writeWish, Logo,
 } from './core'
-import { Home, ByAge, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, UploadSlipPage, AccountPage, Wishlist, LISTS, PolicyPage } from './pages'
+import { Home, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, UploadSlipPage, AccountPage, Wishlist, LISTS, PolicyPage } from './pages'
 import { ReviewLinkPage } from './reviews'
 import { POLICY_PAGES } from './policies'
 import { trackView, track, syncCart, syncWishlist, measureSpeed, watchErrors, watchForPerson } from '../lib/visits'
@@ -216,8 +216,8 @@ export default function Shop() {
 
   // ── route ─────────────────────────────────────────────────────────────────────
   let Page = Home
-  if (loc.path === '/shop-by-age') Page = ByAge
-  else if (loc.path === '/products' || LISTS[loc.path]) Page = Listing
+  // Shop by age is gone; an old link or banner to it opens all the toys
+  if (loc.path === '/products' || loc.path === '/shop-by-age' || LISTS[loc.path]) Page = Listing
   else if (loc.path.startsWith('/product/')) Page = ProductPage
   else if (loc.path === '/cart') Page = CartPage
   else if (loc.path === '/checkout') Page = CheckoutPage

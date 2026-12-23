@@ -21,7 +21,10 @@ RUN npm ci --no-audit --no-fund
 
 COPY .eslintrc.undef.js ./
 COPY public ./public
+COPY scripts ./scripts
 COPY src ./src
+# the payment-slip reader's own files, served from our site
+RUN node scripts/ocr-files.js
 
 # The same crash gate the bare-metal deploy runs, for the same reason: a name
 # used but never defined builds cleanly and blanks the page at runtime. Failing

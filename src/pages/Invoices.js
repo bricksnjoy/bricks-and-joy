@@ -150,7 +150,7 @@ export default function Invoices() {
       <body>
         <div class="doc-header">
           <div class="brand">
-            <img src="${logoUrl}" alt="Brick's &amp; Joy" onerror="this.style.display='none';document.getElementById('bFb').style.display='block'" />
+            <img src="${logoUrl}" alt="Brick's &amp; Joy" />
             <div id="bFb" style="display:none;font-size:18px;font-weight:800;color:#0d1b2a">Brick's &amp; Joy</div>
             <div class="brand-tag">Official Receipt</div>
           </div>

@@ -1255,7 +1255,7 @@ export default function Reconciliation() {
               <div style={{ display: 'inline-flex', gap: 10, alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', justifyContent: 'center' }}>
                 <label style={{ fontSize: 12, color: '#666', fontWeight: 600 }}>Account</label>
                 <input value={account} onChange={e => setAccount(e.target.value)} list="rec-accts"
-                  style={{ border: '1px solid #ddd', borderRadius: 8, padding: '7px 11px', fontSize: 13, fontFamily: 'inherit', outline: 'none' }} />
+                  style={{ maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', border: '1px solid #ddd', borderRadius: 8, padding: '7px 11px', fontSize: 13, fontFamily: 'inherit', outline: 'none' }} />
                 <datalist id="rec-accts">
                   {[...new Set(history.map(h => h.account).filter(Boolean))].map(a => <option key={a} value={a} />)}
                 </datalist>

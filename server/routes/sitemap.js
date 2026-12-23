@@ -40,7 +40,6 @@ async function build(live) {
       { loc: '/new-arrivals', priority: '0.7', changefreq: 'daily' },
       { loc: '/best-sellers', priority: '0.7', changefreq: 'weekly' },
       { loc: '/sale', priority: '0.7', changefreq: 'daily' },
-      { loc: '/shop-by-age', priority: '0.6', changefreq: 'weekly' },
     )
     // Each campaign that is on (back office → Website → Campaigns)
     const settings = (await db.query('select data from site_settings where id = 1')).rows[0]?.data || {}

@@ -186,8 +186,21 @@ async function withTransaction(fn) {
   }
 }
 
+// Two shoppers at once can still get in each other's way (stock is copied to
+// other tables as it changes). Postgres then stops one of them so the other can
+// finish; nothing of it was saved, so it is simply done again.
+const CLASH = new Set(['40P01', '40001'])
+async function withRetry(fn, tries = 4) {
+  for (let i = 1; ; i++) {
+    try { return await withTransaction(fn) } catch (e) {
+      if (!CLASH.has(e.code) || i >= tries) throw e
+      await new Promise(r => setTimeout(r, 20 * i + Math.random() * 60))
+    }
+  }
+}
+
 module.exports = {
-  pool, query, withTransaction, loadSchema, schema,
+  pool, query, withTransaction, withRetry, loadSchema, schema,
   hasTable, hasColumn, columnsOf, generatedOf, jsonColumnsOf, primaryKeyOf,
   foreignKey, quote, encodeFor,
 }

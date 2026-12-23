@@ -1,5 +1,7 @@
 node_modules
 /build
+# copied from node_modules by scripts/ocr-files.js
+/public/ocr
 
 # Secrets. server/.env holds the database password and every API key.
 .env

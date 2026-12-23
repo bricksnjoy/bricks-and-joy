@@ -172,7 +172,7 @@ export default function Customers() {
       <body>
         <div class="doc-header">
           <div class="brand">
-            <img src="${logoUrl}" alt="Brick's & Joy" onerror="this.style.display='none';document.getElementById('brandFallback').style.display='block'" />
+            <img src="${logoUrl}" alt="Brick's & Joy" />
             <div>
               <div id="brandFallback" class="brand-name" style="display:none">Brick's &amp; Joy</div>
               <div class="brand-tag">Official Receipt</div>

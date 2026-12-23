@@ -549,7 +549,7 @@ export default function Accounting() {
       <body>
         <div class="doc-header">
           <div class="brand">
-            <img src="${logoUrl}" alt="Brick's & Joy" onerror="this.style.display='none';document.getElementById('plBrandFallback').style.display='block'" />
+            <img src="${logoUrl}" alt="Brick's & Joy" />
             <div>
               <div id="plBrandFallback" class="brand-name" style="display:none">Brick's &amp; Joy</div>
               <div class="brand-tag">Toy Company · Maldives</div>

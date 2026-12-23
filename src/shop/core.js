@@ -587,7 +587,6 @@ export function Footer() {
           <a href="/products" onClick={go('/products')}>All toys</a>
           <a href="/new-arrivals" onClick={go('/new-arrivals')}>New arrivals</a>
           <a href="/best-sellers" onClick={go('/best-sellers')}>Best sellers</a>
-          <a href="/shop-by-age" onClick={go('/shop-by-age')}>Shop by age</a>
         </div>
         <div>
           <div className="sh-fh">Policies</div>
@@ -894,10 +893,6 @@ export function ShopStyles() {
     @media(hover:none){ .sh-heart{ opacity:1; } }
 
     /* tiles (age / category) */
-    .sh-tiles{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:14px; }
-    .sh-tile{ border:none; cursor:pointer; border-radius:18px; padding:26px 16px; text-align:center; font-weight:800; font-size:15px; color:#0d1b2a; display:flex; flex-direction:column; align-items:center; gap:8px; transition:transform .14s; }
-    .sh-tile:hover{ transform:translateY(-3px); }
-    .sh-tile .emoji{ font-size:32px; }
 
     /* filters */
     .sh-toolbar{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:18px; }
@@ -1533,6 +1528,7 @@ export function ShopStyles() {
     .co-hint{ font-size:11.5px; color:#8a8278; margin:-4px 0 10px 2px; }
     .co-field input:focus, .co-field select:focus{ border-color:#111; box-shadow:0 0 0 1px #111; }
     .co-field input::placeholder{ color:#a09a90; }
+    .sh input:placeholder-shown{ text-overflow:ellipsis; }
     /* an unfilled required field — a soft amber hint, not an error */
     .co-field input.co-req, .co-field select.co-req{ border-color:#e8c98f; background:#fffdf7; }
     .co-field input.bad, .co-field select.bad{ border-color:#D93025; background:#fff8f7; box-shadow:0 0 0 1px #D93025; }

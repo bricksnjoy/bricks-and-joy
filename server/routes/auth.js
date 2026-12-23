@@ -23,6 +23,21 @@ const tight = rateLimit({
 })
 
 const ok = (res, body) => res.json({ data: body, error: null })
+
+// Nobody's inbox gets filled from our forms: one email of a kind every half
+// minute to the same account, and eight an hour. The one already sent still works.
+const MAILED = new Map()   // kind:account → times sent
+function mayMail(kind, userId) {
+  const k = `${kind}:${userId}`, t = Date.now()
+  const sent = (MAILED.get(k) || []).filter(x => t - x < 60 * 60_000)
+  if (sent.length >= 8 || t - (sent[sent.length - 1] || 0) < 30_000) return false
+  if (MAILED.size > 20_000) MAILED.clear()   // never grows without end
+  MAILED.set(k, [...sent, t])
+  return true
+}
+// Sent after the answer has gone out, never before it: waiting for the email
+// made the answer slower for an address that has an account.
+const later = (what, fn) => { Promise.resolve().then(fn).catch(e => console.error(`[auth] ${what} failed:`, e.message)) }
 const no = (res, status, message) => res.status(status).json({ data: { user: null, session: null }, error: { message, status } })
 
 
@@ -101,7 +116,10 @@ router.post('/signin', signinLimit, async (req, res) => {
 // Always creates a customer. Staff accounts are made on the server with
 // `npm run create-staff`; there is no path to one through the API.
 router.post('/signup', tight, async (req, res) => {
-  const { email, password, data } = req.body || {}
+  const { email, password } = req.body || {}
+  const given = req.body?.data && typeof req.body.data === 'object' ? req.body.data : {}
+  const field = (v, max) => String(typeof v === 'string' ? v : '').trim().slice(0, max)
+  const data = { full_name: field(given.full_name, 120), phone: field(given.phone, 30) }
   // Before looking the address up: answered only for new addresses, this told
   // a stranger which ones were taken
   if (typeof password !== 'string' || password.length < 8) return no(res, 400, 'Password must be at least 8 characters')
@@ -119,8 +137,9 @@ router.post('/signup', tight, async (req, res) => {
   const existing = await auth.findUserByEmail(email)
   if (existing) {
     if (auth.isConfirmed(existing)) {
+      await auth.verifyPassword(null, password)   // takes as long as making an account does
       // Tell the owner of the address, not the person at the form.
-      sendEmail({
+      if (mayMail('have', existing.id)) sendEmail({
         to: existing.email,
         subject: "You already have a Brick's & Joy account",
         text: `Somebody just tried to create an account with this email address.
@@ -130,8 +149,11 @@ You already have one, so nothing has changed. If that was you, sign in as usual 
 If it wasn't you, you can ignore this. Nobody can get into your account from that form.`,
       }).catch(() => {})
     } else {
-      // Never confirmed — so this may well be the owner, trying again.
-      await sendVerification(existing, req)
+      // Never confirmed — so this may well be the owner, trying again. Whoever
+      // typed the address first has proved nothing, and must not leave a
+      // password of theirs behind on it.
+      await auth.renewUnconfirmed(existing.id, password, data)
+      if (mayMail('code', existing.id)) later('confirmation email', () => sendVerification(existing, req))
     }
     return ok(res, { user: null, session: null })
   }
@@ -141,19 +163,19 @@ If it wasn't you, you can ignore this. Nobody can get into your account from tha
     user = await auth.createUser({
       email,
       password,
-      fullName: data?.full_name || null,
+      fullName: data.full_name || null,
       role: 'customer',
-      metadata: data || {},
+      metadata: data,
       confirmed: false,     // until the link in the email comes back
     })
   } catch (e) {
     return no(res, 400, e.message)
   }
 
-  await sendVerification(user, req)
-  // No session. The shop already knows to say "check your email" when none
-  // comes back — it has said so since the move.
-  return ok(res, { user: auth.publicUser(user), session: null })
+  if (mayMail('code', user.id)) later('confirmation email', () => sendVerification(user, req))
+  // No session, and no account in the answer either: that alone would tell a
+  // new address from one already here.
+  return ok(res, { user: null, session: null })
 })
 
 // ── confirming the address ──────────────────────────────────────────────────
@@ -208,6 +230,10 @@ router.post('/verify-code', tight, async (req, res) => {
   const a = Buffer.from(c.code_hash), b = Buffer.from(emailCodeHash(user.id, code))
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return wrong()
   await db.query('delete from email_codes where user_id = $1', [user.id])
+  // The password goes with the code: the one typed by the person who has the email
+  // is the one that counts, whatever was put on the account before.
+  const pw = req.body?.password
+  if (typeof pw === 'string' && pw.length >= 8) await auth.setPassword(user.id, pw)
   await db.query('update app_users set confirmed_at = coalesce(confirmed_at, now()) where id = $1', [user.id])
   const session = await auth.createSession(await auth.findUserById(user.id), req.get('user-agent'))
   return ok(res, { user: session.user, session })
@@ -227,7 +253,7 @@ router.post('/verify', tight, async (req, res) => {
 // whatever the address, for the same reason as signup.
 router.post('/resend', tight, async (req, res) => {
   const user = await auth.findUserByEmail(req.body?.email)
-  if (user && !auth.isConfirmed(user)) await sendVerification(user, req)
+  if (user && !auth.isConfirmed(user) && mayMail('code', user.id)) later('confirmation email', () => sendVerification(user, req))
   return ok(res, {})
 })
 
@@ -259,7 +285,7 @@ router.post('/recover', tight, async (req, res) => {
 
   // Always the same reply, whether or not that address has an account —
   // otherwise this becomes a way to find out who shops here.
-  if (user) {
+  if (user && mayMail('reset', user.id)) later('reset email', async () => {
     const token = await auth.createResetToken(user.id)
     // The address this link points at decides who ends up holding the token,
     // and it arrived in the request — so it is checked against our own origin
@@ -276,7 +302,7 @@ router.post('/recover', tight, async (req, res) => {
              <p><a href="${link}">Choose a new password</a></p>
              <p>The link works for ${auth.RESET_TTL_MINUTES} minutes. If this wasn't you, nothing has changed — you can ignore this email.</p>`,
     })
-  }
+  })
   return ok(res, {})
 })
 
@@ -342,6 +368,12 @@ function readState(state) {
   } catch { return null }
 }
 
+const G_COOKIE = 'bnj_g'
+const cookieOf = (req, name) => {
+  const m = String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`))
+  return m ? m[1] : ''
+}
+
 const googleConfigured = () =>
   Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
 
@@ -363,7 +395,12 @@ router.get('/google', (req, res) => {
   url.searchParams.set('redirect_uri', googleRedirectUri())
   url.searchParams.set('response_type', 'code')
   url.searchParams.set('scope', 'openid email profile')
-  url.searchParams.set('state', signState({ returnTo: safeReturn }))
+  // The same browser has to come back with it. Without this, somebody could send
+  // a half-finished sign-in of their own and have you land in their account.
+  const mine = cookieOf(req, G_COOKIE)
+  const browser = /^[\w-]{20,60}$/.test(mine) ? mine : crypto.randomBytes(24).toString('base64url')
+  res.cookie(G_COOKIE, browser, { httpOnly: true, secure: req.secure, sameSite: 'lax', maxAge: 10 * 60_000, path: '/' })
+  url.searchParams.set('state', signState({ returnTo: safeReturn, b: crypto.createHash('sha256').update(browser).digest('base64url') }))
   url.searchParams.set('prompt', 'select_account')
   res.redirect(url.toString())
 })
@@ -378,6 +415,8 @@ router.get('/google/callback', async (req, res) => {
   const bounce = msg => res.redirect(`${back}${back.includes('?') ? '&' : '?'}auth_error=${encodeURIComponent(msg)}`)
 
   if (!state) return bounce('That sign-in link expired — try again')
+  const browser = cookieOf(req, G_COOKIE)
+  if (!browser || crypto.createHash('sha256').update(browser).digest('base64url') !== state.b) return bounce('That sign-in link expired — try again')
   if (!req.query.code) return bounce('Google did not send a code back')
 
   try {

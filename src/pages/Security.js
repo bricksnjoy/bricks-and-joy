@@ -5,11 +5,10 @@ import StaffAccounts from '../components/StaffAccounts'
 import LoginAlerts from '../components/LoginAlerts'
 import { ShieldCheck, ShieldAlert, RefreshCw, Check, Trash2, Info } from 'lucide-react'
 
-// What the browser's security policy would have blocked.
+// What the browser's security policy blocked.
 //
-// The policy lives in deploy/Caddyfile and is set to Report-Only: browsers work
-// out what it would stop, allow it anyway, and post a note to /api/csp-report,
-// which saves it to the security_reports table. This page is where those notes
+// The policy lives in deploy/Caddyfile. Browsers refuse whatever it does not list
+// and post a note to /api/csp-report, which saves it to the security_reports table. This page is where those notes
 // are read, because a report nobody sees is not worth collecting.
 //
 // It is written for somebody who does not know what a Content-Security-Policy
@@ -154,7 +153,7 @@ export default function Security() {
 
   return (
     <div>
-      <PageHeader title="Security" subtitle="Who can sign in, and what the website's security policy would have blocked" action={refresh} />
+      <PageHeader title="Security" subtitle="Who can sign in, and what the website's security policy blocked" action={refresh} />
 
       <LoginAlerts toast={toast} />
       <StaffAccounts toast={toast} />
@@ -178,11 +177,11 @@ export default function Security() {
               <Info size={16} color="#2f6fc0" style={{ flexShrink: 0, marginTop: 1 }} />
               <div style={{ fontSize: 12.5, color: '#456', lineHeight: 1.65 }}>
                 The website tells every visitor's browser where it is allowed to load things from —
-                our own server, and a short list of services we use. Anything else gets reported here.
+                our own server, and a short list of services we use. Anything else is <strong>blocked</strong> and
+                listed here.
                 <br />
-                Right now this is in <strong>watch mode</strong>: nothing is actually being blocked, so
-                nothing on the site can break. We are collecting a list first. Once this page stays
-                empty through normal use, the policy gets switched on for real.
+                Add-ons in a visitor's own browser cause a few of these now and then. If something on the
+                site stops working and shows up here at the same time, tell whoever looks after the website.
               </div>
             </div>
           </Card>
@@ -237,7 +236,7 @@ export default function Security() {
 
                       <div style={{ fontSize: 12.5, color: '#667', lineHeight: 1.6, marginBottom: 5 }}>
                         {known
-                          ? 'This is our own receipt, invoice, label and report printing. Those windows carry a small script that opens the print dialogue, and the policy counts it. It is expected, and it has to be changed before the policy can be switched on for real — otherwise printing would stop working.'
+                          ? 'This is our own receipt, invoice, label and report printing. An older version of those windows carried a small script. It is no longer needed, and printing works without it.'
                           : rule.why}
                       </div>
 

@@ -228,8 +228,8 @@ export default function App() {
 
   // How many security reports nobody has looked at yet.
   //
-  // The browser security policy runs in report-only mode and files anything it
-  // would have blocked (see src/pages/Security.js). Those reports arrive on
+  // The browser security policy files anything it blocked (see
+  // src/pages/Security.js). Those reports arrive on
   // their own schedule — whenever a visitor happens to trip one — so there is
   // nothing to react to; this asks every few minutes, and on every sign-in.
   //

@@ -105,6 +105,7 @@ step "Building the site"
 # Nothing is lost by dropping them: they are only read by a browser's developer
 # tools, and we debug against the code here, not against the live site.
 as_app rm -rf build.new
+as_app node scripts/ocr-files.js
 as_app nice -n 19 ionice -c 3 env BUILD_PATH=build.new CI=1 GENERATE_SOURCEMAP=false npx react-scripts build
 as_app rm -rf build.old
 [ -d build ] && as_app mv build build.old

@@ -225,8 +225,13 @@ export async function readSlip(file, onProgress) {
   if (isUrl && /\.pdf(\?|$)/i.test(file)) return null            // OCR reads images, not PDFs
   if (!isUrl && !(file.type || '').startsWith('image/')) return null
   const { createWorker } = await import('tesseract.js')
+  // The reader and its English data come from our own site (scripts/ocr-files.js
+  // puts them there), so nothing on a slip page depends on, or trusts, anyone else
+  const home = `${window.location.origin}/ocr/v7`
   const worker = await createWorker('eng', 1, {
-    logger: onProgress ? m => { if (m.status === 'recognizing text') onProgress(m.progress) } : undefined,
+    workerPath: `${home}/worker.min.js`, corePath: home, langPath: home, workerBlobURL: false,
+    // always a function: the reader calls it without looking
+    logger: m => { if (onProgress && m.status === 'recognizing text') onProgress(m.progress) },
   })
   try {
     const { data: { text } } = await worker.recognize(file)

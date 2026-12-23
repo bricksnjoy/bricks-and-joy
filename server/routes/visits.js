@@ -18,17 +18,18 @@ const rateLimit = require('express-rate-limit')
 const db = require('../db')
 const { sendEmail } = require('../lib/mail')
 const traffic = require('../lib/traffic')
+const { visitor: place } = require('../lib/flood')
 
 const router = express.Router()
 
-// A busy visitor sends a note every few seconds at most. This is room for
-// that and not much more.
+// A busy visitor sends a note every few seconds at most, and a mobile network
+// puts many of them behind one address.
 const noteLimit = rateLimit({
-  windowMs: 60 * 1000, max: 120,
+  windowMs: 60 * 1000, max: 600, keyGenerator: place,
   standardHeaders: false, legacyHeaders: false, message: {},
 })
 const errorLimit = rateLimit({
-  windowMs: 60 * 1000, max: 20,
+  windowMs: 60 * 1000, max: 20, keyGenerator: place,
   standardHeaders: false, legacyHeaders: false, message: {},
 })
 

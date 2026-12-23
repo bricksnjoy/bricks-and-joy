@@ -26,6 +26,7 @@
 const express = require('express')
 const rateLimit = require('express-rate-limit')
 const db = require('../db')
+const { visitor } = require('../lib/flood')
 
 const router = express.Router()
 
@@ -33,7 +34,7 @@ const router = express.Router()
 // be found. Two things keep it harmless: a small body limit, and a ceiling on
 // how often one address can post.
 const limit = rateLimit({
-  windowMs: 60 * 1000, max: 30,
+  windowMs: 60 * 1000, max: 30, keyGenerator: visitor,
   standardHeaders: false, legacyHeaders: false,
   message: {},
 })

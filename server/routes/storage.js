@@ -26,6 +26,7 @@ const r2 = require('../lib/r2')
 const pictures = require('../lib/pictures')
 const { sniff } = require('../lib/filetype')
 const db = require('../db')
+const { visitor } = require('../lib/flood')
 
 const router = express.Router()
 
@@ -54,7 +55,8 @@ const pickUpload = (req, res, next) =>
 // An open upload endpoint is an invitation to fill someone else's bucket, so
 // anonymous callers get a modest allowance.
 const anonLimit = rateLimit({
-  windowMs: 10 * 60 * 1000, max: 20,
+  // enough for a lot of slips from one mobile network's shared address
+  windowMs: 10 * 60 * 1000, max: Number(process.env.UPLOADS_PER_10MIN || 60), keyGenerator: visitor,
   standardHeaders: true, legacyHeaders: false,
   skip: req => req.auth?.role === 'staff',
   message: { data: null, error: { message: 'Too many uploads — try again shortly' } },
@@ -147,6 +149,10 @@ function loadSharp() {
   return sharpLib
 }
 const making = new Map() // thumb key -> promise, so ten shoppers at once make it once
+// A picture can be tiny to send and gigantic to open. Bigger than any phone's
+// photo is not opened at all.
+const MAX_PIXELS = 60_000_000
+const keyOf = raw => { try { return decodeURIComponent(raw) } catch { return '' } }
 async function thumbOf(key, w) {
   if (/^w\d+-/.test(key)) return null   // never a copy of a copy
   const tkey = pictures.thumbKey(key, w)
@@ -160,7 +166,7 @@ async function thumbOf(key, w) {
       if (!/^image\//.test(obj.ContentType || '')) return null
       const chunks = []
       for await (const c of obj.Body) chunks.push(c)
-      const out = await sharp(Buffer.concat(chunks), { failOn: 'none' }).rotate()
+      const out = await sharp(Buffer.concat(chunks), { failOn: 'none', limitInputPixels: MAX_PIXELS }).rotate()
         .resize({ width: w, height: w, fit: 'inside', withoutEnlargement: true })
         .webp({ quality: 82 }).toBuffer()
       await r2.put(tkey, out, 'image/webp')
@@ -175,7 +181,7 @@ router.get('/:bucket/:key', async (req, res) => {
   if (!r2.configured()) return res.status(503).end()
   if (req.params.bucket !== r2.BUCKET()) return res.status(404).end()
 
-  let key = decodeURIComponent(req.params.key)
+  let key = keyOf(req.params.key)
   if (!r2.isSafeKey(key)) return res.status(400).end()
 
   try {
@@ -226,7 +232,7 @@ router.delete('/:bucket/:key', async (req, res) => {
   if (req.auth?.role !== 'staff') return fail(res, 403, 'Staff only')
   if (req.params.bucket !== r2.BUCKET()) return fail(res, 404, 'No such bucket')
 
-  const key = decodeURIComponent(req.params.key)
+  const key = keyOf(req.params.key)
   if (!r2.isSafeKey(key)) return fail(res, 400, 'Bad file name')
 
   try {
@@ -255,6 +261,7 @@ router.use((err, _req, res, _next) => {
   }
   console.error('[storage]', err?.message || err)
   if (res.headersSent) return res.end()
+  if (err?.status >= 400 && err.status < 500) return fail(res, err.status, 'That file address is not valid')
   return fail(res, 500, 'Upload failed')
 })
 

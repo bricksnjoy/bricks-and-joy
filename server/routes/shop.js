@@ -28,20 +28,25 @@ const db = require('../db')
 const r2 = require('../lib/r2')
 const { notifyShopper, SITE } = require('../lib/orderMail')
 const loyalty = require('../lib/loyalty')
+const { visitor } = require('../lib/flood')
 
 const router = express.Router()
 
-// Placing orders is cheap to try and expensive to clean up after, so a single
-// visitor gets a handful an hour. A real shopper places one.
+// Placing orders is cheap to try and expensive to clean up after, so one address
+// gets only so many an hour. Not a handful: a mobile network puts many customers
+// behind the same address, and on a busy day 15 turned real shoppers away. An
+// order that was refused (sold out, a missing detail) doesn't count.
 const placeLimit = rateLimit({
-  windowMs: 60 * 60 * 1000, max: Number(process.env.CHECKOUT_PER_HOUR || 15),
+  windowMs: 60 * 60 * 1000, max: Number(process.env.CHECKOUT_PER_HOUR || 60),
+  keyGenerator: visitor, skipFailedRequests: true,
   standardHeaders: true, legacyHeaders: false,
   message: { data: null, error: { message: 'Too many orders from here — please try again later or message us on WhatsApp' } },
 })
 
 // Trying codes one after another is how a private code gets found.
 const couponLimit = rateLimit({
-  windowMs: 10 * 60 * 1000, max: Number(process.env.COUPON_TRIES_PER_10MIN || 20),
+  windowMs: 10 * 60 * 1000, max: Number(process.env.COUPON_TRIES_PER_10MIN || 40),
+  keyGenerator: visitor,
   standardHeaders: true, legacyHeaders: false,
   message: { data: null, error: { message: 'Too many codes tried — please wait a few minutes' } },
 })
@@ -113,7 +118,8 @@ async function newInvoice(client) {
 async function checkSlip(url) {
   const s = typeof url === 'string' ? url.trim() : ''
   if (!s) throw new Refusal('Please attach your transfer slip first')
-  const key = decodeURIComponent(s.split('?')[0].split('/').pop() || '')
+  let key = ''
+  try { key = decodeURIComponent(s.split('?')[0].split('/').pop() || '') } catch { /* refused below */ }
   if (!SLIP_KEY.test(key) || r2.publicUrl(key) !== s) throw new Refusal('Please attach your transfer slip again')
   if (r2.configured()) {
     let there = false
@@ -149,6 +155,9 @@ function readSlipUrls(b) {
 // two payments.
 async function slipsUnused(client, urls) {
   if (!urls.length) return
+  // One order at a time per slip: sent on ten orders in the same instant, each
+  // would look before any of the others had been saved
+  for (const u of [...urls].sort()) await client.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [u])
   const q = db.hasTable('order_slips')
     ? 'select 1 from orders where transfer_slip_url = any($1) union all select 1 from order_slips where url = any($1) limit 1'
     : 'select 1 from orders where transfer_slip_url = any($1) limit 1'
@@ -237,11 +246,14 @@ router.post('/coupon', couponLimit, async (req, res) => {
 })
 
 async function priceCart(client, items, lock = false) {
+  // The rows are locked in one fixed order. Two carts with the same two toys the
+  // other way round would otherwise each hold what the other is waiting for.
   const ids = items.map(i => i.id)
   const { rows } = await client.query(
     lock
       ? `select p.id, p.name, p.stock_qty, p.sell_price, p.sale_price from products p
-          where p.id = any($1::uuid[]) and coalesce(p.discontinued, false) = false for update`
+          where p.id = any($1::uuid[]) and coalesce(p.discontinued, false) = false
+          order by p.id for update`
       : 'select id, name, stock_qty, sell_price, sale_price from shop_products where id = any($1::uuid[])',
     [ids]
   )
@@ -316,7 +328,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
     const reviewUntil = new Date(Date.now() + REVIEW_HOURS * 3600 * 1000)
     const wrapFee = o.giftWrap ? Math.max(0, num(conf.gift_wrap_fee ?? GIFT_WRAP_FEE_DEFAULT)) : 0
 
-    const run = once(attemptKey, () => db.withTransaction(async client => {
+    const run = once(attemptKey, () => db.withRetry(async client => {
       await slipsUnused(client, slipUrls)
       const { lines, subtotal } = await priceCart(client, o.items, true)
       // The toys leave the shelf as the order is placed (the rows are locked, so
@@ -355,6 +367,10 @@ router.post('/checkout', placeLimit, async (req, res) => {
         o.giftWrap ? (wrapFee > 0 ? `Gift wrap +${money(wrapFee)}` : 'Gift wrap (free)') : '',
         o.giftWrap && o.giftNote ? `Wrapping: ${o.giftNote}` : '',
         `Delivery: ${boat ? 'Boat' : 'Within Malé area'} — free`,
+        // The order keeps its own address. The customer's record only has the
+        // latest one, so a second order (a gift, say) used to change where the
+        // first one was going.
+        !boat ? `Address: ${addr}` : '',
         applied ? `Coupon ${applied} −${money(couponOff)}` : '',
         joy.vouchers.length ? `Joy Club voucher${joy.vouchers.length > 1 ? 's' : ''} ${joy.vouchers.map(v => v.code).join(', ')} −${money(joy.discount)}` : '',
         `Amount to pay ${money(total)}`,
@@ -392,14 +408,19 @@ router.post('/checkout', placeLimit, async (req, res) => {
           cols.map(c => cust[c])
         )
       } else if (known) {
-        // Keep their name and phone as they are; refresh where this order is going,
-        // and add an email or news opt-in only if they gave one now.
+        // Keep their name and phone as they are and refresh where this order is
+        // going. Anybody can type somebody else's number, so an email already on
+        // the record is never replaced from here.
         const sets = [], vals = []
         const add = (col, v) => { if (db.hasColumn('customers', col)) { vals.push(v); sets.push(`${db.quote(col)} = $${vals.length}`) } }
         add('address', addr)
         if (!boat) add('landmark', o.landmark || null)
-        if (o.email) add('email', o.email)
-        if (o.news && o.email) add('news_opt_in', true)
+        if (o.email) {
+          vals.push(o.email)
+          const n = `$${vals.length}::text`
+          if (o.news && db.hasColumn('customers', 'news_opt_in')) sets.push(`news_opt_in = coalesce(news_opt_in, false) or coalesce(nullif(email, ''), ${n}) = ${n}`)
+          sets.push(`email = coalesce(nullif(email, ''), ${n})`)
+        }
         if (sets.length) await client.query(`update customers set ${sets.join(', ')} where id = $${vals.length + 1}`, [...vals, known])
       } else {
         await insert(client, 'customers', { ...cust, notes: `Website order ${invoice}` })
@@ -488,7 +509,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
 
 const SLIP_LINK_DAYS = 14
 const slipLimit = rateLimit({
-  windowMs: 10 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false,
+  windowMs: 10 * 60 * 1000, max: 60, keyGenerator: visitor, standardHeaders: true, legacyHeaders: false,
   message: { data: null, error: { message: 'Too many tries — please wait a few minutes' } },
 })
 const fail = (res, e, what) => {
@@ -511,8 +532,10 @@ async function invoiceFacts(client, invoice) {
   return {
     rows,
     facts: {
-      invoice, total, name: head.c_name || head.customer_name,
-      email: head.c_email || noteEmail || null, phone: head.c_phone || null,
+      // What this order was placed with comes first: the customer record may have
+      // been matched by phone number alone
+      invoice, total, name: head.customer_name || head.c_name,
+      email: noteEmail || head.c_email || null, phone: head.c_phone || null,
       date: head.order_date instanceof Date ? head.order_date.toISOString().slice(0, 10) : head.order_date,
       method: head.payment_method === 'Cash' ? 'Cash on delivery' : (head.payment_method || 'Bank transfer'),
       lines: live.map(r => ({ name: r.product_name, qty: r.qty, price: num(r.unit_price), line: round2(num(r.total_price) - num(r.discount)) })),
@@ -806,7 +829,7 @@ async function expireStaleReviews() {
 // fetched, never anything on a private network, and only pictures come back.
 const dns = require('dns').promises
 const net = require('net')
-const imgLimit = rateLimit({ windowMs: 60 * 1000, max: Number(process.env.IMG_PROXY_PER_MIN || 240), standardHeaders: true, legacyHeaders: false })
+const imgLimit = rateLimit({ windowMs: 60 * 1000, max: Number(process.env.IMG_PROXY_PER_MIN || 240), keyGenerator: visitor, standardHeaders: true, legacyHeaders: false })
 const privateIp = ip => {
   if (net.isIPv4(ip)) {
     const [a, b] = ip.split('.').map(Number)
