@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { PageHeader, Card, Button, Input, Select, Spinner, useToast, Toasts, Badge } from '../components/UI'
-import { DEFAULT_SETTINGS, mergeSettings } from '../shop/core'
+import { DEFAULT_SETTINGS, mergeSettings, settingsToStore } from '../shop/core'
 import {
   Globe, ExternalLink, Copy, Check, Eye, ShoppingBag, Baby, Grid3x3, ShoppingCart,
   Settings2, Ticket, Plus, Trash2, Rocket, EyeOff, MessageSquare, FileText, ChevronUp, ChevronDown
@@ -25,6 +25,7 @@ export default function Storefront() {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://bricksandjoy.com'
   const [tab, setTab] = useState('preview')
   const [settings, setSettings] = useState(DEFAULT_SETTINGS)
+  const opened = useRef(DEFAULT_SETTINGS)   // as last read or saved, to tell what was changed here
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [copied, setCopied] = useState('')
@@ -37,7 +38,8 @@ export default function Storefront() {
   async function load() {
     setLoading(true)
     const { data } = await supabase.from('site_settings').select('data').eq('id', 1).single()
-    setSettings(mergeSettings(data?.data))
+    opened.current = mergeSettings(data?.data)
+    setSettings(opened.current)
     setLoading(false)
   }
   async function loadCoupons() {
@@ -46,9 +48,11 @@ export default function Storefront() {
   }
   async function saveSettings(next = settings, quiet = false) {
     setSaving(true)
-    const { error } = await supabase.from('site_settings').upsert({ id: 1, data: next, updated_at: new Date().toISOString() }, { onConflict: 'id' })
+    const latest = await supabase.from('site_settings').select('data').eq('id', 1).single()
+    const { error } = latest.error ? latest : await supabase.from('site_settings').upsert({ id: 1, data: settingsToStore(latest.data?.data, opened.current, next), updated_at: new Date().toISOString() }, { onConflict: 'id' })
     setSaving(false)
     if (error) { toast.error('Failed to save: ' + error.message); return false }
+    opened.current = next
     if (!quiet) toast.success('Website updated!')
     return true
   }

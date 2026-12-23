@@ -1944,13 +1944,11 @@ create table if not exists usd_movements (
 );
 create index if not exists usd_movements_date_idx on usd_movements(occurred_on desc);
 
--- Contact details and slogan for the website, Dec 2026. Editable afterwards in
--- the back office -> Website.
-update site_settings set data = data || jsonb_build_object(
-    'instagram', 'https://www.instagram.com/bricksandjoy.mv/',
-    'facebook',  'https://www.facebook.com/profile.php?id=61591379162520',
-    'slogan',    'Creating joy, one brick at a time',
-    'business',  coalesce(data->'business', '{}'::jsonb) || '{"phone": "+960 999 8378"}'::jsonb)
-  where id = 1
-    and not exists (select 1 from schema_once where name = 'contact_details_2026_12');
-insert into schema_once (name) values ('contact_details_2026_12') on conflict do nothing;
+-- Contact details for the website, Dec 2026. Fills in only what was never set
+-- (the bare instagram.com is the old placeholder), so anything typed in the back
+-- office -> Website stays as it is.
+update site_settings set data = data
+    || case when coalesce(data->>'instagram', '') ~* '^https?://(www\.)?instagram\.com/?$' then '{"instagram": "https://www.instagram.com/bricksandjoy.mv/"}'::jsonb else '{}'::jsonb end
+    || case when data ? 'facebook' then '{}'::jsonb else '{"facebook": "https://www.facebook.com/profile.php?id=61591379162520"}'::jsonb end
+    || jsonb_build_object('business', '{"phone": "+960 999 8378"}'::jsonb || coalesce(data->'business', '{}'::jsonb))
+  where id = 1;

@@ -12,6 +12,7 @@ export const BANK = { name: 'BRICKS & JOY', account: '7770000257209' }
 export const INSTAGRAM = 'https://www.instagram.com/bricksandjoy.mv/'
 export const FACEBOOK = 'https://www.facebook.com/profile.php?id=61591379162520'
 export const HANDLE = 'bricksandjoy.mv'            // our name on both
+export const PHONE = '+960 999 8378'
 // Only a real profile address, never the bare site
 export const instagramOf = s => (/^https:\/\/(www\.)?instagram\.com\/[^/?#]+/i.test(s?.instagram || '') ? s.instagram : '')
 export const facebookOf = s => (/^https:\/\/([a-z]+\.)?facebook\.com\/[^/?#]+/i.test(s?.facebook || '') ? s.facebook : '')
@@ -100,7 +101,25 @@ const heroCarFix = c => {
   out.bg = OLD_BACKGROUNDS[out.bg] || out.bg
   return out
 }
-export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars.map(heroCarFix) : DEFAULT_SETTINGS.hero_cars), hero_slides: (Array.isArray(d?.hero_slides) && d.hero_slides.length ? d.hero_slides : DEFAULT_SETTINGS.hero_slides), home_text: { ...DEFAULT_SETTINGS.home_text, ...(d?.home_text || {}) }, business: { ...(d?.business || {}) }, policies: { ...(d?.policies || {}) } })
+export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars.map(heroCarFix) : DEFAULT_SETTINGS.hero_cars), hero_slides: (Array.isArray(d?.hero_slides) && d.hero_slides.length ? d.hero_slides : DEFAULT_SETTINGS.hero_slides), home_text: { ...DEFAULT_SETTINGS.home_text, ...(d?.home_text || {}) }, business: { phone: PHONE, ...(d?.business || {}) }, policies: { ...(d?.policies || {}) },
+  // the address of instagram itself is an old placeholder, not a choice
+  instagram: /^https?:\/\/(www\.)?instagram\.com\/?$/i.test(d?.instagram || '') ? INSTAGRAM : d?.instagram ?? INSTAGRAM })
+
+// What to store when the Website page is saved: only the parts changed on that
+// page since it was opened, laid over what is stored now. Saving the page's whole
+// copy put back old values for anything changed elsewhere in the meantime.
+const PARTS = ['business', 'policies', 'home_text']
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+export function settingsToStore(stored, opened, now) {
+  const out = { ...(stored || {}) }
+  for (const k of Object.keys(now)) {
+    if (same(now[k], opened[k])) continue
+    if (!PARTS.includes(k)) { out[k] = now[k]; continue }
+    out[k] = { ...(out[k] || {}) }
+    for (const j of Object.keys(now[k] || {})) if (!same(now[k][j], opened[k]?.[j])) out[k][j] = now[k][j]
+  }
+  return out
+}
 
 // Products looked at lately, newest first
 const RECENT_KEY = 'bnj_recent'
