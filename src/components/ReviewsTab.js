@@ -3,7 +3,7 @@
 // Nothing reaches the shop until it is published here.
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { Check, Copy, ExternalLink, Eye, EyeOff, Link2, MessageSquare, Star, Trash2, UserPlus, X } from 'lucide-react'
+import { Check, Copy, ExternalLink, Eye, EyeOff, Image as ImageIcon, Link2, MessageSquare, Star, Trash2, UserPlus, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { Badge, Button, Card, Input, Modal } from './UI'
 import { picsOf } from '../shop/reviews'
@@ -58,6 +58,27 @@ export default function ReviewsTab({ toast, origin }) {
   const messageOf = l => `Hi${l.customer_name ? ' ' + l.customer_name.split(/\s+/)[0] : ''}! Thank you for shopping with Bricks & Joy 🧡 We'd love to hear what you think of your ${nameOf(l.product_id)}. Tap here to leave a review: ${urlOf(l)}`
   const copy = (t, key) => navigator.clipboard?.writeText(t).then(() => { setCopied(key); setTimeout(() => setCopied(''), 1600) })
     .catch(() => toast.error('Could not copy. Press and hold the link to copy it'))
+
+  // Chat apps decide for themselves whether a link shows its picture, so the
+  // picture can also be copied and pasted into the chat like any other. Handed to
+  // the clipboard as a promise: an iPhone only allows it straight from the tap.
+  async function copyPicture(l) {
+    const src = `/share/${l.product_id}.jpg`
+    const png = async () => {
+      const r = await fetch(src)
+      if (!r.ok) throw new Error('no picture')
+      const img = await createImageBitmap(await r.blob())
+      const c = document.createElement('canvas')
+      c.width = img.width; c.height = img.height
+      c.getContext('2d').drawImage(img, 0, 0)
+      return new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('no picture'))), 'image/png'))
+    }
+    try {
+      await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': png() })])
+      setCopied('p' + l.token); setTimeout(() => setCopied(''), 1600)
+      toast.success('Picture copied. Paste it in the chat')
+    } catch { toast.error('Could not copy the picture on this device') }
+  }
 
   async function make() {
     if (!picked) { toast.error('Pick the toy first'); return }
@@ -200,6 +221,7 @@ export default function ReviewsTab({ toast, origin }) {
                     <div style={{ fontSize: 12, color: '#77706a', wordBreak: 'break-all', userSelect: 'all' }}>{urlOf(l)}</div>
                   </div>
                   <Button size="sm" onClick={() => copy(messageOf(l), 'm' + l.token)}>{copied === 'm' + l.token ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy message</>}</Button>
+                  <Button variant="ghost" size="sm" onClick={() => copyPicture(l)}>{copied === 'p' + l.token ? <><Check size={13} /> Copied</> : <><ImageIcon size={13} /> Copy picture</>}</Button>
                   <Button variant="ghost" size="sm" onClick={() => copy(urlOf(l), l.token)}>{copied === l.token ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy link</>}</Button>
                   <Button variant="danger" size="sm" title="Delete" aria-label="Delete this link" onClick={() => delLink(l)}><Trash2 size={13} /></Button>
                 </div>

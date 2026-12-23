@@ -136,6 +136,7 @@ app.use('/api', (err, _req, res, _next) => {
 // engine has to be allowed to fetch a page to read that it must not list it.
 app.use(/^(?!\/api\/).*/, flood.limiter(60 * 1000, perMinute * 2))
 app.use('/backoffice', (_req, res, next) => { res.set('X-Robots-Tag', 'noindex, nofollow'); next() })
+app.get('/share/:id.jpg', require('./routes/shareImage').image)
 app.get('/sitemap.xml', require('./routes/sitemap').sitemap)
 
 // ── the site itself ─────────────────────────────────────────────────────────

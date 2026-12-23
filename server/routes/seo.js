@@ -23,6 +23,7 @@
 const fs = require('fs')
 const path = require('path')
 const db = require('../db')
+const { shareUrl, WIDTH, HEIGHT } = require('./shareImage')
 
 const SITE = () => (process.env.PUBLIC_SITE_URL || 'https://bricksandjoy.com').replace(/\/+$/, '')
 const NAME = 'Bricks & Joy'
@@ -143,14 +144,14 @@ async function product(id) {
     },
   }
   if (num(p.review_count) > 0) data.aggregateRating = { '@type': 'AggregateRating', ratingValue: num(p.avg_rating), reviewCount: num(p.review_count) }
-  return { title: p.name, desc, image: photos[0], data }
+  return { title: p.name, desc, image: photos[0], preview: shareUrl(site, p.id, p.photo_url), data }
 }
 
 // The toy a review link is about, so the link shows its picture when it is sent
 async function reviewToy(token) {
   if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null
   return (await db.query(
-    `select p.name, p.photo_url from review_requests r join products p on p.id = r.product_id where r.token = $1`, [token])).rows[0] || null
+    `select p.id, p.name, p.photo_url from review_requests r join products p on p.id = r.product_id where r.token = $1`, [token])).rows[0] || null
 }
 
 // Swap the contents of a tag that index.html already has, or leave it alone
@@ -170,7 +171,7 @@ async function render(req, file) {
 
   const s = await readSettings()
   const graph = [store(s), website()]
-  let title = null, desc = null, image = null, share = null
+  let title = null, desc = null, image = null, share = null, preview = null
 
   // Whether or not the shop is live: these links are sent by hand
   if (url === '/review') {
@@ -178,7 +179,8 @@ async function render(req, file) {
     if (toy) {
       title = `How do you like your ${toy.name}?`
       desc = 'Tap to leave a review. It only takes a minute.'
-      image = absUrl(toy.photo_url)
+      preview = shareUrl(SITE(), toy.id, toy.photo_url)
+      image = preview || absUrl(toy.photo_url)
       // Instagram and Facebook read the page again at og:url, so it has to keep
       // the token or the picture is lost
       share = `${SITE()}/review?t=${req.query.t}`
@@ -189,7 +191,7 @@ async function render(req, file) {
     const toy = url.match(/^\/product\/([^/]+)$/)
     if (toy) {
       const p = await product(toy[1])
-      if (p) { title = p.title; desc = p.desc; image = p.image; graph.push(p.data) }
+      if (p) { title = p.title; desc = p.desc; preview = p.preview; image = preview || p.image; graph.push(p.data) }
     } else if (url === '/products' && typeof req.query.cat === 'string' && req.query.cat) {
       title = req.query.cat
       desc = `Shop our ${req.query.cat} collection — building sets & gifts delivered across the Maldives.`
@@ -209,11 +211,14 @@ async function render(req, file) {
     html = setMeta(html, 'property', 'og:description', short(desc))
   }
   if (image) html = setMeta(html, 'property', 'og:image', image)
+  // With its size given, the picture shows the very first time a link is sent
+  const size = preview ? `<meta property="og:image:type" content="image/jpeg" /><meta property="og:image:width" content="${WIDTH}" /><meta property="og:image:height" content="${HEIGHT}" />` : ''
   const canonical = `${SITE()}${url === '/' ? '/' : url}${url === '/products' && typeof req.query.cat === 'string' && req.query.cat ? `?cat=${encodeURIComponent(req.query.cat)}`
     : url === '/products' && typeof req.query.sale === 'string' && req.query.sale ? `?sale=${encodeURIComponent(req.query.sale)}` : ''}`
   const head = `<link rel="canonical" href="${esc(canonical)}" />`
     + `<meta property="og:site_name" content="${esc(NAME)}" />`
     + `<meta property="og:url" content="${esc(share || canonical)}" />`
+    + size
     + ld({ '@context': 'https://schema.org', '@graph': graph })
   return html.replace('</head>', head + '</head>')
 }
