@@ -92,15 +92,24 @@ async function settings() {
 
 // The coupon, asked of the same database function the shop has always used,
 // but with the subtotal the server worked out. Returns the discount in MVR.
-async function couponDiscount(client, code, subtotal) {
-  if (!code) return { discount: 0, applied: null }
+// A code can be for the dearer toys only (min_item_price): then it is worked out
+// on those lines alone, and `covers` says which ones so the discount is recorded
+// against them.
+const everyLine = () => true
+async function couponDiscount(client, code, lines, subtotal) {
+  if (!code) return { discount: 0, applied: null, covers: everyLine }
   const { rows } = await client.query('select * from validate_coupon($1, $2)', [code, subtotal])
   const row = rows[0]
   if (!row || !row.valid) throw new Refusal(row?.message ? `Discount code: ${row.message}` : 'That discount code is not valid')
+  const c = await client.query('select min_item_price from coupons where lower(code) = lower(trim($1)) limit 1', [code])
+  const floor = Math.max(0, num(c.rows[0]?.min_item_price))
+  const covers = l => l.price >= floor
+  const base = round2(lines.filter(covers).reduce((s, l) => s + l.line, 0))
+  if (!(base > 0)) throw new Refusal(`Discount code: This code is for toys of MVR ${floor.toLocaleString('en-US')} and above`)
   const value = Math.max(0, num(row.discount_value))
-  const raw = row.discount_type === 'percent' ? subtotal * Math.min(value, 100) / 100 : value
-  const discount = round2(Math.min(subtotal, raw))
-  return { discount, applied: code.toUpperCase() }
+  const raw = row.discount_type === 'percent' ? base * Math.min(value, 100) / 100 : value
+  const discount = round2(Math.min(base, raw))
+  return { discount, applied: code.toUpperCase(), covers }
 }
 
 async function newInvoice(client) {
@@ -235,8 +244,8 @@ router.post('/coupon', couponLimit, async (req, res) => {
     const code = text(req.body?.code, 60)
     if (!code) throw new Refusal('Enter a code')
     const items = readOrder({ ...req.body, name: 'x', phone: '000000', via: 'male', island: ISLANDS[0], address: 'x', payMethod: 'cash' }).items
-    const { subtotal } = await priceCart(db, items)
-    const { discount, applied } = await couponDiscount(db, code, subtotal)
+    const { lines, subtotal } = await priceCart(db, items)
+    const { discount, applied } = await couponDiscount(db, code, lines, subtotal)
     res.json({ data: { code: applied, discount, subtotal }, error: null })
   } catch (e) {
     if (e instanceof Refusal) return res.status(e.status).json({ data: null, error: { message: e.message } })
@@ -335,7 +344,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
       // two shoppers cannot both take the last one). They go back if the order is
       // cancelled or deleted.
       for (const l of lines) await client.query('select * from adjust_stock($1::uuid, $2::int)', [l.id, -l.qty])
-      const { discount: couponOff, applied } = await couponDiscount(client, o.coupon, subtotal)
+      const { discount: couponOff, applied, covers } = await couponDiscount(client, o.coupon, lines, subtotal)
       // Joy Club vouchers come off the toys, like a coupon, and are held by the
       // order until it is delivered (or given back if it is cancelled)
       const joy = await loyalty.voucherDiscount(client, { userId: user, role, codes: o.vouchers, subtotal, couponApplied: !!applied })
@@ -426,12 +435,13 @@ router.post('/checkout', placeLimit, async (req, res) => {
         await insert(client, 'customers', { ...cust, notes: `Website order ${invoice}` })
       }
 
-      // One row per toy, the discount shared out by value.
+      // One row per toy, the discount shared out by value among the toys it is for.
       let given = 0
+      const shared = round2(lines.filter(covers).reduce((s, l) => s + l.line, 0))
+      const lastOne = lines.map(covers).lastIndexOf(true)
       for (let i = 0; i < lines.length; i++) {
         const l = lines[i]
-        const last = i === lines.length - 1
-        const share = last ? round2(discount - given) : round2(subtotal > 0 ? discount * (l.line / subtotal) : 0)
+        const share = !covers(l) ? 0 : i === lastOne ? round2(discount - given) : round2(shared > 0 ? discount * (l.line / shared) : 0)
         given = round2(given + share)
         await insert(client, 'orders', {
           customer_id: customerId, customer_name: o.name,

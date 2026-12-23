@@ -21,6 +21,9 @@ const TABS = [
   { key: 'reviews', label: 'Reviews', icon: MessageSquare },
 ]
 
+const NO_COUPON = { code: '', discount_type: 'percent', discount_value: '', min_order: '', min_item_price: '', starts_on: '', expires_on: '' }
+const dmy = d => String(d).slice(0, 10).split('-').reverse().join('/')
+
 export default function Storefront() {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://bricksandjoy.com'
   const [tab, setTab] = useState('preview')
@@ -30,7 +33,7 @@ export default function Storefront() {
   const [saving, setSaving] = useState(false)
   const [copied, setCopied] = useState('')
   const [coupons, setCoupons] = useState([])
-  const [cForm, setCForm] = useState({ code: '', discount_type: 'percent', discount_value: '', min_order: '', expires_on: '' })
+  const [cForm, setCForm] = useState(NO_COUPON)
   const toast = useToast()
 
   useEffect(() => { load(); loadCoupons() }, [])
@@ -81,13 +84,25 @@ export default function Storefront() {
     const payload = {
       code: cForm.code.trim().toUpperCase(), discount_type: cForm.discount_type,
       discount_value: parseFloat(cForm.discount_value) || 0,
-      min_order: parseFloat(cForm.min_order) || 0, expires_on: cForm.expires_on || null, active: true,
+      min_order: parseFloat(cForm.min_order) || 0, min_item_price: parseFloat(cForm.min_item_price) || 0,
+      starts_on: cForm.starts_on || null, expires_on: cForm.expires_on || null,
     }
-    const { error } = await supabase.from('coupons').insert(payload)
+    if (payload.starts_on && payload.expires_on && payload.starts_on > payload.expires_on) { toast.error('The start date is after the end date'); return }
+    const { error } = cForm.id
+      ? await supabase.from('coupons').update(payload).eq('id', cForm.id)
+      : await supabase.from('coupons').insert({ ...payload, active: true })
     if (error) { toast.error(/duplicate/i.test(error.message) ? 'That code already exists' : 'Failed: ' + error.message); return }
-    toast.success('Coupon created!')
-    setCForm({ code: '', discount_type: 'percent', discount_value: '', min_order: '', expires_on: '' })
+    toast.success(cForm.id ? 'Coupon saved!' : 'Coupon created!')
+    setCForm(NO_COUPON)
     loadCoupons()
+  }
+  function editCoupon(c) {
+    setCForm({
+      id: c.id, code: c.code, discount_type: c.discount_type || 'percent', discount_value: String(Number(c.discount_value) || ''),
+      min_order: Number(c.min_order) > 0 ? String(Number(c.min_order)) : '', min_item_price: Number(c.min_item_price) > 0 ? String(Number(c.min_item_price)) : '',
+      starts_on: (c.starts_on || '').slice(0, 10), expires_on: (c.expires_on || '').slice(0, 10),
+    })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   async function toggleCoupon(c) { await supabase.from('coupons').update({ active: !c.active }).eq('id', c.id); loadCoupons() }
   async function delCoupon(c) { if (!window.confirm(`Delete coupon ${c.code}?`)) return; await supabase.from('coupons').delete().eq('id', c.id); loadCoupons() }
@@ -275,14 +290,17 @@ export default function Storefront() {
       ) : tab === 'coupons' ? (
         <>
           <Card style={{ marginBottom: 16 }}>
-            <h3 style={{ fontSize: 14, fontWeight: 700, margin: '0 0 14px' }}>Create a coupon</h3>
+            <h3 style={{ fontSize: 14, fontWeight: 700, margin: '0 0 14px' }}>{cForm.id ? `Edit ${cForm.code}` : 'Create a coupon'}</h3>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
               <Input label="Code" value={cForm.code} onChange={e => setCForm(f => ({ ...f, code: e.target.value.toUpperCase() }))} placeholder="WELCOME10" style={{ width: 150 }} />
               <Select label="Type" value={cForm.discount_type} onChange={e => setCForm(f => ({ ...f, discount_type: e.target.value }))} options={[{ value: 'percent', label: '% off' }, { value: 'amount', label: 'MVR off' }]} style={{ width: 120 }} />
               <Input label="Value" type="number" value={cForm.discount_value} onChange={e => setCForm(f => ({ ...f, discount_value: e.target.value }))} placeholder={cForm.discount_type === 'percent' ? '10' : '50'} style={{ width: 100 }} />
               <Input label="Min order (MVR)" type="number" value={cForm.min_order} onChange={e => setCForm(f => ({ ...f, min_order: e.target.value }))} placeholder="0" style={{ width: 130 }} />
-              <Input label="Expires (optional)" type="date" value={cForm.expires_on} onChange={e => setCForm(f => ({ ...f, expires_on: e.target.value }))} style={{ width: 160 }} />
-              <Button onClick={addCoupon}><Plus size={14} /> Add</Button>
+              <Input label="Only toys from (MVR)" type="number" value={cForm.min_item_price} onChange={e => setCForm(f => ({ ...f, min_item_price: e.target.value }))} placeholder="Any price" style={{ width: 160 }} />
+              <Input label="Starts (optional)" type="date" value={cForm.starts_on} onChange={e => setCForm(f => ({ ...f, starts_on: e.target.value }))} style={{ width: 160 }} />
+              <Input label="Last day (optional)" type="date" value={cForm.expires_on} onChange={e => setCForm(f => ({ ...f, expires_on: e.target.value }))} style={{ width: 160 }} />
+              <Button onClick={addCoupon}>{cForm.id ? 'Save' : <><Plus size={14} /> Add</>}</Button>
+              {cForm.id && <Button variant="ghost" onClick={() => setCForm(NO_COUPON)}>Cancel</Button>}
             </div>
           </Card>
           <Card>
@@ -291,13 +309,15 @@ export default function Storefront() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {coupons.map(c => {
                   const expired = c.expires_on && c.expires_on < localToday()
+                  const waiting = c.starts_on && c.starts_on > localToday()
                   return (
                     <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 14px', border: '1px solid #eee', borderRadius: 11, flexWrap: 'wrap' }}>
                       <span style={{ fontWeight: 800, fontFamily: 'monospace', fontSize: 14, letterSpacing: '0.5px' }}>{c.code}</span>
-                      <span style={{ fontSize: 13, color: '#556' }}>{c.discount_type === 'percent' ? `${c.discount_value}% off` : `MVR ${c.discount_value} off`}{Number(c.min_order) > 0 ? ` · min MVR ${c.min_order}` : ''}</span>
-                      {expired ? <Badge color="gray">Expired</Badge> : c.active ? <Badge color="green">Active</Badge> : <Badge color="red">Off</Badge>}
-                      {c.expires_on && <span style={{ fontSize: 11.5, color: '#aaa' }}>till {c.expires_on}</span>}
+                      <span style={{ fontSize: 13, color: '#556' }}>{c.discount_type === 'percent' ? `${c.discount_value}% off` : `MVR ${c.discount_value} off`}{Number(c.min_order) > 0 ? ` · min MVR ${c.min_order}` : ''}{Number(c.min_item_price) > 0 ? ` · only toys of MVR ${Number(c.min_item_price).toLocaleString('en-US')} and above` : ''}</span>
+                      {expired ? <Badge color="gray">Expired</Badge> : c.active && waiting ? <Badge color="amber">Not started</Badge> : c.active ? <Badge color="green">Active</Badge> : <Badge color="red">Off</Badge>}
+                      {(c.starts_on || c.expires_on) && <span style={{ fontSize: 11.5, color: '#888' }}>{c.starts_on ? `from ${dmy(c.starts_on)} ` : ''}{c.expires_on ? `until ${dmy(c.expires_on)}` : ''}</span>}
                       <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                        <Button variant="ghost" size="sm" onClick={() => editCoupon(c)}>Edit</Button>
                         <Button variant="ghost" size="sm" onClick={() => toggleCoupon(c)}>{c.active ? 'Turn off' : 'Turn on'}</Button>
                         <Button variant="danger" size="sm" onClick={() => delCoupon(c)}><Trash2 size={13} /></Button>
                       </div>

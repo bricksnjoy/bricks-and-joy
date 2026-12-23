@@ -790,6 +790,11 @@ create view shop_products as
   ) h on h.product_id = p.id
   where coalesce(p.discontinued, false) = false;
 
+-- starts_on: the first day a code works. min_item_price: when set, the code only
+-- comes off toys priced at that or more, not off the rest of the basket.
+alter table coupons add column if not exists starts_on date;
+alter table coupons add column if not exists min_item_price numeric(10,2) default 0;
+
 -- Check a coupon without exposing the coupon list. The API calls this for
 -- anonymous shoppers; the table itself stays staff-only.
 create or replace function validate_coupon(p_code text, p_subtotal numeric)
@@ -802,6 +807,8 @@ begin
   if not c.active then return query select false, null::text, 0::numeric, 'This code is no longer active'; return; end if;
   if c.expires_on is not null and c.expires_on < (now() at time zone 'Indian/Maldives')::date then
     return query select false, null::text, 0::numeric, 'This code has expired'; return; end if;
+  if c.starts_on is not null and c.starts_on > (now() at time zone 'Indian/Maldives')::date then
+    return query select false, null::text, 0::numeric, 'This code starts on ' || to_char(c.starts_on, 'FMDD FMMonth'); return; end if;
   if p_subtotal < coalesce(c.min_order, 0) then
     return query select false, null::text, 0::numeric, 'Order total is below this code''s minimum'; return; end if;
   return query select true, c.discount_type, c.discount_value, 'Applied';
