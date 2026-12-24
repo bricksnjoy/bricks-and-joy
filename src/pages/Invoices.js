@@ -254,7 +254,13 @@ export default function Invoices() {
           .inv-controls { flex-direction:column; align-items:stretch; }
           .inv-search-wrap { min-width:0; }
           .inv-col-hdr { display:none !important; }
-          .inv-head { display:flex !important; align-items:center; gap:10px; padding:12px 14px; }
+          /* the name gets the room: name and total on top, number and status under */
+          .inv-head { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"who total" "num status"; gap:10px 12px; padding:13px 14px; }
+          .inv-who { grid-area:who; }
+          .inv-who .inv-name { white-space:normal !important; overflow-wrap:anywhere; }
+          .inv-total { grid-area:total; text-align:right; white-space:nowrap; }
+          .inv-invnum { grid-area:num; justify-self:start; }
+          .inv-status { grid-area:status; justify-self:end; }
           .inv-invnum { font-size:10.5px !important; padding:2px 6px !important; }
           .inv-items { padding:10px 14px; }
           .inv-item-line { flex-wrap:wrap; gap:2px; }
@@ -356,12 +362,12 @@ export default function Invoices() {
                   </span>
 
                   {/* Customer */}
-                  <div style={{ display:'flex', alignItems:'center', gap:8, minWidth:0, flex:1 }}>
+                  <div className="inv-who" style={{ display:'flex', alignItems:'center', gap:8, minWidth:0, flex:1 }}>
                     <div style={{ width:30, height:30, borderRadius:8, background:AVATAR_COLORS[ci]+'18', display:'flex', alignItems:'center', justifyContent:'center', fontSize:11, fontWeight:800, color:AVATAR_COLORS[ci], flexShrink:0 }}>
                       {name[0].toUpperCase()}
                     </div>
                     <div style={{ minWidth:0 }}>
-                      <div style={{ fontWeight:700, color:'#0d1b2a', fontSize:13, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{name}</div>
+                      <div className="inv-name" style={{ fontWeight:700, color:'#0d1b2a', fontSize:13, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{name}</div>
                       {inv.channel && <div style={{ fontSize:11, color:'#bbb' }}>{inv.channel}</div>}
                     </div>
                   </div>
@@ -375,13 +381,13 @@ export default function Invoices() {
                   </span>
 
                   {/* Total */}
-                  <div>
+                  <div className="inv-total">
                     <div style={{ fontWeight:800, fontSize:14, color:'#0d1b2a' }}>MVR {inv.total.toFixed(2)}</div>
                     {discountTotal > 0 && <div style={{ fontSize:10, color:'#1D9E75', fontWeight:600 }}>-MVR {discountTotal.toFixed(2)}</div>}
                   </div>
 
                   {/* Status + expand icon */}
-                  <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+                  <div className="inv-status" style={{ display:'flex', alignItems:'center', gap:8 }}>
                     <span className="inv-pill" style={{ background:payColor+'15', color:payColor }}>
                       {inv.payment_status}
                     </span>
