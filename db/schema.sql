@@ -1914,6 +1914,15 @@ alter table app_users add column if not exists is_admin   boolean not null defau
 -- Passwords the back office made, so the Admin login can look one up. Encrypted
 -- with a key that is not in the database, and not reachable through /api/db.
 -- Gone the moment the person picks a password of their own.
+-- The secret code the back office asks for after the password. One row, and only
+-- a hash of it: nobody can read the code back. Not reachable through /api/db.
+create table if not exists board_code (
+  id     int primary key default 1 check (id = 1),
+  hash   text not null,
+  set_by text,
+  set_at timestamptz not null default now()
+);
+
 create table if not exists staff_passwords (
   user_id    uuid primary key references app_users(id) on delete cascade,
   sealed     text not null,

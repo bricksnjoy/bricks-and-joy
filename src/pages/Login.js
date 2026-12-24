@@ -7,6 +7,8 @@ import { supabase } from '../lib/supabase'
 export default function Login({ notStaff = false, email: signedInAs = '' }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
+  const [askCode, setAskCode] = useState(false)   // the password was right; now the secret code
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -15,7 +17,8 @@ export default function Login({ notStaff = false, email: signedInAs = '' }) {
     setLoading(true)
     setError('')
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      const { error } = await supabase.auth.signInWithPassword({ email, password, code: askCode ? code : undefined })
+      if (error?.code === 'secret_code' && !askCode) { setAskCode(true); return }
       if (error) throw error
     } catch (err) {
       setError(err.message)
@@ -77,7 +80,7 @@ export default function Login({ notStaff = false, email: signedInAs = '' }) {
         {/* Card */}
         <div className="bnj-card" style={{ background: '#fff', borderRadius: 18, border: '1px solid #f0f0f0', padding: '32px 28px', boxShadow: '0 12px 40px rgba(13,27,42,0.10)' }}>
           <h2 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 24px', color: '#0d1b2a' }}>
-            {notStaff ? 'This account is a shop account' : 'Sign in to your account'}
+            {notStaff ? 'This account is a shop account' : askCode ? 'Secret code' : 'Sign in to your account'}
           </h2>
 
           {notStaff ? (
@@ -91,6 +94,12 @@ export default function Login({ notStaff = false, email: signedInAs = '' }) {
             </div>
           ) : (
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {askCode ? (
+            <div>
+              <div style={{ fontSize: 13, color: '#666', marginBottom: 12 }}>Your password is right. Now type the secret code.</div>
+              <input className="bnj-input" type="password" aria-label="Secret code" autoComplete="off" autoFocus value={code} onChange={e => setCode(e.target.value)} required />
+            </div>
+            ) : (<>
             <div>
               <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: 5 }}>Email</label>
               <input className="bnj-input" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" required />
@@ -99,6 +108,7 @@ export default function Login({ notStaff = false, email: signedInAs = '' }) {
               <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: 5 }}>Password</label>
               <input className="bnj-input" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••" required />
             </div>
+            </>)}
 
             {error && (
               <div style={{ background: error.includes('created') ? '#e8f5e9' : '#fdecea', color: error.includes('created') ? '#2e7d32' : '#c62828', padding: '10px 14px', borderRadius: 8, fontSize: 13 }}>
@@ -107,8 +117,9 @@ export default function Login({ notStaff = false, email: signedInAs = '' }) {
             )}
 
             <button type="submit" disabled={loading} className="bnj-btn" style={{ cursor: loading ? 'wait' : 'pointer', opacity: loading ? 0.7 : 1 }}>
-              {loading ? 'Please wait…' : 'Sign in'}
+              {loading ? 'Please wait…' : askCode ? 'Open the back office' : 'Sign in'}
             </button>
+            {askCode && <button type="button" onClick={() => { setAskCode(false); setCode(''); setPassword(''); setError('') }} style={{ background: 'none', border: 'none', color: '#888', fontSize: 13, fontFamily: 'inherit', cursor: 'pointer', padding: 6 }}>Back</button>}
           </form>
           )}
 

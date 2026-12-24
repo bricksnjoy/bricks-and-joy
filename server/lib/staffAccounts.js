@@ -34,9 +34,8 @@ const LETTERS = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'
 const generate = () => Array.from({ length: 4 }, () =>
   Array.from({ length: 4 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('')).join('-')
 
-// Give somebody a generated password and keep the copy
-async function giveNewPassword(userId) {
-  const password = generate()
+// Give somebody a password, a generated one unless the Admin chose it, and keep the copy
+async function giveNewPassword(userId, password = generate()) {
   await auth.setPassword(userId, password)
   await db.query(
     `insert into staff_passwords (user_id, sealed) values ($1, $2)
@@ -56,22 +55,26 @@ const FIRST = [
 ]
 const MADE = 'staff_accounts_made'
 
+// A shop account with this address becomes a back-office one, with none of the
+// old ways in left working
+async function takeOver(userId) {
+  await auth.endAllSessions(userId)
+  await db.query(`update app_users set role = 'staff', password_hash = null, provider = 'password', metadata = '{}', phone = null, full_name = null, is_admin = false,
+                         confirmed_at = coalesce(confirmed_at, now()) where id = $1`, [userId])
+  await db.query('update password_resets set used_at = now() where user_id = $1 and used_at is null', [userId])
+  await db.query('delete from email_codes where user_id = $1', [userId])
+}
+const makeStaff = async email => (await db.query(
+  `insert into app_users (email, role, provider, confirmed_at) values ($1, 'staff', 'password', now()) returning *`, [email])).rows[0]
+
 async function setup() {
   const done = await db.query('select 1 from app_settings where key = $1', [MADE])
   if (done.rows.length) return
   for (const a of FIRST) {
     let user = await auth.findUserByEmail(a.email)
     const already = user?.role === 'staff' && user.password_hash
-    if (user && user.role !== 'staff') {
-      // A shop account somebody opened in our name: taken over, with nothing of theirs left working
-      await auth.endAllSessions(user.id)
-      await db.query(`update app_users set role = 'staff', password_hash = null, provider = 'password', metadata = '{}', phone = null, full_name = null where id = $1`, [user.id])
-      await db.query('update password_resets set used_at = now() where user_id = $1 and used_at is null', [user.id])
-      await db.query('delete from email_codes where user_id = $1', [user.id])
-    } else if (!user) {
-      user = (await db.query(
-        `insert into app_users (email, role, provider, confirmed_at) values ($1, 'staff', 'password', now()) returning *`, [a.email])).rows[0]
-    }
+    if (user && user.role !== 'staff') await takeOver(user.id)
+    else if (!user) user = await makeStaff(a.email)
     await db.query(
       `update app_users set title = coalesce(title, $2), short_name = coalesce(short_name, $3), is_admin = is_admin or $4,
               confirmed_at = coalesce(confirmed_at, now()) where id = $1`, [user.id, a.title, a.short || null, !!a.admin])
@@ -81,4 +84,4 @@ async function setup() {
   console.log('[staff] company logins are ready')
 }
 
-module.exports = { setup, giveNewPassword, open }
+module.exports = { setup, giveNewPassword, open, takeOver, makeStaff }

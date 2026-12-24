@@ -294,8 +294,12 @@ const Chevron = ({ back }) => (
 )
 
 // ── The hero ─────────────────────────────────────────────────────────────────
+// Our own car pictures also come half as wide, which is all a phone can show
+const small = typeof window !== 'undefined' && window.innerWidth * Math.min(2, window.devicePixelRatio || 1) <= 1000
+const fit = u => (small ? String(u).replace(/^(\/hero\/(?:mclaren|daytona|sf24)-(?:lego|real))\.webp/, '$1-m.webp') : u)
+
 export default function CarReveal({ cars, onOpen, slides = [] }) {
-  const list = (cars || []).filter(c => c && c.real && c.lego)
+  const list = (cars || []).filter(c => c && c.real && c.lego).map(c => ({ ...c, real: fit(c.real), lego: fit(c.lego) }))
   const count = list.length
   // A slide with its own picture or video takes a turn of its own, so there
   // are as many turns as cars, or slides when a slide brings its own picture

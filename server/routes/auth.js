@@ -13,6 +13,8 @@ const { safeReturnTo } = require('../lib/safeUrl')
 const { visitor } = require('../lib/flood')
 const alerts = require('../lib/loginAlerts')
 
+const boardCode = require('../lib/boardCode')
+
 const router = express.Router()
 
 // Guessing a password should be slow and boring.
@@ -73,6 +75,9 @@ const signinLimit = rateLimit({
   },
 })
 
+// An email link proves the inbox, not the secret code, so it does not sign staff in
+const mustSignIn = async user => user?.role === 'staff' && !!(await boardCode.row())
+
 router.post('/signin', signinLimit, async (req, res) => {
   const { email, password } = req.body || {}
   const began = Date.now()
@@ -94,6 +99,14 @@ router.post('/signin', signinLimit, async (req, res) => {
     // Older accounts check faster than newer ones; a no always takes this long
     await new Promise(r => setTimeout(r, Math.max(0, 700 - (Date.now() - began))))
     return no(res, 400, 'Wrong email or password')
+  }
+  // The back office asks for the secret code too. A wrong one counts like a wrong
+  // password; being asked for it does not.
+  if (staff && !(await boardCode.right(req.body?.code))) {
+    const asked = !boardCode.clean(req.body?.code)
+    if (asked) for (const k of [failKey(email), `${failKey(email)}|${place}`]) { const f = FAILS.get(k); if (f) f.n-- }
+    else if (lockedOut(email, place)) await alerts.save(user.email, place, FAILS.get(`${failKey(email)}|${place}`)?.n || 1)
+    return res.status(403).json({ data: { user: null, session: null }, error: { message: asked ? 'Type the secret code' : 'That is not the secret code', status: 403, code: 'secret_code' } })
   }
   FAILS.delete(failKey(email)); FAILS.delete(`${failKey(email)}|${place}`)
   if (staff) await alerts.gotIn(user.email, place)
@@ -235,6 +248,7 @@ router.post('/verify-code', tight, async (req, res) => {
   const pw = req.body?.password
   if (typeof pw === 'string' && pw.length >= 8) await auth.setPassword(user.id, pw)
   await db.query('update app_users set confirmed_at = coalesce(confirmed_at, now()) where id = $1', [user.id])
+  if (await mustSignIn(user)) return no(res, 403, 'Sign in to the back office with your password and the secret code')
   const session = await auth.createSession(await auth.findUserById(user.id), req.get('user-agent'))
   return ok(res, { user: session.user, session })
 })
@@ -244,6 +258,7 @@ router.post('/verify', tight, async (req, res) => {
   if (!userId) return no(res, 400, 'That confirmation link has expired — ask for a new one')
   const user = await auth.findUserById(userId)
   if (!user) return no(res, 400, 'That account no longer exists')
+  if (await mustSignIn(user)) return no(res, 403, 'Sign in to the back office with your password and the secret code')
   // Confirmed, so sign them in — they have just proved the address is theirs.
   const session = await auth.createSession(user, req.get('user-agent'))
   return ok(res, { user: session.user, session })
@@ -323,6 +338,7 @@ router.post('/reset', tight, async (req, res) => {
   // not then be told to go and find that first email.
   await db.query('update app_users set confirmed_at = coalesce(confirmed_at, now()) where id = $1', [userId])
   const user = await auth.findUserById(userId)
+  if (await mustSignIn(user)) return no(res, 403, 'Your password is changed. Now sign in to the back office with it and the secret code.')
   const session = await auth.createSession(user, req.get('user-agent'))
   return ok(res, { user: session.user, session })
 })
@@ -468,6 +484,9 @@ router.get('/google/callback', async (req, res) => {
     if (user && user.password_hash && !auth.isConfirmed(user)) {
       return bounce('That email has an account here that was never confirmed — finish that first, or reset its password')
     }
+
+    // The back office is opened with its own password, and the secret code after it
+    if (user?.role === 'staff') return bounce('Staff sign in to the back office with their email and password')
 
     if (!user) {
       user = await auth.createUser({

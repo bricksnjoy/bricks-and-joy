@@ -82,13 +82,18 @@ const LEVEL = {
   low:    { bg: '#EAF2FD', fg: '#2f6fc0', label: 'Probably harmless' },
 }
 
+// Browsers name the kind of script too: a file (-elem) or one written into a button (-attr)
+RULES['script-src-elem'] = RULES['script-src-attr'] = RULES['script-src']
+
 const ruleFor = d => RULES[d] || { level: 'medium', what: `The rule "${d}" was triggered`, why: 'Not one of the usual ones.' }
 
 // We already know about this one. The receipt, invoice, label and report print
 // windows are built with window.open and carry a small inline script that calls
 // window.print(); they inherit the page's policy, so Report-Only mode is
 // expected to flag them. Saying so here saves somebody a worried afternoon.
-const isKnownPrinting = r => r.directive === 'script-src' && /^(inline|self|eval)$/i.test(r.blocked_uri)
+const isKnownPrinting = r => /^script-src(-attr)?$/.test(r.directive) && /^(inline|self)$/i.test(r.blocked_uri) && /\/backoffice/.test(r.document_uri || '')
+// Our code never uses eval, so this was put on the page by something in the visitor's browser
+const isAddOn = r => /^script-src/.test(r.directive) && /^eval$/i.test(r.blocked_uri)
 
 const fmtWhen = ts => {
   if (!ts) return '—'
@@ -219,7 +224,7 @@ export default function Security() {
               {shown.map((r, i) => {
                 const rule = ruleFor(r.directive)
                 const lv = LEVEL[rule.level] || LEVEL.medium
-                const known = isKnownPrinting(r)
+                const addOn = isAddOn(r), known = addOn || isKnownPrinting(r)
                 return (
                   <div key={r.id} style={{ display: 'flex', gap: 12, padding: '14px 16px', borderTop: i ? '1px solid #f6f6f6' : 'none', alignItems: 'flex-start' }}>
                     <div style={{ width: 34, height: 34, borderRadius: 10, background: known ? '#EAF2FD' : lv.bg, color: known ? '#2f6fc0' : lv.fg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
@@ -230,12 +235,14 @@ export default function Security() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 3 }}>
                         <span style={{ fontSize: 13.5, fontWeight: 700, color: '#0d1b2a' }}>{rule.what}</span>
                         <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '0.4px', textTransform: 'uppercase', padding: '3px 8px', borderRadius: 99, background: known ? '#EAF2FD' : lv.bg, color: known ? '#2f6fc0' : lv.fg }}>
-                          {known ? 'Known — our own printing' : lv.label}
+                          {addOn ? 'A browser add-on' : known ? 'Known — our own printing' : lv.label}
                         </span>
                       </div>
 
                       <div style={{ fontSize: 12.5, color: '#667', lineHeight: 1.6, marginBottom: 5 }}>
-                        {known
+                        {addOn
+                          ? 'Our own code never does this. It was added by something in that visitor’s browser, such as an add-on, and it was stopped.'
+                          : known
                           ? 'This is our own receipt, invoice, label and report printing. An older version of those windows carried a small script. It is no longer needed, and printing works without it.'
                           : rule.why}
                       </div>

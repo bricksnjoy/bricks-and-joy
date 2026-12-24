@@ -146,6 +146,7 @@ const buildDir = path.resolve(__dirname, '..', 'build')
 app.use(notApi, flood.limiter(60 * 1000, perMinute * 20))
 if (fs.existsSync(buildDir)) {
   // Hashed filenames under /static never change, so they can be cached hard.
+  app.use('/static', require('./lib/squeeze')(path.join(buildDir, 'static')))
   app.use('/static', express.static(path.join(buildDir, 'static'), {
     immutable: true, maxAge: '1y',
   }))

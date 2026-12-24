@@ -480,8 +480,8 @@ const auth = {
     return { data: { user: data.user, session: data.session }, error: null }
   },
 
-  async signInWithPassword({ email, password }) {
-    const { data, error } = await apiFetch('/auth/signin', { body: { email, password } })
+  async signInWithPassword({ email, password, code }) {
+    const { data, error } = await apiFetch('/auth/signin', { body: { email, password, code } })
     if (error) return { data: { user: null, session: null }, error }
     setSession(data.session, 'SIGNED_IN')
     return { data: { user: data.user, session: data.session }, error: null }
@@ -619,6 +619,12 @@ export const supabase = {
   staff: {
     get: () => apiFetch('/staff', { method: 'GET' }),
     post: (path, body = {}) => apiFetch(`/staff/${path}`, { body }),
+    // Signs every other device out; this one is handed a fresh session
+    boardCode: async body => {
+      const r = await apiFetch('/staff/board-code', { body })
+      if (r.data?.session) setSession(r.data.session, 'TOKEN_REFRESHED')
+      return r
+    },
   },
 
   // The Joy Club (server/routes/loyalty.js): get(path) reads, post(path, body) writes

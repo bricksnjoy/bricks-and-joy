@@ -193,7 +193,7 @@ function DriveOff({ lines = [] }) {
       <button className="do-car" ref={car} onClick={go} tabIndex={-1} aria-hidden="true">
         <span className="do-body">
           <i className="do-beam t" /><i className="do-beam b" />
-          <img src="/hero/p1-top.webp" alt="" draggable={false} />
+          <img src="/hero/p1-top.webp" alt="" draggable={false} loading="lazy" />
           <i className="do-lamp t" /><i className="do-lamp b" />
         </span>
       </button>
