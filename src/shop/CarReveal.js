@@ -324,9 +324,29 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
   const touchy = typeof window !== 'undefined' && !!window.matchMedia?.('(hover: none)').matches
   const reduce = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-  // Load every picture up front so a car never pops in half-drawn
+  // The first car's pictures come first, on their own. The others follow one
+  // car at a time, and a car takes its turn only once its pictures are here, so
+  // it never pops in half-drawn. (All at once, they slowed the first one down.)
+  const ready = useRef(new Set())
   const picsKey = list.flatMap(c => [c.real, c.lego]).join('|')
-  useEffect(() => { picsKey.split('|').filter(Boolean).forEach(u => { const i = new Image(); i.src = u }) }, [picsKey])
+  useEffect(() => {
+    let off = false
+    const get = u => new Promise(done => {
+      if (ready.current.has(u)) return done()
+      const i = new Image(); i.onload = i.onerror = () => { ready.current.add(u); done() }; i.src = u
+    })
+    ;(async () => {
+      const urls = picsKey.split('|').filter(Boolean)
+      for (let n = 0; n < urls.length && !off; n += 2) await Promise.all([get(urls[n]), get(urls[n + 1])])
+    })()
+    return () => { off = true }
+  }, [picsKey])
+  const canShow = useRef(null)
+  canShow.current = n => {
+    if (slides.length && slides[n % slides.length]?.media?.url) return true
+    const c = count ? list[n % count] : null
+    return !c || (ready.current.has(c.real) && ready.current.has(c.lego))
+  }
 
   // Both pictures of the current car, for the canvas
   const realSrc = car?.real, legoSrc = car?.lego
@@ -358,6 +378,7 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
     const iv = setInterval(() => {
       const now = performance.now()
       if (frames < 2 || now - shownAt.current < DWELL || hover.current || down.current || now - lastTouch.current < 3000) return
+      if (!canShow.current((idx + 1) % frames)) return
       go.current(idx + 1, 1)
     }, 300)
     return () => { clearTimeout(t1); clearInterval(iv) }

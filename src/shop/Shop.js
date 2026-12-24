@@ -15,6 +15,36 @@ const Showroom = lazy(() => import('./Showroom'))
 
 const parseLoc = () => ({ path: (window.location.pathname.replace(/\/+$/, '') || '/'), search: window.location.search })
 
+// The server sends the settings and the toys inside the page (server/routes/seo.js)
+function sentWithPage() {
+  try { return JSON.parse(document.getElementById('bnj-data').textContent) || {} } catch { return {} }
+}
+const SENT = sentWithPage()
+
+// A phone connection drops for a moment all the time: ask again a few times
+// before giving up. Only for a lost connection or a busy server.
+async function keepAsking(ask) {
+  for (const wait of [700, 2000, 4000, null]) {
+    const r = await ask()
+    const lost = r?.error && (r.error.code === 'NETWORK' || /^(429|5\d\d)$/.test(r.error.code || ''))
+    if (!lost || wait == null) return r
+    await new Promise(ok => setTimeout(ok, wait))
+  }
+}
+
+function NoConnection() {
+  return (
+    <div className="boot">
+      <img src="/crema-heart.svg?v=2" alt="Bricks & Joy" width="72" height="72" />
+      <div>
+        <b style={{ display: 'block', fontSize: 19, marginBottom: 6 }}>We can’t reach the shop</b>
+        Your internet connection may be weak. Please try again.
+      </div>
+      <button onClick={() => window.location.reload()} style={{ background: '#a84a4a', color: '#fff', border: 'none', borderRadius: 99, padding: '12px 26px', font: 'inherit', fontWeight: 600, cursor: 'pointer' }}>Try again</button>
+    </div>
+  )
+}
+
 export default function Shop() {
   const [loc, setLoc] = useState(parseLoc)
   const [products, setProducts] = useState([])
@@ -31,10 +61,11 @@ export default function Shop() {
   const [cartOpen, setCartOpen] = useState(false)
   const [wishlist, setWishlist] = useState(readWish)
   const [lastOrder, setLastOrder] = useState(null)
-  const [settings, setSettings] = useState(DEFAULT_SETTINGS)
-  const [settingsLoaded, setSettingsLoaded] = useState(false)
+  const [settings, setSettings] = useState(() => SENT.settings ? mergeSettings(SENT.settings) : DEFAULT_SETTINGS)
+  const [settingsLoaded, setSettingsLoaded] = useState(!!SENT.settings)
+  const [lost, setLost] = useState(false)   // the shop could not be reached
   const firstProducts = useRef(null)
-  const productsQuery = () => supabase.from('shop_products').select('*').order('created_at', { ascending: false })
+  const productsQuery = () => keepAsking(() => supabase.from('shop_products').select('*').order('created_at', { ascending: false }))
   const [authReady, setAuthReady] = useState(false)
   const preview = previewAllowed()
   const gated = !settings.live && !preview
@@ -68,13 +99,26 @@ export default function Shop() {
   // load editable site settings first (decides live vs. coming-soon). The
   // products are asked for at the same moment rather than after, which saved a
   // whole round trip to the server on a phone's first visit.
+  // Usually both came with the page and there is nothing to ask for.
   useEffect(() => {
-    if (!firstProducts.current) firstProducts.current = Promise.resolve(productsQuery())
-    supabase.from('site_settings').select('data').eq('id', 1).single()
-      .then(({ data }) => setSettings(mergeSettings(data?.data)))
-      .catch(() => {})
+    if (!firstProducts.current) firstProducts.current = SENT.products ? Promise.resolve({ data: SENT.products, error: null }) : productsQuery()
+    if (SENT.settings) return
+    keepAsking(() => supabase.from('site_settings').select('data').eq('id', 1).single())
+      .then(({ data, error }) => {
+        // Not knowing is not the same as "coming soon"
+        if (error || !data) setLost(true)
+        else setSettings(mergeSettings(data.data))
+      })
+      .catch(() => setLost(true))
       .finally(() => setSettingsLoaded(true))
   }, [])
+  // The connection came back: carry on without being asked
+  useEffect(() => {
+    if (!lost) return
+    const again = () => window.location.reload()
+    window.addEventListener('online', again)
+    return () => window.removeEventListener('online', again)
+  }, [lost])
 
   // products + auth (only once we know the site is visible to this viewer)
   useEffect(() => {
@@ -114,7 +158,7 @@ export default function Shop() {
     const { data, error } = await (early && early !== 'used' ? early : productsQuery())
     if (error) {
       if (/relation|does not exist|schema cache|permission/i.test(error.message)) setNeedsSetup(true)
-      setProducts([])
+      else if (!products.length) setLost(true)   // toys already on screen stay there
     } else {
       setNeedsSetup(false); setProducts(inStockFirst(data || []))
       // The cart lives in this browser, prices included, so it can be stale or
@@ -161,10 +205,7 @@ export default function Shop() {
   // hold the first paint until we know whether the site is live (avoids a flash
   // of the shop before the "coming soon" gate, or vice-versa)
   if (!settingsLoaded) {
-    return <div style={{ minHeight: '100vh', background: '#faf7f2', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <div style={{ width: 34, height: 34, border: '3px solid #f0e6d2', borderTopColor: '#FFA500', borderRadius: '50%', animation: 'shSpin .8s linear infinite' }} />
-      <style>{`@keyframes shSpin{to{transform:rotate(360deg)}}`}</style>
-    </div>
+    return <div className="boot"><img src="/crema-heart.svg?v=2" alt="Bricks & Joy" width="72" height="72" /><div className="boot-bar"><i /></div><div className="boot-late"><span>Your connection is slow. Still loading…</span></div></div>
   }
 
   // ── a review link staff sent to a customer: just the review, nothing around
@@ -178,11 +219,13 @@ export default function Shop() {
     )
   }
 
+  if (lost) return <NoConnection />
+
   // ── coming soon gate (public, while building) ─────────────────────────────────
   if (gated) {
     return (
       <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center', fontFamily: "'Poppins',sans-serif", background: 'linear-gradient(160deg,#FFA500,#ff7a00)' }}>
-        <style>{`@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800;900&display=swap');@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}.cs-logo{width:min(380px,82vw);height:auto;display:block;margin:0 auto}@media(max-width:820px){.cs-logo{width:min(250px,64vw)}}`}</style>
+        <style>{`@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}.cs-logo{width:min(380px,82vw);height:auto;display:block;margin:0 auto}@media(max-width:820px){.cs-logo{width:min(250px,64vw)}}`}</style>
         <div style={{ color: '#fff', maxWidth: 460 }}>
           <div style={{ fontSize: 60, marginBottom: 10, animation: 'bob 2s ease-in-out infinite' }}>🧸</div>
           <h1 style={{ margin: '0 0 18px', lineHeight: 0 }}><Logo className="cs-logo" /></h1>

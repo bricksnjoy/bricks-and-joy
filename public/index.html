@@ -17,11 +17,29 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="apple-touch-icon" href="%PUBLIC_URL%/icon-180.png?v=3" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <!-- The fonts come from our own server: asking Google for them held up the
+         first thing on screen, and on a bad connection could stop it altogether -->
+    <link rel="preload" as="font" type="font/woff2" href="%PUBLIC_URL%/fonts/poppins-400.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="%PUBLIC_URL%/fonts/poppins-600.woff2" crossorigin />
     <title>Brick's & Joy</title>
     <style>
+      @font-face{font-family:'Poppins';font-weight:300;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-300-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+      @font-face{font-family:'Poppins';font-weight:300;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-300.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+      @font-face{font-family:'Poppins';font-weight:400;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-400-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+      @font-face{font-family:'Poppins';font-weight:400;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-400.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+      @font-face{font-family:'Poppins';font-weight:500;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-500-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+      @font-face{font-family:'Poppins';font-weight:500;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-500.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+      @font-face{font-family:'Poppins';font-weight:600;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-600-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+      @font-face{font-family:'Poppins';font-weight:600;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-600.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+      @font-face{font-family:'Poppins';font-weight:700;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-700-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+      @font-face{font-family:'Poppins';font-weight:700;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-700.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+      @font-face{font-family:'Poppins';font-weight:800;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-800-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+      @font-face{font-family:'Poppins';font-weight:800;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-800.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+      @font-face{font-family:'Poppins';font-weight:900;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-900-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+      @font-face{font-family:'Poppins';font-weight:900;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-900.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+      @font-face{font-family:'Inter';font-weight:400 700;font-display:swap;src:url(%PUBLIC_URL%/fonts/inter-400-700-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+      @font-face{font-family:'Inter';font-weight:400 700;font-display:swap;src:url(%PUBLIC_URL%/fonts/inter-400-700.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+
       * { box-sizing: border-box; }
       html { -webkit-text-size-adjust: 100%; }
       body { margin: 0; font-family: 'Poppins', sans-serif; background: #f5f8ff; -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
@@ -128,10 +146,23 @@
       @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
       }
+
+      /* What shows while the shop itself is still on its way (React replaces it).
+         Only CSS, so it works however slow the connection is: after a while it
+         says so, and later offers another try. */
+      .boot { min-height: 100vh; min-height: 100dvh; background: #faf6ee; color: #7e3334; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px; text-align: center; font-size: 14px; }
+      .boot img { width: 72px; height: 72px; }
+      .boot-bar { width: 132px; height: 4px; border-radius: 4px; background: #eadfd0; overflow: hidden; }
+      .boot-bar i { display: block; width: 40%; height: 100%; border-radius: 4px; background: #a84a4a; animation: bootBar 1.2s ease-in-out infinite; }
+      .boot-late { display: flex; flex-direction: column; align-items: center; gap: 14px; min-height: 84px; }
+      .boot-late span, .boot-late a { opacity: 0; visibility: hidden; animation: bootLate 0.4s ease 6s forwards; }
+      .boot-late a { animation-delay: 18s; background: #a84a4a; color: #fff; font-weight: 600; text-decoration: none; padding: 11px 24px; border-radius: 99px; }
+      @keyframes bootBar { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+      @keyframes bootLate { to { opacity: 1; visibility: visible; } }
     </style>
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
-    <div id="root"></div>
+    <div id="root"><div class="boot"><img src="%PUBLIC_URL%/crema-heart.svg?v=2" alt="Bricks &amp; Joy" width="72" height="72" /><div class="boot-bar"><i></i></div><div class="boot-late"><span>Your connection is slow. Still loading…</span><a href="">Try again</a></div></div></div>
   </body>
 </html>

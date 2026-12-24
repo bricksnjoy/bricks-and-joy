@@ -149,6 +149,8 @@ if (fs.existsSync(buildDir)) {
   app.use('/static', express.static(path.join(buildDir, 'static'), {
     immutable: true, maxAge: '1y',
   }))
+  app.use('/fonts', express.static(path.join(buildDir, 'fonts'), { immutable: true, maxAge: '1y' }))
+  app.use('/cutouts', express.static(path.join(buildDir, 'cutouts'), { immutable: true, maxAge: '1y' }))   // each name ends in the picture's own code
   app.use('/ocr', express.static(path.join(buildDir, 'ocr'), { immutable: true, maxAge: '1y' }))   // the version is in the address
   app.use(express.static(buildDir, { maxAge: '1h', index: false }))
 }

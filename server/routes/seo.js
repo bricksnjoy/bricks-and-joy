@@ -23,6 +23,8 @@
 const fs = require('fs')
 const path = require('path')
 const db = require('../db')
+const { compile } = require('../query')
+const { authorize } = require('../policies')
 const { shareUrl, WIDTH, HEIGHT } = require('./shareImage')
 
 const SITE = () => (process.env.PUBLIC_SITE_URL || 'https://bricksandjoy.com').replace(/\/+$/, '')
@@ -154,6 +156,29 @@ async function reviewToy(token) {
     `select p.id, p.name, p.photo_url from review_requests r join products p on p.id = r.product_id where r.token = $1`, [token])).rows[0] || null
 }
 
+// What the shop asks for the moment it starts: its settings and the toys. Sent
+// inside the page itself, so a phone on a slow or patchy connection does not
+// have to make two more trips before it can show anything. It is asked for as a
+// stranger, under the same rules as the API, so nothing private can get in.
+async function asStranger(q) {
+  if (!authorize(q.table, 'select', 'anon', null).ok) return null
+  const sql = compile({ op: 'select', columns: '*', filters: [], order: [], ...q }, { mayRead: t => authorize(t, 'select', 'anon', null).ok })
+  return (await db.query(sql.text, sql.params)).rows
+}
+async function startData(url, live) {
+  try {
+    const [rows, products] = await Promise.all([
+      asStranger({ table: 'site_settings', columns: 'data', filters: [['eq', 'id', 1]] }),
+      live && url !== '/review' ? asStranger({ table: 'shop_products', order: [{ column: 'created_at', ascending: false }] }) : null,
+    ])
+    if (!rows?.[0]) return ''
+    return `<script type="application/json" id="bnj-data">${JSON.stringify({ settings: rows[0].data, products }).replace(/</g, '\\u003c')}</script>`
+  } catch (e) {
+    console.error('[seo] sending the page without its data:', e.message)   // the shop asks for it instead
+    return ''
+  }
+}
+
 // Swap the contents of a tag that index.html already has, or leave it alone
 const setTitle = (html, t) => html.replace(/<title>[^<]*<\/title>/, `<title>${esc(t)}</title>`)
 const setMeta = (html, attr, key, value) => html.replace(
@@ -220,7 +245,9 @@ async function render(req, file) {
     + `<meta property="og:url" content="${esc(share || canonical)}" />`
     + size
     + ld({ '@context': 'https://schema.org', '@graph': graph })
-  return html.replace('</head>', head + '</head>')
+  const data = await startData(url, s.live === true)
+  // A function, so a $ in a toy's description is not read as an instruction
+  return html.replace('</head>', () => head + '</head>').replace('<div id="root">', m => data + m)
 }
 
 // Express handler for every address the app answers

@@ -712,7 +712,6 @@ export function CartDrawer() {
 // ── styles ─────────────────────────────────────────────────────────────────────
 export function ShopStyles() {
   return <style>{CAR_REVEAL_CSS + `
-    @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&display=swap');
     .sh * { box-sizing:border-box; }
     .sh { font-family:'Poppins',sans-serif; background:#FAF6EE; min-height:100vh; color:#0d1b2a; display:flex; flex-direction:column; }
     .sh button { font-family:inherit; }

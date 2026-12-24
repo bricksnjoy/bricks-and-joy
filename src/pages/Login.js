@@ -42,7 +42,6 @@ export default function Login({ notStaff = false, email: signedInAs = '' }) {
       position: 'relative', overflow: 'hidden'
     }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&display=swap');
         @keyframes float { 0%,100%{ transform: translateY(0) rotate(0deg); } 50%{ transform: translateY(-26px) rotate(8deg); } }
         @keyframes popIn { 0%{ opacity:0; transform: scale(0.6) translateY(20px);} 60%{ transform: scale(1.06);} 100%{ opacity:1; transform: scale(1) translateY(0);} }
         @keyframes bob { 0%,100%{ transform: translateY(0);} 50%{ transform: translateY(-7px);} }
