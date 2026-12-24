@@ -795,6 +795,21 @@ create view shop_products as
 alter table coupons add column if not exists starts_on date;
 alter table coupons add column if not exists min_item_price numeric(10,2) default 0;
 
+-- Who used which code. Each customer (by account or phone number) can use a code
+-- once. A cancelled or deleted order doesn't count, and staff can give it back.
+create table if not exists coupon_uses (
+  id            uuid primary key default gen_random_uuid(),
+  coupon_id     uuid not null references coupons(id) on delete cascade,
+  invoice       text not null,
+  user_id       uuid,
+  phone         text,
+  name          text,
+  used_at       timestamptz not null default now(),
+  given_back_at timestamptz
+);
+create index if not exists coupon_uses_coupon_idx on coupon_uses(coupon_id, phone);
+create index if not exists coupon_uses_user_idx on coupon_uses(coupon_id, user_id);
+
 -- Check a coupon without exposing the coupon list. The API calls this for
 -- anonymous shoppers; the table itself stays staff-only.
 create or replace function validate_coupon(p_code text, p_subtotal numeric)

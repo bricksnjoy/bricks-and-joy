@@ -947,7 +947,7 @@ export function CheckoutPage() {
       return false
     }
     if (!quiet) { setChecking(true); setCouponMsg('') }
-    const { data, error } = await supabase.shop('coupon', { code: c, items: cartItems() })
+    const { data, error } = await supabase.shop('coupon', { code: c, items: cartItems(), phone: form.phone.trim() })
     if (!quiet) setChecking(false)
     if (error || !data) {
       setApplied(null)
@@ -971,6 +971,14 @@ export function CheckoutPage() {
     checkedFor.current = cartSubtotal
     applyCoupon(applied.code, true)
   }, [cartSubtotal]) // eslint-disable-line
+
+  // A code works once per customer, and a guest is known by their phone number:
+  // asked again when that changes, so they hear it before they pay
+  useEffect(() => {
+    if (!applied || form.phone.replace(/\D/g, '').length < 7) return
+    const t = setTimeout(() => applyCoupon(applied.code, true), 600)
+    return () => clearTimeout(t)
+  }, [form.phone]) // eslint-disable-line
 
   // The order is placed by the server. The browser says what is in the cart
   // and where it is going; prices, discount, date and invoice are decided there.

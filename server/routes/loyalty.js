@@ -294,7 +294,15 @@ router.post('/admin/voucher/:id', staffOnly, async (req, res) => {
       if (v.status === 'used') throw new L.Refusal('That voucher has been used already')
       await db.query(`update loyalty_vouchers set status = 'void', note = coalesce(note, '') || $2 where id = $1`, [v.id, ` · cancelled by staff`])
     } else if (action === 'restore') {
-      await db.query(`update loyalty_vouchers set status = case when expires_at < now() then 'expired' else 'active' end, invoice = null, used_at = null where id = $1`, [v.id])
+      // Given back whatever happened to it, with days to use it in: one that had
+      // run out (a birthday voucher, say) would otherwise come back expired
+      if (v.status === 'active' && new Date(v.expires_at) > new Date()) throw new L.Refusal('The customer has this voucher already')
+      const days = int(req.body?.days)
+      if (!(days >= 1 && days <= 365)) throw new L.Refusal('Give it between 1 and 365 days')
+      await db.query(
+        `update loyalty_vouchers set status = 'active', invoice = null, used_at = null,
+                expires_at = greatest(expires_at, now() + make_interval(days => $2)), note = coalesce(note, '') || ' · given back by staff'
+          where id = $1`, [v.id, days])
     } else throw new L.Refusal('Unknown action')
     ok(res, await L.summary(v.member_id))
   } catch (e) { fail(res, e, 'voucher action') }

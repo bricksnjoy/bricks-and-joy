@@ -96,12 +96,32 @@ async function settings() {
 // on those lines alone, and `covers` says which ones so the discount is recorded
 // against them.
 const everyLine = () => true
-async function couponDiscount(client, code, lines, subtotal) {
+//
+// A code works once for each customer: `who` is their account and phone number.
+const phoneKey = p => loyalty.normPhone(p) || String(p || '').replace(/\D/g, '')
+async function couponDiscount(client, code, lines, subtotal, who = {}) {
   if (!code) return { discount: 0, applied: null, covers: everyLine }
   const { rows } = await client.query('select * from validate_coupon($1, $2)', [code, subtotal])
   const row = rows[0]
   if (!row || !row.valid) throw new Refusal(row?.message ? `Discount code: ${row.message}` : 'That discount code is not valid')
-  const c = await client.query('select min_item_price from coupons where lower(code) = lower(trim($1)) limit 1', [code])
+  const c = await client.query('select id, min_item_price from coupons where lower(code) = lower(trim($1)) limit 1', [code])
+  const couponId = c.rows[0]?.id
+  const phone = phoneKey(who.phone)
+  if (who.lock) {
+    // Two orders sent in the same instant wait for each other here
+    for (const k of [who.user, phone].filter(Boolean).map(k => `coupon:${couponId}:${k}`).sort()) {
+      await client.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [k])
+    }
+  }
+  if (who.user || phone) {
+    const used = await client.query(
+      `select 1 from coupon_uses u
+        where u.coupon_id = $1 and u.given_back_at is null
+          and (u.user_id = $2 or (length($3) >= 6 and u.phone = $3))
+          and exists (select 1 from orders o where o.invoice_number = u.invoice and o.status is distinct from 'cancelled')
+        limit 1`, [couponId, who.user || null, phone])
+    if (used.rows.length) throw new Refusal('Discount code: You have already used this code. Each code works once per customer.')
+  }
   const floor = Math.max(0, num(c.rows[0]?.min_item_price))
   const covers = l => l.price >= floor
   const base = round2(lines.filter(covers).reduce((s, l) => s + l.line, 0))
@@ -109,7 +129,7 @@ async function couponDiscount(client, code, lines, subtotal) {
   const value = Math.max(0, num(row.discount_value))
   const raw = row.discount_type === 'percent' ? base * Math.min(value, 100) / 100 : value
   const discount = round2(Math.min(base, raw))
-  return { discount, applied: code.toUpperCase(), covers }
+  return { discount, applied: code.toUpperCase(), covers, couponId }
 }
 
 async function newInvoice(client) {
@@ -245,7 +265,8 @@ router.post('/coupon', couponLimit, async (req, res) => {
     if (!code) throw new Refusal('Enter a code')
     const items = readOrder({ ...req.body, name: 'x', phone: '000000', via: 'male', island: ISLANDS[0], address: 'x', payMethod: 'cash' }).items
     const { lines, subtotal } = await priceCart(db, items)
-    const { discount, applied } = await couponDiscount(db, code, lines, subtotal)
+    const { discount, applied } = await couponDiscount(db, code, lines, subtotal,
+      { user: req.auth.userId, phone: text(req.body?.phone, 40) })
     res.json({ data: { code: applied, discount, subtotal }, error: null })
   } catch (e) {
     if (e instanceof Refusal) return res.status(e.status).json({ data: null, error: { message: e.message } })
@@ -344,7 +365,8 @@ router.post('/checkout', placeLimit, async (req, res) => {
       // two shoppers cannot both take the last one). They go back if the order is
       // cancelled or deleted.
       for (const l of lines) await client.query('select * from adjust_stock($1::uuid, $2::int)', [l.id, -l.qty])
-      let { discount: couponOff, applied, covers } = await couponDiscount(client, o.coupon, lines, subtotal)
+      let { discount: couponOff, applied, covers, couponId } = await couponDiscount(client, o.coupon, lines, subtotal,
+        { user, phone: o.phone, lock: true })
       // Joy Club vouchers come off the toys, like a coupon, and are held by the
       // order until it is delivered (or given back if it is cancelled)
       let joy = await loyalty.voucherDiscount(client, { userId: user, role, codes: o.vouchers, subtotal })
@@ -495,6 +517,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
       }
 
       await loyalty.reserveVouchers(client, joy.vouchers, invoice)
+      if (applied) await insert(client, 'coupon_uses', { coupon_id: couponId, invoice, user_id: user, phone: phoneKey(o.phone), name: o.name })
 
       const shown = lines.map(l => ({ name: l.name, qty: l.qty, price: l.price, line: l.line }))
       if (wrapFee > 0) shown.push({ name: 'Gift wrapping', qty: 1, price: wrapFee, line: wrapFee })

@@ -177,7 +177,10 @@ function Member({ id, rules, toast, onClose }) {
               <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
                 {v.status === 'active' && <Button size="sm" variant="secondary" onClick={() => { const inv = window.prompt('Invoice number it was used on (e.g. INV-…)'); if (inv) post(`admin/voucher/${v.id}`, { action: 'use', invoice: inv }, 'Marked as used') }}>Use on an order</Button>}
                 {(v.status === 'active' || v.status === 'reserved') && <Button size="sm" variant="secondary" onClick={() => window.confirm('Cancel this voucher?') && post(`admin/voucher/${v.id}`, { action: 'void' }, 'Voucher cancelled')}>Cancel</Button>}
-                {(v.status === 'used' || v.status === 'void') && <Button size="sm" variant="secondary" onClick={() => post(`admin/voucher/${v.id}`, { action: 'restore' }, 'Voucher given back')}>Give back</Button>}
+                {(v.status !== 'active' || new Date(v.expires_at) < new Date()) && <Button size="sm" variant="secondary" onClick={() => {
+                  const days = window.prompt(`Give ${vLabel(v)} back to the customer?${v.invoice ? `\n\nIt is on order ${v.invoice}. If that order got the discount, they would get it twice.` : ''}\n\nHow many days should they have to use it?`, '7')
+                  if (days) post(`admin/voucher/${v.id}`, { action: 'restore', days }, 'Voucher given back')
+                }}>Give back</Button>}
               </span>
             </div>
           ))}

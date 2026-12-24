@@ -113,6 +113,7 @@ const TABLES = {
   // The coupon list itself is staff-only. Shoppers never read it — they call
   // the validate_coupon function instead, which answers yes/no about one code.
   coupons:               backOffice,
+  coupon_uses:           backOffice,
   order_slips:           backOffice,
   // Links sent to customers to review a toy; they open them through /api/shop/review-info
   review_requests:       backOffice,

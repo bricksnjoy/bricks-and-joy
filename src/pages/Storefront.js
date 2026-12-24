@@ -33,6 +33,8 @@ export default function Storefront() {
   const [saving, setSaving] = useState(false)
   const [copied, setCopied] = useState('')
   const [coupons, setCoupons] = useState([])
+  const [uses, setUses] = useState([])
+  const [showUses, setShowUses] = useState(null)   // the coupon whose list is open
   const [cForm, setCForm] = useState(NO_COUPON)
   const toast = useToast()
 
@@ -48,6 +50,8 @@ export default function Storefront() {
   async function loadCoupons() {
     const { data } = await supabase.from('coupons').select('*').order('created_at', { ascending: false })
     setCoupons(data || [])
+    const { data: used } = await supabase.from('coupon_uses').select('*').order('used_at', { ascending: false })
+    setUses(used || [])
   }
   async function saveSettings(next = settings, quiet = false) {
     setSaving(true)
@@ -105,6 +109,12 @@ export default function Storefront() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   async function toggleCoupon(c) { await supabase.from('coupons').update({ active: !c.active }).eq('id', c.id); loadCoupons() }
+  async function giveBack(u, c) {
+    if (!window.confirm(`Let ${u.name || u.phone} use ${c.code} again?\n\nOrder ${u.invoice} keeps the discount it already has.`)) return
+    const { error } = await supabase.from('coupon_uses').update({ given_back_at: new Date().toISOString() }).eq('id', u.id)
+    if (error) toast.error(error.message); else toast.success(`${c.code} given back to ${u.name || u.phone}`)
+    loadCoupons()
+  }
   async function delCoupon(c) { if (!window.confirm(`Delete coupon ${c.code}?`)) return; await supabase.from('coupons').delete().eq('id', c.id); loadCoupons() }
 
   const LinkRow = ({ label, url, hint, primary }) => (
@@ -317,10 +327,22 @@ export default function Storefront() {
                       {expired ? <Badge color="gray">Expired</Badge> : c.active && waiting ? <Badge color="amber">Not started</Badge> : c.active ? <Badge color="green">Active</Badge> : <Badge color="red">Off</Badge>}
                       {(c.starts_on || c.expires_on) && <span style={{ fontSize: 11.5, color: '#888' }}>{c.starts_on ? `from ${dmy(c.starts_on)} ` : ''}{c.expires_on ? `until ${dmy(c.expires_on)}` : ''}</span>}
                       <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+                        <Button variant="ghost" size="sm" onClick={() => setShowUses(showUses === c.id ? null : c.id)}>Used by {uses.filter(u => u.coupon_id === c.id).length}</Button>
                         <Button variant="ghost" size="sm" onClick={() => editCoupon(c)}>Edit</Button>
                         <Button variant="ghost" size="sm" onClick={() => toggleCoupon(c)}>{c.active ? 'Turn off' : 'Turn on'}</Button>
                         <Button variant="danger" size="sm" onClick={() => delCoupon(c)}><Trash2 size={13} /></Button>
                       </div>
+                      {showUses === c.id && (
+                        <div style={{ flexBasis: '100%', borderTop: '1px solid #eee', paddingTop: 8 }}>
+                          <div style={{ fontSize: 12, color: '#888', marginBottom: 4 }}>Each customer can use a code once. A cancelled order gives it back by itself.</div>
+                          {uses.filter(u => u.coupon_id === c.id).map(u => (
+                            <div key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '6px 0', fontSize: 13 }}>
+                              <b>{u.name || 'Customer'}</b><span>{u.phone}</span><span style={{ color: '#888' }}>{u.invoice} · {dmy(u.used_at)}</span>
+                              <span style={{ marginLeft: 'auto' }}>{u.given_back_at ? <Badge color="green">Given back</Badge> : <Button size="sm" variant="ghost" onClick={() => giveBack(u, c)}>Give back</Button>}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )
                 })}
