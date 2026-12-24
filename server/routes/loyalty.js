@@ -45,15 +45,15 @@ router.get('/rules', async (_req, res) => {
 })
 
 // The signed-in shopper's membership. Staff see it before the club opens.
+const meFor = async (uid, role) => {
+  const conf = await L.config()
+  const rules = L.publicRules(conf)
+  if (!uid || (!conf.enabled && role !== 'staff')) return { rules, member: null }
+  const { rows } = await db.query('select id from loyalty_members where user_id = $1', [uid])
+  return { rules, member: rows[0] ? await own(rows[0].id, conf) : null, staff: role === 'staff' }
+}
 router.get('/me', async (req, res) => {
-  try {
-    const conf = await L.config()
-    const rules = L.publicRules(conf)
-    const uid = signedIn(req)
-    if (!uid || (!conf.enabled && req.auth.role !== 'staff')) return ok(res, { rules, member: null })
-    const { rows } = await db.query('select id from loyalty_members where user_id = $1', [uid])
-    ok(res, { rules, member: rows[0] ? await own(rows[0].id, conf) : null, staff: req.auth.role === 'staff' })
-  } catch (e) { fail(res, e, 'me') }
+  try { ok(res, await meFor(signedIn(req), req.auth.role)) } catch (e) { fail(res, e, 'me') }
 })
 
 router.post('/join', limit, async (req, res) => {
@@ -129,14 +129,13 @@ router.post('/showcase', limit, async (req, res) => {
 // and delivered. It waits for staff (Back office → Website → Reviews); points
 // come once it is published. Every published review, photo and all, may be
 // shown on the shop's page: that is what a review is for.
+const reviewsFor = async uid => (await db.query(
+  `select id, product_id, order_id, rating, comment, photo_url, approved, created_at
+     from product_reviews where (author_id = $1 or member_id = (select id from loyalty_members where user_id = $1)) order by created_at desc`, [uid])).rows
 router.get('/reviews', async (req, res) => {
   try {
     const uid = signedIn(req)
-    if (!uid) return ok(res, [])
-    const { rows } = await db.query(
-      `select id, product_id, order_id, rating, comment, photo_url, approved, created_at
-         from product_reviews where (author_id = $1 or member_id = (select id from loyalty_members where user_id = $1)) order by created_at desc`, [uid])
-    ok(res, rows)
+    ok(res, uid ? await reviewsFor(uid) : [])
   } catch (e) { fail(res, e, 'reviews') }
 })
 
@@ -207,6 +206,28 @@ router.get('/admin/member/:id', staffOnly, async (req, res) => {
     if (!s) throw new L.Refusal('Member not found', 404)
     ok(res, s)
   } catch (e) { fail(res, e, 'member') }
+})
+
+// View as member, for the Admin: what that member's account page is given, and
+// nothing that signs anybody in as them. Every look goes in the activity log.
+router.get('/admin/member/:id/view', staffOnly, async (req, res) => {
+  try {
+    if (!req.auth.admin) throw new L.Refusal('Only the Admin login can do that', 403)
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) throw new L.Refusal('Member not found', 404)
+    const { rows: [m] } = await db.query(
+      `select m.id, m.name, m.phone, u.id as user_id, u.email, u.role, u.full_name, u.phone as login_phone
+         from loyalty_members m left join app_users u on u.id = m.user_id where m.id = $1`, [req.params.id])
+    if (!m) throw new L.Refusal('Member not found', 404)
+    await db.query(`insert into audit_log (user_email, action, entity, entity_label) values ($1, 'view', 'customer', $2)`,
+      [req.auth.email, `${m.name || 'Member'} (${m.phone}), viewed as member`])
+    const name = m.name || m.full_name || m.phone
+    if (!m.user_id) return ok(res, { name, user: null })
+    ok(res, {
+      name,
+      user: { id: m.user_id, email: m.email, user_metadata: { full_name: m.full_name, phone: m.login_phone } },
+      me: await meFor(m.user_id, m.role), reviews: await reviewsFor(m.user_id),
+    })
+  } catch (e) { fail(res, e, 'view as member') }
 })
 
 router.get('/admin/member/:id/reviews', staffOnly, async (req, res) => {

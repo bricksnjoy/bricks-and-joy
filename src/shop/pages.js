@@ -20,6 +20,7 @@ import { orderCategories } from '../lib/shopCategories'
 import { makeMatcher } from '../lib/shopSearch'
 import { track, trackCheckout, trackPurchase, reportError } from '../lib/visits'
 import { POLICY_PAGES, policyText, PolicyBody, DEFAULT_BUSINESS } from './policies'
+import ViewAs, { readViewAs } from './ViewAs'
 import { JoinCard, ClaimPast, JoyPoints, JoyTier, OrdersPanel, AddressesPanel, DetailsPanel, SubPage, RewardsPage, PointsPage, OverviewPage, ReferPage, ACCOUNT_CSS, readTierPreview, setTierPreview, previewJoy, PreviewBar } from './account'
 import { TierBrick, TIER_CSS, tierLook } from './tiers'
 import { ProductReviews, HomeReviews, Stars as RvStars } from './reviews'
@@ -1648,6 +1649,13 @@ const WISHLIST_CSS = `
 
 // ── Account ─────────────────────────────────────────────────────────────────────
 export function AccountPage() {
+  // The Admin looking at a member's account page
+  const { user } = useShop()
+  const [viewAs, setViewAs] = useState(readViewAs)
+  return viewAs && user ? <ViewAs id={viewAs} onExit={() => setViewAs(null)}><Account /></ViewAs> : <Account />
+}
+
+function Account() {
   const { user, signIn, signOut, navigate, settings, loc } = useShop()
   const sub = (loc?.path || '').split('/')[2] || ''
   const [profile, setProfile] = useState({ full_name: '', phone: '', email: '', dob: '', region: 'Maldives', news_opt_in: false, island: '', address: '', notes: '' })

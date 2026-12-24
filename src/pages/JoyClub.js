@@ -7,7 +7,7 @@ import { supabase } from '../lib/supabase'
 import { TierBrick, tierLook } from '../shop/tiers'
 import { REGION_NAMES } from '../shop/account'
 import { PageHeader, Card, Button, Input, Select, Badge, Spinner, Modal, useToast, Toasts } from '../components/UI'
-import { Search, RefreshCw, Gift, Check, X, Users, Image, BarChart2, Settings2, Power } from 'lucide-react'
+import { Search, Eye, RefreshCw, Gift, Check, X, Users, Image, BarChart2, Settings2, Power } from 'lucide-react'
 import { webLink } from '../lib/webLink'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -148,6 +148,8 @@ function Member({ id, rules, toast, onClose }) {
   const [adj, setAdj] = useState({ points: '', reason: '' })
   const [gift, setGift] = useState({ value: '', kind: 'amount', note: '' })
   const [edit, setEdit] = useState(null)
+  const [admin, setAdmin] = useState(false)
+  useEffect(() => { supabase.staff.get().then(({ data }) => setAdmin(!!data?.admin)) }, [])
   const load = () => supabase.loyalty.get(`admin/member/${id}`).then(({ data, error }) => { if (error) toast.error(error.message); else { setS(data); setEdit(e => e || { ...data.member }) } })
   useEffect(() => { load() }, [id]) // eslint-disable-line
   const post = async (path, body, msg) => {
@@ -164,6 +166,13 @@ function Member({ id, rules, toast, onClose }) {
           <div key={l} style={{ background: '#faf8f4', borderRadius: 10, padding: 12 }}><div style={{ fontSize: 11, color: '#999', textTransform: 'uppercase' }}>{l}</div><div style={{ fontSize: 22, fontWeight: 800 }}>{v}</div></div>
         ))}
       </div>
+
+      {admin && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+          <Button size="sm" onClick={() => window.open(`/account?viewAs=${id}`, '_blank', 'noopener')}><Eye size={13} /> View as member</Button>
+          <span style={{ fontSize: 12, color: '#999' }}>Opens their account page the way they see it. Look only, and it’s noted in the activity log.</span>
+        </div>
+      )}
 
       <h4 style={{ margin: '0 0 8px', fontSize: 13 }}>Vouchers</h4>
       {s.vouchers.length === 0 ? <div style={{ fontSize: 13, color: '#999', marginBottom: 12 }}>None yet.</div> : (

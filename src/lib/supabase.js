@@ -111,7 +111,23 @@ async function refreshSession() {
 // ─────────────────────────────────────────────────────────────────────────────
 // Talking to the API
 // ─────────────────────────────────────────────────────────────────────────────
+// While the Admin views the shop as a member (src/shop/ViewAs.js): that member's
+// own answers are given in place of the Admin's, and anything that would save,
+// order or send is refused before it leaves the browser.
+let viewing = null
+function whileViewing(path, method) {
+  if (path === '/loyalty/me') return method === 'GET' ? { data: viewing.me, error: null } : null
+  if (path === '/loyalty/reviews') return { data: viewing.reviews, error: null }
+  return null
+}
+const onlyReads = (path, method, body) => method === 'GET' || (path === '/db/query' && body?.op === 'select')
+
 async function apiFetch(path, { method = 'POST', body, headers = {}, raw = false, retry = true, passthrough = false } = {}) {
+  if (viewing) {
+    const theirs = whileViewing(path, method)
+    if (theirs) return theirs
+    if (!onlyReads(path, method, body)) return { data: null, error: { message: 'You are only looking, so nothing is saved.', code: 'LOOK_ONLY' } }
+  }
   if (session && expired()) await refreshSession()
 
   const opts = { method, headers: { ...headers } }
@@ -614,6 +630,9 @@ export const supabase = {
     summary: days => apiFetch(`/visits/summary?days=${encodeURIComponent(days)}`, { method: 'GET' }),
     people: () => apiFetch('/visits/people', { method: 'GET' }),
   },
+
+  // Look at the shop as this member (null: as yourself again)
+  viewAs: v => { viewing = v },
 
   // Back-office logins (server/routes/staff.js)
   staff: {

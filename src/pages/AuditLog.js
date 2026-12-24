@@ -4,6 +4,7 @@ import { PageHeader, Card, Spinner, useToast, Toasts } from '../components/UI'
 import { History, Search, ShoppingCart, Package, Truck, Users, RefreshCw } from 'lucide-react'
 
 const ACTION_STYLE = {
+  view:    { bg: '#f1efe9', fg: '#6b6258', label: 'Viewed' },
   create:  { bg: '#E1F5EE', fg: '#1D9E75', label: 'Created' },
   update:  { bg: '#EAF2FD', fg: '#2f6fc0', label: 'Updated' },
   delete:  { bg: '#FDECEA', fg: '#c0392b', label: 'Deleted' },
