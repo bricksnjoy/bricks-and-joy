@@ -48,10 +48,10 @@ const DEFAULTS = {
       perks: ['10% off one order on your birthday', 'Monthly member prices on selected sets'] },
     { key: 'grin', name: 'Grin', min: 250, multiplier: 1.2, unlock: 50, birthday: 15,
       perks: ['1.2× points on every order', 'MVR 50 voucher when you reach Grin', '15% birthday discount', 'Monthly member prices'] },
-    { key: 'beam', name: 'Beam', min: 500, multiplier: 1.3, unlock: 150, birthday: 20,
-      perks: ['1.3× points on every order', 'MVR 150 voucher when you reach Beam', '20% birthday discount', 'Monthly member prices'] },
-    { key: 'overjoyed', name: 'Overjoyed', min: 1000, multiplier: 1.5, unlock: 250, birthday: 25,
-      perks: ['1.5× points on every order', 'MVR 250 voucher when you reach Overjoyed', '25% birthday discount', 'Monthly member prices', 'A surprise gift every year'] },
+    { key: 'beam', name: 'Beam', min: 500, multiplier: 1.3, unlock: 100, birthday: 20,
+      perks: ['1.3× points on every order', 'MVR 100 voucher when you reach Beam', '20% birthday discount', 'Monthly member prices'] },
+    { key: 'overjoyed', name: 'Overjoyed', min: 1000, multiplier: 1.5, unlock: 200, birthday: 25,
+      perks: ['1.5× points on every order', 'MVR 200 voucher when you reach Overjoyed', '25% birthday discount', 'Monthly member prices', 'A surprise gift every year'] },
   ],
 }
 
