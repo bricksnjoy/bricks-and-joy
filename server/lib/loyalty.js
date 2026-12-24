@@ -46,8 +46,8 @@ const DEFAULTS = {
   tiers: [
     { key: 'smile', name: 'Smile', min: 0, multiplier: 1, unlock: 0, birthday: 10,
       perks: ['10% off one order on your birthday', 'Monthly member prices on selected sets'] },
-    { key: 'grin', name: 'Grin', min: 250, multiplier: 1.2, unlock: 100, birthday: 15,
-      perks: ['1.2× points on every order', 'MVR 100 voucher when you reach Grin', '15% birthday discount', 'Monthly member prices'] },
+    { key: 'grin', name: 'Grin', min: 250, multiplier: 1.2, unlock: 50, birthday: 15,
+      perks: ['1.2× points on every order', 'MVR 50 voucher when you reach Grin', '15% birthday discount', 'Monthly member prices'] },
     { key: 'beam', name: 'Beam', min: 500, multiplier: 1.3, unlock: 150, birthday: 20,
       perks: ['1.3× points on every order', 'MVR 150 voucher when you reach Beam', '20% birthday discount', 'Monthly member prices'] },
     { key: 'overjoyed', name: 'Overjoyed', min: 1000, multiplier: 1.5, unlock: 250, birthday: 25,
