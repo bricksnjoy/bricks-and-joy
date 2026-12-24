@@ -25,10 +25,11 @@ router.get('/calendar/:month', async (req, res) => {
 })
 
 router.post('/tick', async (req, res) => {
-  const { key, due, done } = req.body || {}
+  const { key, due, done, waiting } = req.body || {}
   if (typeof key !== 'string' || typeof due !== 'string') return no(res, 400, 'Which task?')
   const why = await R.refuse(req.auth, key, due)
   if (why) return no(res, 403, why)
+  await R.setHandled(key, done === false ? null : Array.isArray(waiting) ? waiting : [])
   // Two people ticking at once: the first one keeps the credit
   if (done === false) await db.query('delete from role_task_ticks where task_key = $1 and due_on = $2', [key, due])
   else await db.query(

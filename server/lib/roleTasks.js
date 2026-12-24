@@ -74,8 +74,32 @@ const TASKS = [
 ]
 const byKey = new Map(TASKS.map(x => [x.key, x]))
 
+// ── daily tasks that come up only when something is waiting ─────────────────
+// Each query gives the id of everything waiting now; an order with several lines
+// counts once. A daily task without one (Instagram messages, which the back
+// office cannot see) comes up every day.
+const ORDER = `coalesce(nullif(invoice_number, ''), id::text)`
+const OPEN = `coalesce(status, 'pending') not in ('delivered', 'cancelled')`
+const requestsFor = (role, only = 'true') =>
+  `select 'request ' || id as id from money_requests where status = 'waiting' and '${role}' = any(needs) and not yes @> '[{"role":"${role}"}]' and ${only}`
+const WAITING = {
+  'ceo-urgent': requestsFor('ceo'),
+  // A slip that was sent back waits for the customer, not for us
+  'cfo-payments': `select ${ORDER} as id from orders where coalesce(status, '') <> 'cancelled'
+    and (slip_status = 'review' or (slip_status is null and payment_status = 'unpaid' and transfer_slip_url <> ''))`,
+  // Every cost is looked at once, from the day the lists started
+  'cfo-expenses': `select 'cost ' || id as id from expenses where (created_at at time zone '${ZONE}')::date >= $2::date
+    union all ${requestsFor('cfo', `kind = 'expense'`)}`,
+  'coo-confirm': `select ${ORDER} as id from orders where status = 'review' and slip_status is distinct from 'resend'`,
+  'coo-pack': `select ${ORDER} as id from orders where coalesce(status, 'pending') in ('created', 'pending') and coalesce(delivery_date, $1::date) <= $1::date`,
+  'coo-late': `select ${ORDER} as id from orders where ${OPEN} and status is distinct from 'review' and delivery_date < $1::date`,
+}
+const ONCE = ['cfo-expenses']      // ticked off for good; the others are back tomorrow if still waiting
+const LAST_HOUR = 20               // what arrives in the evening is not held against that day
+
 // ── dates, as plain YYYY-MM-DD ──────────────────────────────────────────────
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date())
+const hour = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, hour: '2-digit', hourCycle: 'h23' }).format(new Date()))
 const at = d => new Date(`${d}T00:00:00Z`)
 const iso = d => d.toISOString().slice(0, 10)
 const plus = (d, n) => { const x = at(d); x.setUTCDate(x.getUTCDate() + n); return iso(x) }
@@ -185,11 +209,57 @@ async function holders() {
 }
 const does = (h, userId) => h.holder?.id === userId || h.cover?.id === userId
 
+/**
+ * What each of those daily tasks is waiting for right now: Map of key to ids.
+ * Also keeps today's row in role_task_days, for the calendar and the tasks-done
+ * KPI, so cron calls it through the day as well.
+ */
+async function lookForWork() {
+  const day = today()
+  const from = await started()
+  const late = hour() >= LAST_HOUR
+  return new Map(await Promise.all(Object.entries(WAITING).map(async ([key, sql]) => {
+    // $1 is today and $2 the day the lists started; naming both keeps one shape for all
+    const { rows } = await db.query(
+      `with days as (select $1::date as today, $2::date as started), w as (${sql})
+       select distinct w.id from w, days
+        where not exists (select 1 from role_task_days d where d.task_key = $3 and w.id = any(d.handled) and (d.on_day = $1::date or $4))`,
+      [day, from, key, ONCE.includes(key)])
+    const ids = rows.map(r => r.id)
+    if (late) await db.query(
+      `update role_task_days set waiting = array(select unnest(waiting) intersect select unnest($3::text[])) where task_key = $1 and on_day = $2`, [key, day, ids])
+    else await db.query(
+      `insert into role_task_days (task_key, on_day, waiting) select $1, $2, $3::text[] where cardinality($3::text[]) > 0
+         or exists (select 1 from role_task_days where task_key = $1 and on_day = $2)
+       on conflict (task_key, on_day) do update set waiting = excluded.waiting`, [key, day, ids])
+    return [key, ids]
+  })))
+}
+
+// Map of 'key@day' to how many were left, for the days there was anything
+async function workDays(from, to) {
+  const { rows } = await db.query('select task_key, on_day, cardinality(waiting) as left from role_task_days where on_day between $1 and $2', [from, to])
+  return new Map(rows.map(r => [`${r.task_key}@${r.on_day}`, r.left]))
+}
+
+/** Tick off what was waiting, or put it back. `seen` is what was on their screen. */
+async function setHandled(key, seen) {
+  if (!WAITING[key]) return
+  const now = (await lookForWork()).get(key)
+  await db.query(
+    seen ? `insert into role_task_days (task_key, on_day, handled) values ($1, $2, $3)
+              on conflict (task_key, on_day) do update set handled = role_task_days.handled || excluded.handled`
+      : `update role_task_days set handled = '{}' where task_key = $1 and on_day = $2`,
+    seen ? [key, today(), now.filter(id => seen.includes(id))] : [key, today()])
+}
+
 /** The lists this login may see: the roles they hold or cover. Admin looks at all three. */
 async function listsFor({ userId, admin }) {
   const day = today()
   const from = await started()
   const mine = (await holders()).filter(h => admin || does(h, userId))
+  const work = await lookForWork()
+  const had = await workDays(day, day)
   const items = mine.flatMap(h => TASKS.filter(x => x.role === h.role).flatMap(task =>
     turns(task, day, from).map(turn => ({ ...task, ...turn, id: `${task.key}@${turn.due}` }))))
 
@@ -200,6 +270,13 @@ async function listsFor({ userId, admin }) {
     [[...new Set(items.map(i => i.key))], [...new Set(items.flatMap(i => [i.due, i.before]).filter(Boolean))]]) : { rows: [] }
   const ticks = new Map(rows.map(r => [`${r.task_key}@${r.due_on}`, { at: r.done_at, by: r.done_by }]))
 
+  // Nothing waiting: done if there was something earlier today, else not on the list
+  const tickOf = i => {
+    const tick = ticks.get(i.id) || null
+    if (!WAITING[i.key]) return tick
+    return work.get(i.key).length ? null : tick || { at: null, by: null }
+  }
+
   for (const i of items) if (i.before && !ticks.has(`${i.key}@${i.before}`)) i.state = 'late'
 
   return {
@@ -207,9 +284,9 @@ async function listsFor({ userId, admin }) {
     admin: !!admin,
     lists: mine.map(h => ({
       ...h, mine: does(h, userId),
-      tasks: items.filter(i => i.role === h.role).map(({ role, repeat, before, ...i }) => ({
-        ...i, repeats: repeat === 'day' ? 'Every day' : repeat.week != null ? 'Every week' : repeat.only ? 'Batch months' : 'Every month',
-        tick: ticks.get(i.id) || null,
+      tasks: items.filter(i => i.role === h.role && (!WAITING[i.key] || work.get(i.key).length || had.has(i.id))).map(({ role, repeat, before, ...i }) => ({
+        ...i, waiting: work.get(i.key), repeats: WAITING[i.key] ? 'When there is one' : repeat === 'day' ? 'Every day' : repeat.week != null ? 'Every week' : repeat.only ? 'Batch months' : 'Every month',
+        tick: tickOf(i),
       })),
     })),
   }
@@ -228,15 +305,20 @@ async function calendarFor({ userId, admin }, month) {
   const now = today()
   const from = await started()
   const lists = (await holders()).filter(h => admin || does(h, userId))
+  if (month === now.slice(0, 7)) await lookForWork()
+  const had = await workDays(`${month}-01`, `${month}-${dueInMonth({ month: 'last' }, ...ym(month)).slice(8)}`)
   // A week that began in the month before is kept under its Sunday
   const ticks = await ticksFor(TASKS.map(x => x.key), plus(`${month}-01`, -7), `${month}-${dueInMonth({ month: 'last' }, ...ym(month)).slice(8)}`)
   return {
     today: now, month,
     lists: lists.map(h => ({
       role: h.role, label: h.label,
-      turns: TASKS.filter(x => x.role === h.role).flatMap(task => turnsInMonth(task, month, now, from).map(({ due, day, over }) => {
-        const tick = ticks.get(`${task.key}@${due}`) || null
-        return { id: `${task.key}@${due}`, title: task.title, area: task.area, daily: task.repeat === 'day', day, tick, state: tick ? 'done' : over ? 'missed' : 'open' }
+      turns: TASKS.filter(x => x.role === h.role).flatMap(task => turnsInMonth(task, month, now, from).flatMap(({ due, day, over }) => {
+        const id = `${task.key}@${due}`
+        const tick = ticks.get(id) || null
+        if (WAITING[task.key] && !had.has(id)) return []
+        const done = WAITING[task.key] ? had.get(id) === 0 : !!tick
+        return [{ id, title: task.title, area: task.area, daily: task.repeat === 'day', day, tick: done ? tick : null, state: done ? 'done' : over ? 'missed' : 'open' }]
       })),
     })),
   }
@@ -248,10 +330,13 @@ async function doneShare(months) {
   const now = today()
   const from = await started()
   const ticks = await ticksFor(TASKS.map(x => x.key), plus(`${months[0]}-01`, -7), now)
+  const had = await workDays(`${months[0]}-01`, now)
   return Object.fromEntries(months.map(month => [month, Object.fromEntries(Object.keys(ROLES).map(role => {
     let done = 0, all = 0
     for (const task of TASKS.filter(x => x.role === role)) for (const { due, over } of turnsInMonth(task, month, now, from)) {
-      const ticked = ticks.has(`${task.key}@${due}`)
+      const id = `${task.key}@${due}`
+      if (WAITING[task.key] && !had.has(id)) continue
+      const ticked = WAITING[task.key] ? had.get(id) === 0 : ticks.has(id)
       if (ticked) done++
       if (ticked || over) all++
     }
@@ -269,4 +354,4 @@ async function refuse({ userId }, key, due) {
   return null
 }
 
-module.exports = { ROLES, TASKS, turns, turnsInMonth, today, setup, holders, does, listsFor, calendarFor, doneShare, refuse }
+module.exports = { ROLES, TASKS, turns, turnsInMonth, today, setup, holders, does, listsFor, calendarFor, doneShare, refuse, lookForWork, setHandled }

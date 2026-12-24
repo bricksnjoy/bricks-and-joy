@@ -21,6 +21,7 @@ const day = (d, opts) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', o
 const SHORT = { day: 'numeric', month: 'short' }
 
 function when(t) {
+  if (t.waiting) return `${t.waiting.length} waiting`
   if (t.usual && t.state === 'late') return `${t.repeats}, missed last week`
   if (t.usual) return `${t.repeats}, usually ${day(t.usual, { weekday: 'long' })}`
   if (t.state === 'late') return `${t.repeats}, was due ${day(t.due, SHORT)}`
@@ -33,13 +34,13 @@ function Task({ t, canTick, busy, onTick }) {
   const done = !!t.tick
   return (
     <div className="mt-row">
-      <button type="button" role="checkbox" aria-checked={done} aria-label={t.title} disabled={!canTick || busy} onClick={() => onTick(t)} className="mt-tick">
+      <button type="button" role="checkbox" aria-checked={done} aria-label={t.title} disabled={!canTick || busy || (done && !t.tick.at)} onClick={() => onTick(t)} className="mt-tick">
         <span className={`mt-box ${done ? 'on' : ''}`}>{done && <Check size={15} color="#fff" strokeWidth={3} />}</span>
       </button>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 14, fontWeight: 600, color: done ? '#77706a' : '#0d1b2a', lineHeight: 1.4 }}>{t.title}</div>
         <div style={{ fontSize: 12.5, color: '#77706a', lineHeight: 1.5, marginTop: 2 }}>
-          {done ? `Done by ${t.tick.by || 'somebody'}, ${doneAt(t.tick.at)}` : <>
+          {done && !t.tick.at ? 'Nothing left waiting' : done ? `Done by ${t.tick.by || 'somebody'}, ${doneAt(t.tick.at)}` : <>
             <span style={t.state === 'late' ? { color: '#c0392b', fontWeight: 600 } : undefined}>{when(t)}</span>
             {' · '}{t.area}<br />Done when: {t.done.charAt(0).toLowerCase() + t.done.slice(1)}
           </>}
@@ -69,12 +70,13 @@ export default function MyTasks() {
     load()
     const again = () => { if (!document.hidden) load() }
     document.addEventListener('visibilitychange', again)
-    return () => document.removeEventListener('visibilitychange', again)
+    const timer = setInterval(again, 3 * 60 * 1000)      // a new order brings a new task
+    return () => { document.removeEventListener('visibilitychange', again); clearInterval(timer) }
   }, [load])
 
   async function tick(t) {
     setBusy(t.id)
-    const { data, error } = await supabase.roleTasks.tick({ key: t.key, due: t.due, done: !t.tick })
+    const { data, error } = await supabase.roleTasks.tick({ key: t.key, due: t.due, done: !t.tick, waiting: t.waiting })
     setBusy('')
     if (error) { toast.error(error.message); return load() }
     setInfo(data)
@@ -93,7 +95,7 @@ export default function MyTasks() {
 
   const list = info.lists.find(l => l.role === role) || info.lists[0]
   const open = list.tasks.filter(t => !t.tick)
-  const done = list.tasks.filter(t => t.tick).sort((a, b) => b.tick.at.localeCompare(a.tick.at))
+  const done = list.tasks.filter(t => t.tick).sort((a, b) => (b.tick.at || '').localeCompare(a.tick.at || ''))
   const due = l => l.tasks.filter(t => !t.tick && ['late', 'today'].includes(t.state)).length
   const covering = list.cover && `${list.cover.name} is covering${list.holder ? ` for ${list.holder.name}` : ''}`
   const row = t => <Task key={t.id} t={t} canTick={list.mine} busy={!!busy} onTick={tick} />

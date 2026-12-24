@@ -92,7 +92,7 @@ export default function RoleCalendar({ role, today, tasks, row, changed }) {
           return (
             <div key={t.id} className="mt-row" style={{ justifyContent: 'space-between' }}>
               <div><div style={{ fontSize: 14, fontWeight: 600, color: '#0d1b2a' }}>{t.title}</div>
-                <Note>{t.area}{t.tick ? `. Done by ${t.tick.by || 'somebody'}` : t.daily ? '. Every day' : ''}</Note></div>
+                <Note>{t.area}{t.tick ? `. Done by ${t.tick.by || 'somebody'}` : t.daily && t.state !== 'done' ? '. Daily' : ''}</Note></div>
               <span style={{ background: LOOK[t.state].bg, color: LOOK[t.state].text, borderRadius: 99, padding: '3px 10px', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' }}>{LOOK[t.state].word}</span>
             </div>
           )

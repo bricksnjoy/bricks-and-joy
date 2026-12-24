@@ -65,6 +65,10 @@ function start() {
   cron.schedule('50 23 * * *', keepStock, { timezone: TZ })
   keepStock()
 
+  // Daily tasks come up only when something is waiting; this notes that there was,
+  // also on a day nobody opens the back office
+  cron.schedule('*/15 * * * *', () => safely('role-tasks', async () => (await require('./lib/roleTasks').lookForWork()).size), { timezone: TZ })
+
   // A thank-you email once an order is paid and delivered
   cron.schedule('*/15 * * * *', () => safely('thank-you', runThankYou), { timezone: TZ })
 

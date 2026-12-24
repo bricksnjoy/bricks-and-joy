@@ -207,6 +207,7 @@ const GUIDES = [
     desc: 'The jobs of your role that come round every day, week and month.',
     steps: [
       { text: 'My tasks opens when you sign in. It lists what is late, what is for today and what is still to come.' },
+      { text: 'A daily job, such as packing orders or checking a payment slip, is only there when something is waiting, and it says how many. It goes to Done by itself when nothing is left.' },
       { text: 'Press Open to go to the page where the job is done.' },
       { text: 'Tick a task when it is done. It saves your name and the time, and comes back by itself next time.' },
       { text: 'Press Calendar to see the whole month, with what was done and what was not.' },

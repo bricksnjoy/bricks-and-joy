@@ -2004,6 +2004,15 @@ create table if not exists role_task_ticks (
   done_at       timestamptz not null default now(),
   primary key (task_key, due_on)
 );
+-- The daily tasks that only come up when something is waiting: one row for each
+-- day there was. waiting is what is left to do, handled what was ticked off.
+create table if not exists role_task_days (
+  task_key text not null,
+  on_day   date not null,
+  waiting  text[] not null default '{}',
+  handled  text[] not null default '{}',
+  primary key (task_key, on_day)
+);
 
 -- ── KPIs, BUDGET, MONEY POTS, REQUESTS AND MONTH CLOSING ────────────────────
 -- Written only by server/routes/plan.js, which checks the caller's role. Not
