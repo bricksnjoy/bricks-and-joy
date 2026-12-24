@@ -359,6 +359,51 @@ async function syncOrders(L) {
   return { credited, changed, vouchersUsed: used.rowCount, vouchersFreed: freed.rowCount }
 }
 
+// ── orders from before they joined ──────────────────────────────────────────
+
+// Toys a member bought before joining, for them to claim once from their account
+// page. Only orders on their own shop account: a phone number somebody typed is
+// not proof enough to show, or pay out on, another person's shopping. Paid,
+// delivered and past the return window, at the plain rate. Newer orders earn by
+// themselves (syncOrders).
+async function pastOrders(client, L, member) {
+  if (!member?.user_id || member.closed || (L.enabled && await isStaffMember(client, member))) return []
+  const { rows } = await client.query(
+    `select o.invoice_number as invoice, min(o.order_date) as date,
+            array_agg(o.product_name order by o.total_price desc) filter (where o.product_id is not null and o.status = 'delivered') as toys,
+            greatest(0, sum(case when o.product_id is not null and o.status = 'delivered' then o.total_price - coalesce(o.discount, 0) else 0 end)
+                        - sum(coalesce(o.refund_amount, 0)))::float as paid
+       from orders o
+      where o.customer_id = $1 and o.invoice_number is not null
+        and not exists (select 1 from loyalty_ledger l where l.member_id = $2 and l.invoice = o.invoice_number and l.kind in ('order', 'adjustment'))
+      group by o.invoice_number
+     having max(coalesce(o.created_at, o.order_date::timestamptz)) < $3
+        and bool_and(o.status in ('delivered', 'cancelled')) and bool_or(o.status = 'delivered')
+        and bool_and(o.payment_status = 'paid' or o.status = 'cancelled')
+        and max(coalesce(o.delivery_date, o.order_date)) <= current_date - $4::int
+      order by min(o.order_date) desc`,
+    [member.user_id, member.id, member.joined_at, int(L.pending_days)])
+  return rows.map(r => ({ invoice: r.invoice, date: r.date, toys: r.toys || [], points: Math.floor(num(r.paid) / num(L.earn_per_mvr)) })).filter(r => r.points > 0)
+}
+
+async function claimPast(userId) {
+  const L = await config()
+  return db.withTransaction(async client => {
+    const { rows: [m] } = await client.query('select * from loyalty_members where user_id = $1 and not closed for update', [userId])
+    if (!m) throw new Refusal('Join first', 404)
+    let points = 0
+    // An adjustment, not an order: a friend's referral bonus is for a first order after joining
+    for (const o of await pastOrders(client, L, m)) {
+      if (await addRow(client, {
+        member_id: m.id, kind: 'adjustment', base_points: o.points, points: o.points, status: 'active',
+        invoice: o.invoice, ref: `past:${o.invoice}`, available_at: new Date(), note: `Past order ${o.invoice}`,
+      })) points += o.points
+    }
+    if (!points) throw new Refusal('There is nothing left to claim', 409)
+    return { memberId: m.id, points }
+  })
+}
+
 // ── bonus points ────────────────────────────────────────────────────────────
 
 async function syncActions(L) {
@@ -684,7 +729,7 @@ async function reserveVouchers(client, vouchers, invoice) {
 }
 
 module.exports = {
-  DEFAULTS, Refusal, config, merge, normPhone, join, summary, publicRules, REGIONS, parseBirthday,
+  DEFAULTS, Refusal, config, merge, normPhone, join, summary, pastOrders, claimPast, publicRules, REGIONS, parseBirthday,
   quick, nightly, voucherDiscount, reserveVouchers, issueVoucher, addRow, totals,
   _test: { syncOrders, syncActions, activate, convert, tiers, birthdays, localDay, birthdayToday },
 }

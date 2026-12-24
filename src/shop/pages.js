@@ -20,7 +20,7 @@ import { orderCategories } from '../lib/shopCategories'
 import { makeMatcher } from '../lib/shopSearch'
 import { track, trackCheckout, trackPurchase, reportError } from '../lib/visits'
 import { POLICY_PAGES, policyText, PolicyBody, DEFAULT_BUSINESS } from './policies'
-import { JoinCard, JoyPoints, JoyTier, OrdersPanel, AddressesPanel, DetailsPanel, SubPage, RewardsPage, PointsPage, OverviewPage, ReferPage, ACCOUNT_CSS, readTierPreview, setTierPreview, previewJoy, PreviewBar } from './account'
+import { JoinCard, ClaimPast, JoyPoints, JoyTier, OrdersPanel, AddressesPanel, DetailsPanel, SubPage, RewardsPage, PointsPage, OverviewPage, ReferPage, ACCOUNT_CSS, readTierPreview, setTierPreview, previewJoy, PreviewBar } from './account'
 import { TierBrick, TIER_CSS, tierLook } from './tiers'
 import { ProductReviews, HomeReviews, Stars as RvStars } from './reviews'
 
@@ -1909,6 +1909,7 @@ export function AccountPage() {
     <div className="acctp pg-in">
       <style>{ACCOUNT_CSS + TIER_CSS}</style>
       {pvBar}
+      {club && joy.member && joy.preview == null && <ClaimPast key={joy.member.member.id} joy={joy} onMember={m => setJoy(j => ({ ...j, member: m }))} />}
       {/* full-width hero in the shopper's tier colour: name & menu · points and
           their tier character · tier benefits. Not a member yet: only the
           invitation to join. No club: no hero, the page is the cards below. */}

@@ -4,6 +4,7 @@
 // (server/lib/loyalty.js); this file only shows it.
 
 import React, { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { supabase } from '../lib/supabase'
 import { uploadImage } from '../lib/uploadImage'
 import { money, num, Field, DateField, isPastDate, useShop } from './core'
@@ -85,6 +86,91 @@ export function JoinCard({ rules, profile, onJoined }) {
   )
 }
 
+// ── Points for orders from before they joined ───────────────────────────────
+// A gift over the hero until they are claimed; opening it shows what is inside.
+
+const GiftBox = ({ className, width }) => (
+  <svg className={'clm-gift ' + (className || '')} width={width} viewBox="0 0 104 112" aria-hidden="true">
+    <rect x="12" y="46" width="80" height="58" rx="8" fill="#FFF1DA" stroke="#F2C879" strokeWidth="2" />
+    <rect x="44" y="46" width="16" height="58" fill="#E4675F" />
+    <g className="lid">
+      <rect x="6" y="32" width="92" height="22" rx="7" fill="#FFE0A3" />
+      <rect x="44" y="32" width="16" height="22" fill="#E4675F" />
+      <path d="M52 32C30 30 22 8 36 6c10-1 15 14 16 26C53 20 58 5 68 6c14 2 6 24-16 26Z" fill="#E4675F" stroke="#fff" strokeWidth="3" strokeLinejoin="round" />
+    </g>
+  </svg>
+)
+
+// Staff earn no points, so theirs is a practice gift: it opens and claims like
+// a customer's, saves nothing, and is back the next time the page opens.
+const PRACTICE = [
+  { invoice: 'TEST-1', date: '2026-11-01', toys: ['BMW M 1000 RR'], points: 140 },
+  { invoice: 'TEST-2', date: '2026-07-20', toys: ['Ducati Panigale V4 R'], points: 85 },
+]
+
+export function ClaimPast({ joy, onMember }) {
+  const [practised, setPractised] = useState(false)
+  const practice = !!joy.staff && !joy.member?.past?.length
+  const past = practice ? (practised ? [] : PRACTICE) : joy.member?.past || []
+  const total = past.reduce((n, o) => n + o.points, 0)
+  const unit = joy.rules.points_name
+  const [open, setOpen] = useState(false)
+  const [done, setDone] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const close = () => { setOpen(false); setDone(0); setErr('') }
+  useEffect(() => {
+    if (!open) return
+    const key = e => { if (e.key === 'Escape') close() }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [open]) // eslint-disable-line
+  async function claim() {
+    if (practice) { setDone(total); setPractised(true); return }
+    setBusy(true); setErr('')
+    const { data, error } = await supabase.loyalty.post('claim', {})
+    setBusy(false)
+    if (error) { setErr(error.message); return }
+    setDone(data.claimed); onMember(data.member)
+  }
+  if (!total && !done) return null
+  return (
+    <>
+      {total > 0 && (
+        <div className="clm-bar">
+          <GiftBox width={104} />
+          <div className="clm-txt">
+            <b>A gift for your past orders</b><span>{practice && 'Test, only staff see this · '}{total.toLocaleString()} {unit} {total === 1 ? 'is' : 'are'} inside</span>
+            <button className="clm-open" onClick={() => setOpen(true)}>Open it</button>
+          </div>
+        </div>
+      )}
+      {open && createPortal(
+        <div className="clm-scrim" onClick={close}>
+          <div className="clm" role="dialog" aria-modal="true" aria-label="Claim your points" onClick={e => e.stopPropagation()}>
+            <GiftBox className="opening" width={112} />
+            {done ? (<>
+              <h2>{done.toLocaleString()} {unit} added!</h2>
+              <p>{practice ? 'This was a test, so no real points were added.' : 'Thank you for being with us from the start.'}</p>
+              <button className="clm-btn wide" onClick={close}>Done</button>
+            </>) : (<>
+              <h2>You have {total.toLocaleString()} {unit} to claim</h2>
+              <p>For the toys you bought before you joined the {joy.rules.club}.</p>
+              <div className="clm-list">
+                {past.map(o => (
+                  <div key={o.invoice}><span>{o.toys.join(', ') || o.invoice}<i>{new Date(o.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</i></span><b>+{o.points}</b></div>
+                ))}
+              </div>
+              {err && <div className="joy-err" role="alert">{err}</div>}
+              <button className="clm-btn wide" disabled={busy} onClick={claim}>{busy ? 'One moment…' : `Claim ${total.toLocaleString()} ${unit}`}</button>
+              <button className="clm-later" onClick={close}>Later</button>
+            </>)}
+          </div>
+        </div>, document.body)}
+    </>
+  )
+}
+
 // ── The hero: points and tier ───────────────────────────────────────────────
 
 export function JoyPoints({ joy }) {
@@ -114,7 +200,9 @@ export function JoyTier({ joy }) {
       {next && (
         <div className="joy-next">
           <div className="joy-next-bar"><span style={{ width: `${pct}%` }} /></div>
-          {Math.max(0, num(next.min) - s.qualifying)} points to <b>{next.name}</b>{num(next.unlock) > 0 ? ` and a ${money(next.unlock)} voucher` : ''}
+          {s.qualifying >= num(next.min)
+            ? <>You reached <b>{next.name}</b>! It starts tonight{num(next.unlock) > 0 ? `, with a ${money(next.unlock)} voucher` : ''}</>
+            : <>{num(next.min) - s.qualifying} points to <b>{next.name}</b>{num(next.unlock) > 0 ? ` and a ${money(next.unlock)} voucher` : ''}</>}
         </div>
       )}
     </div>
@@ -617,6 +705,29 @@ export function AddressesPanel({ page } = {}) {
 }
 
 export const ACCOUNT_CSS = `
+  .clm-bar{ display:flex; align-items:center; justify-content:center; gap:20px; max-width:1160px; margin:18px auto; padding:22px 20px; box-sizing:border-box; background:#A94A4A; color:#fff; border-radius:20px; }
+  @media(max-width:1200px){ .clm-bar{ margin:16px 18px; } }
+  @media(max-width:600px){ .clm-bar{ justify-content:flex-start; gap:16px; } }
+  .clm-gift{ flex:none; height:auto; overflow:visible; }
+  .clm-txt{ min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:3px; font-size:18px; line-height:1.25; }
+  .clm-txt span{ font-size:13.5px; }
+  .clm-open{ margin-top:10px; border:none; border-radius:99px; background:#fff; color:#A94A4A; font-family:inherit; font-size:14px; font-weight:700; padding:11px 22px; cursor:pointer; }
+  .clm-open:hover{ background:#FFF1DA; }
+  .clm-gift.opening{ margin-top:14px; } .clm-gift.opening .lid{ transform-origin:98px 54px; animation:clmLid .6s .25s cubic-bezier(.3,1.4,.5,1) both; }
+  @keyframes clmLid{ from{ transform:none; } to{ transform:translate(6px,-12px) rotate(16deg); } }
+  .clm-btn{ flex:none; border:none; border-radius:99px; background:#A94A4A; color:#fff; font-family:inherit; font-size:14px; font-weight:700; padding:11px 20px; cursor:pointer; }
+  .clm-btn:hover{ background:#8f3c3c; } .clm-btn:disabled{ opacity:.6; cursor:wait; }
+  .clm-btn.wide{ width:100%; padding:14px 20px; font-size:15px; }
+  .clm-scrim{ font-family:'Poppins',sans-serif; position:fixed; inset:0; z-index:600; background:rgba(20,14,10,.55); display:flex; align-items:center; justify-content:center; padding:18px; }
+  .clm{ width:min(400px,100%); max-height:calc(100dvh - 36px); overflow-y:auto; box-sizing:border-box; background:#fff; border-radius:22px; padding:30px 24px 20px; text-align:center; animation:clmIn .3s cubic-bezier(.2,.9,.3,1.1) both; }
+  @keyframes clmIn{ from{ opacity:0; transform:translateY(14px) scale(.96); } to{ opacity:1; transform:none; } }
+  @media(prefers-reduced-motion:reduce){ .clm{ animation:none; } .clm-gift.opening .lid{ animation-duration:.01s; animation-delay:0s; } }
+  .clm h2{ font-size:21px; font-weight:800; line-height:1.25; color:#0d1b2a; margin:18px 0 6px; }
+  .clm p{ font-size:14px; line-height:1.5; color:#5c554d; margin:0 0 18px; }
+  .clm-list{ text-align:left; border-top:1px solid #eee6da; margin-bottom:18px; }
+  .clm-list > div{ display:flex; justify-content:space-between; gap:14px; padding:11px 2px; border-bottom:1px solid #eee6da; font-size:14px; color:#0d1b2a; }
+  .clm-list i{ display:block; font-style:normal; font-size:12px; color:#7a7168; margin-top:2px; } .clm-list b{ color:#A94A4A; white-space:nowrap; }
+  .clm-later{ background:none; border:none; font-family:inherit; font-size:13.5px; color:#6d6458; padding:12px; cursor:pointer; }
   .pvbar{ position:relative; z-index:2; display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; justify-content:space-between; background:#0d1b2a; color:#fff; padding:10px 22px; font-size:13px; }
   .pvbar-btns{ display:flex; gap:6px; flex-wrap:wrap; }
   .pvbar button{ background:rgba(255,255,255,.12); color:#fff; border:none; border-radius:99px; padding:6px 12px; font-size:12px; font-weight:700; cursor:pointer; font-family:inherit; }

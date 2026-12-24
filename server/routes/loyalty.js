@@ -30,9 +30,11 @@ const text = (v, max) => String(v ?? '').replace(/[\u0000-\u001F\u007F]/g, '').t
 const int = v => Math.trunc(Number(v) || 0)
 
 // A shopper's own card, without what staff have written about them
-const own = async (...a) => {
-  const s = await L.summary(...a)
-  return s && { ...s, member: { ...s.member, note: undefined } }
+const own = async (id, conf) => {
+  const c = conf || await L.config()
+  const s = await L.summary(id, c)
+  // `past`: orders from before they joined whose points they can still claim
+  return s && { ...s, member: { ...s.member, note: undefined }, past: await L.pastOrders(db, c, { ...s.member, id }) }
 }
 
 // ── shoppers ────────────────────────────────────────────────────────────────
@@ -64,6 +66,18 @@ router.post('/join', limit, async (req, res) => {
     const m = await L.join({ userId: uid, phone: b.phone, name: text(b.name, 120), birthdayMonth: b.birthday_month, birthday: b.birthday, region: b.region, optIn: !!b.opt_in, referral: text(b.referral, 20) })
     ok(res, await own(m.id, conf))
   } catch (e) { fail(res, e, 'join') }
+})
+
+// Points for what they bought before joining
+router.post('/claim', limit, async (req, res) => {
+  try {
+    const uid = signedIn(req)
+    if (!uid) throw new L.Refusal('Sign in first', 401)
+    const conf = await L.config()
+    if (!conf.enabled && req.auth.role !== 'staff') throw new L.Refusal(`The ${conf.club} is not open yet`, 403)
+    const { memberId, points } = await L.claimPast(uid)
+    ok(res, { claimed: points, member: await own(memberId, conf) })
+  } catch (e) { fail(res, e, 'claim') }
 })
 
 // Their own details: name, the updates switch, where they live, and the
