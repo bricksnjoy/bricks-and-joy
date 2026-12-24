@@ -245,7 +245,7 @@ export function RewardsPage({ joy, name, navigate }) {
       {active.length === 0
         ? <div className="rw-empty">No rewards yet — {s.toNextVoucher} more {rules.points_name} and your first {money(rules.voucher_value)} voucher appears here.</div>
         : active.map(card)}
-      <div className="subp-note">Tick a reward at checkout (orders from {money(rules.min_order)}, up to {rules.max_vouchers} per order), or give the code when you order by DM. Rewards can’t be used with promo codes and have no cash value.</div>
+      <div className="subp-note">Tick a reward at checkout (orders from {money(rules.min_order)}, up to {rules.max_vouchers} per order), or give the code when you order by DM. Rewards don’t add up with promo codes: the bigger one is used, and rewards have no cash value.</div>
       {past.length > 0 && <><div className="subp-h2">Used & expired</div>{past.map(card)}</>}
     </SubPage>
   )

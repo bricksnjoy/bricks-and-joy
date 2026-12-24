@@ -704,13 +704,12 @@ function publicRules(L) {
 
 // The discount a list of voucher codes gives on this cart. Locks the vouchers
 // so the same one cannot go on two orders at once.
-async function voucherDiscount(client, { userId, role, codes, subtotal, couponApplied }) {
+async function voucherDiscount(client, { userId, role, codes, subtotal }) {
   const list = [...new Set((Array.isArray(codes) ? codes : []).map(c => String(c || '').trim().toUpperCase()).filter(Boolean))]
   if (!list.length) return { discount: 0, vouchers: [] }
   const L = await config(client)
   if (!L.enabled && role !== 'staff') throw new Refusal(`The ${L.club} is not open yet`)
   if (!userId) throw new Refusal('Sign in to use your vouchers')
-  if (couponApplied) throw new Refusal(`${L.club} vouchers can't be used together with a promo code — pick one`)
   if (list.length > int(L.max_vouchers)) throw new Refusal(`Up to ${L.max_vouchers} vouchers per order`)
   if (subtotal < num(L.min_order)) throw new Refusal(`Vouchers need an order of at least MVR ${num(L.min_order)}`)
   const { rows } = await client.query(

@@ -843,18 +843,30 @@ export function CheckoutPage() {
   const [joy, setJoy] = useState({ vouchers: [], rules: null })
   const [picked, setPicked] = useState([])
   useEffect(() => {
-    supabase.loyalty.get('vouchers').then(({ data }) => { if (data) setJoy(data) })
+    supabase.loyalty.get('vouchers').then(({ data }) => {
+      if (!data) return
+      setJoy(data)
+      // A birthday voucher is only good today, so it starts out ticked
+      const b = data.rules?.enabled && data.vouchers.find(v => v.source === 'birthday')
+      if (b) setPicked(l => l.length ? l : [b.code])
+    })
   }, [user])
   const joyRules = joy.rules
-  const joyBlock = !joyRules ? '' : applied ? 'Vouchers can’t be used with a promo code'
+  const joyBlock = !joyRules ? ''
     : cartSubtotal < num(joyRules.min_order) ? `Vouchers need an order of at least ${money(joyRules.min_order)}` : ''
-  const joyOff = joyBlock ? 0 : Math.min(cartSubtotal, joy.vouchers.filter(v => picked.includes(v.code))
+  const joyWorth = joyBlock ? 0 : Math.min(cartSubtotal, joy.vouchers.filter(v => picked.includes(v.code))
     .reduce((s, v) => s + (v.kind === 'percent' ? cartSubtotal * num(v.value) / 100 : num(v.value)), 0))
   const togglePick = v => setPicked(list => list.includes(v.code) ? list.filter(c => c !== v.code)
     : (v.kind === 'percent' ? list.filter(c => joy.vouchers.find(x => x.code === c)?.kind !== 'percent') : list)
       .concat(v.code).slice(-num(joyRules?.max_vouchers || 2)))
 
-  const discount = (applied ? num(applied.discount) : 0) + joyOff   // the coupon's worked out by the server
+  // A promo code (worked out by the server) and vouchers never add up: whichever
+  // takes more off is used. The server decides the same way when ordering.
+  const codeOff = applied ? num(applied.discount) : 0
+  const joyWins = joyWorth > codeOff
+  const joyOff = joyWins ? joyWorth : 0
+  const discount = joyWins ? joyWorth : codeOff
+  const pickedBirthday = joy.vouchers.some(v => v.source === 'birthday' && picked.includes(v.code))
   const wrapFee = giftWrap ? GIFT_WRAP_FEE : 0
   const total = Math.max(0, cartSubtotal + wrapFee + shipFee - discount)
 
@@ -926,7 +938,7 @@ export function CheckoutPage() {
     if (!quiet && /^JOY-/i.test(c)) {
       const v = joy.vouchers.find(x => x.code.toUpperCase() === c.toUpperCase())
       if (v && joyRules?.enabled) {
-        setApplied(null); setCoupon('')
+        setCoupon('')
         if (!picked.includes(v.code)) togglePick(v)
         setCouponMsg(`✓ Your ${v.source === 'birthday' ? 'birthday ' : ''}voucher (${v.kind === 'percent' ? `${num(v.value)}% off` : money(v.value)}) is ticked below`)
       } else if (v) setCouponMsg(`${joyRules?.club || 'Joy Club'} vouchers can be used once the ${joyRules?.club || 'Joy Club'} opens`)
@@ -981,7 +993,7 @@ export function CheckoutPage() {
         boatTime: form.boatTime ? new Date(form.boatTime).toISOString() : '', boatSpot: form.boatSpot,
         giftWrap: !!giftWrap, giftNote: giftNote || '',
         coupon: applied?.code || '',
-        vouchers: joyOff > 0 ? picked : [],
+        vouchers: joyWorth > 0 ? picked : [],
         payMethod, slipUrls: cash ? [] : slips.map(x => x.url),
         slipAmount: cash || !slips.length || !slips.every(x => x.amount != null) ? null : slips.reduce((t, x) => t + num(x.amount), 0),
       })
@@ -1335,7 +1347,7 @@ export function CheckoutPage() {
             <input value={coupon} onChange={e => setCoupon(e.target.value)} placeholder="Gift card or discount code" />
             <button disabled={checking || !coupon.trim()} onClick={() => applyCoupon()}>{checking ? '…' : 'APPLY'}</button>
           </div>
-          {couponMsg && <div style={{ fontSize: 12, margin: '-10px 0 14px', color: applied || couponMsg.startsWith('✓') ? '#1D9E75' : '#E24B4A', fontWeight: 600 }}>{applied ? `✓ ${applied.code} applied` : couponMsg}</div>}
+          {couponMsg && <div style={{ fontSize: 12, margin: '-10px 0 14px', color: applied || couponMsg.startsWith('✓') ? '#1D9E75' : '#E24B4A', fontWeight: 600 }}>{!applied || couponMsg.startsWith('✓') ? couponMsg : joyWins ? `✓ Your ${pickedBirthday ? 'birthday ' : ''}voucher saves more than ${applied.code}, so we used that` : `✓ ${applied.code} applied`}</div>}
 
           {/* Joy Club vouchers — tick to use, or an invitation to join */}
           {joyRules?.enabled && joy.vouchers.length > 0 && (
@@ -1348,7 +1360,9 @@ export function CheckoutPage() {
                   <span>{v.source === 'birthday' ? 'Birthday' : v.source === 'tier' ? 'Tier reward' : 'Voucher'} · until {new Date(v.expires_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
                 </label>
               ))}
-              {joyBlock && <div className="co-joy-note">{joyBlock}</div>}
+              {joyBlock ? <div className="co-joy-note">{joyBlock}</div>
+                : applied && joyWorth > 0 && !joyWins ? <div className="co-joy-note">{applied.code} saves you more, so your voucher isn’t used on this order</div>
+                : applied ? <div className="co-joy-note">A code and a voucher don’t add up. You always get the bigger one.</div> : null}
             </div>
           )}
           {joyRules?.enabled && !user && cartSubtotal >= num(joyRules.earn_per_mvr) && (

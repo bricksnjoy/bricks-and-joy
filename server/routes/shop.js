@@ -344,10 +344,16 @@ router.post('/checkout', placeLimit, async (req, res) => {
       // two shoppers cannot both take the last one). They go back if the order is
       // cancelled or deleted.
       for (const l of lines) await client.query('select * from adjust_stock($1::uuid, $2::int)', [l.id, -l.qty])
-      const { discount: couponOff, applied, covers } = await couponDiscount(client, o.coupon, lines, subtotal)
+      let { discount: couponOff, applied, covers } = await couponDiscount(client, o.coupon, lines, subtotal)
       // Joy Club vouchers come off the toys, like a coupon, and are held by the
       // order until it is delivered (or given back if it is cancelled)
-      const joy = await loyalty.voucherDiscount(client, { userId: user, role, codes: o.vouchers, subtotal, couponApplied: !!applied })
+      let joy = await loyalty.voucherDiscount(client, { userId: user, role, codes: o.vouchers, subtotal })
+      // A promo code and vouchers never add up: the order gets whichever takes
+      // more off. On a tie the code is used, and vouchers not used stay theirs.
+      if (applied && joy.vouchers.length) {
+        if (joy.discount > couponOff) { couponOff = 0; applied = null; covers = everyLine }
+        else joy = { discount: 0, vouchers: [] }
+      }
       const discount = round2(Math.min(subtotal, couponOff + joy.discount))
       const total = round2(Math.max(0, subtotal + wrapFee - discount))
       const invoice = await newInvoice(client)
