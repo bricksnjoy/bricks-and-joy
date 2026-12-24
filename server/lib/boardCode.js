@@ -19,7 +19,7 @@ async function right(code) {
 
 async function set(code, by) {
   const c = clean(code)
-  if (c.length < 8) throw new Error('Use at least 8 letters or numbers for the code')
+  if (c.length < 6) throw new Error('Use at least 6 letters or numbers for the code')
   if (Buffer.byteLength(c) > 72) throw new Error('That code is too long')
   if (new Set(c).size < 4 || /^(?:0?123456789?0?|abcdefgh\w*|password\d*|bricks\s?(?:&|and|n)?\s?joy\d*)$/i.test(c)) throw new Error('That code is too easy to guess')
   await db.query(`insert into board_code (id, hash, set_by) values (1, $1, $2)

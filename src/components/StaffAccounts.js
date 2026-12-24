@@ -92,7 +92,7 @@ function CodeForm({ off, toast, onClose }) {
   const set = k => e => setF({ ...f, [k]: e.target.value })
   async function save(e) {
     e.preventDefault()
-    if (!off && f.code.trim().length < 8) return setErr('Use at least 8 letters or numbers for the code')
+    if (!off && f.code.trim().length < 6) return setErr('Use at least 6 letters or numbers for the code')
     if (!off && f.code !== f.again) return setErr('The two codes are not the same')
     setBusy(true); setErr('')
     const { error } = await supabase.staff.boardCode(off ? { off: true, confirm: f.confirm } : { code: f.code, confirm: f.confirm })

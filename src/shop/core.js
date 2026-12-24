@@ -1326,7 +1326,7 @@ export function ShopStyles() {
       .pl{ width:100%; }
     }
     @media(max-width:360px){ .pl{ height:32px; gap:2px; } .pl.visa img{ height:12px; } .pl.mc img{ height:19px; } .pl.amex img{ height:16px; } .pl.bml img{ height:17px; } .pl.cash svg{ width:15px; height:15px; } .pl i{ font-size:9.5px; } }
-    .bag-empty{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; font-size:15px; color:#6d6458; }
+    .bag-empty{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:28px 18px; font-size:15px; color:#6d6458; }
     .bag-ideas{ flex:1; min-width:0; overflow-y:auto; padding:36px 36px 28px 46px; }
     .bag-ideas-h{ font-size:15px; margin-bottom:18px; }
     .bag-idea{ display:flex; gap:12px; align-items:flex-start; padding:0 0 18px; margin-bottom:18px; border-bottom:1px solid #ece6db; }
@@ -1337,6 +1337,7 @@ export function ShopStyles() {
       .bag.two{ width:100vw; }
       .bag-cols{ flex-direction:column; overflow-y:auto; }
       .bag.two .bag-main{ flex:0 0 auto; border-right:none; }
+      .bag-empty{ padding:48px 18px 52px; }
       .bag-lines{ overflow:visible; padding:20px 18px; }
       .bag-foot{ padding:16px 18px 18px; }
       .bag-ideas{ overflow:visible; padding:22px 18px; border-top:1px solid #ece6db; }
