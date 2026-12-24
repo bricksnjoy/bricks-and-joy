@@ -29,9 +29,11 @@ const { shareUrl, WIDTH, HEIGHT } = require('./shareImage')
 
 const SITE = () => (process.env.PUBLIC_SITE_URL || 'https://bricksandjoy.com').replace(/\/+$/, '')
 const NAME = 'Bricks & Joy'
-const BRAND = "Brick's & Joy"          // as the shop writes it in page titles
+const REGISTERED = "Brick's & Joy"     // the company's registered spelling
 const DESCRIPTION = 'Toys, building sets & gifts that spark joy — delivered across the Maldives.'
 const SETTINGS_MS = 60 * 1000
+const NEW_DAYS = 61                    // as NEW_DAYS in src/shop/pages.js
+const PLAIN = '<div id="plain">'       // the empty place for it in public/index.html
 
 const PAGES = {
   '/products': ['All toys', 'Every toy, building set and gift in the shop — delivered free across the Maldives.'],
@@ -39,11 +41,11 @@ const PAGES = {
   '/best-sellers': ['Best sellers', 'The toys and building sets our customers love most — delivered free across the Maldives.'],
   '/sale': ['Sale', 'Toys and building sets on sale now at Bricks & Joy — delivered free across the Maldives.'],
   '/about': ['About & Contact', 'Who we are and how to reach Bricks & Joy — phone, email and Instagram.'],
-  '/terms': ['Terms & Conditions', null],
-  '/refund-policy': ['Refund, Return & Cancellation Policy', null],
+  '/terms': ['Terms & Conditions', 'The terms for orders placed with Bricks & Joy — prices, payment, delivery and returns.'],
+  '/refund-policy': ['Refund, Return & Cancellation Policy', 'How returns, refunds and cancellations work at Bricks & Joy.'],
   '/delivery-policy': ['Delivery Policy', 'Free delivery within Malé and Hulhumalé, and to the ferries for the islands.'],
-  '/privacy-policy': ['Privacy Policy', null],
-  '/payment-security': ['Payment Security', null],
+  '/privacy-policy': ['Privacy Policy', 'What Bricks & Joy does with the details you give us, and how to reach us about them.'],
+  '/payment-security': ['Payment Security', 'How payments to Bricks & Joy are handled and kept safe.'],
 }
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
@@ -78,7 +80,7 @@ function store(s) {
     '@type': 'OnlineStore',
     '@id': `${site}/#store`,
     name: NAME,
-    alternateName: [BRAND, 'bricksandjoy', 'Bricks and Joy'],
+    alternateName: [REGISTERED, 'bricksandjoy', 'Bricks and Joy'],
     url: `${site}/`,
     logo: `${site}/logo.png?v=2`,
     image: `${site}/og-image.png?v=2`,
@@ -88,7 +90,7 @@ function store(s) {
     currenciesAccepted: 'MVR',
     sameAs: [instagram, facebook],
   }
-  if (b.name && b.name !== BRAND) org.legalName = b.name
+  if (b.name && b.name !== NAME) org.legalName = b.name
   if (phone) org.telephone = phone
   if (b.email) org.email = b.email
   if (b.address) org.address = { '@type': 'PostalAddress', streetAddress: b.address, addressLocality: 'Malé', addressCountry: 'MV' }
@@ -102,7 +104,7 @@ function website() {
     '@type': 'WebSite',
     '@id': `${site}/#website`,
     name: NAME,
-    alternateName: [BRAND, 'bricksandjoy'],
+    alternateName: [REGISTERED, 'bricksandjoy'],
     url: `${site}/`,
     publisher: { '@id': `${site}/#store` },
     potentialAction: {
@@ -171,18 +173,74 @@ async function startData(url, live) {
       asStranger({ table: 'site_settings', columns: 'data', filters: [['eq', 'id', 1]] }),
       live && url !== '/review' ? asStranger({ table: 'shop_products', order: [{ column: 'created_at', ascending: false }] }) : null,
     ])
-    if (!rows?.[0]) return ''
-    return `<script type="application/json" id="bnj-data">${JSON.stringify({ settings: rows[0].data, products }).replace(/</g, '\\u003c')}</script>`
+    if (!rows?.[0]) return { script: '', products: null }
+    const script = `<script type="application/json" id="bnj-data">${JSON.stringify({ settings: rows[0].data, products }).replace(/</g, '\\u003c')}</script>`
+    return { script, products }
   } catch (e) {
     console.error('[seo] sending the page without its data:', e.message)   // the shop asks for it instead
-    return ''
+    return { script: '', products: null }
   }
 }
 
+// ── The page in plain words ──────────────────────────────────────────────────
+// Its heading, a line about it, and its toys with their prices, all as real
+// links. It goes under the loading screen, inside #root, so the shop replaces
+// it the moment it starts. Without it every address began as the same empty
+// loading screen, and Google filed /products as a copy of another page. It says
+// only what the shop itself shows, so nothing is told to Google alone.
+const onSale = p => num(p.sale_price) > 0 && num(p.sale_price) < num(p.sell_price)
+const isNew = p => Date.now() - new Date(p.created_at).getTime() < NEW_DAYS * 86400000
+const inStockFirst = list => [...list.filter(p => num(p.stock_qty) > 0), ...list.filter(p => !(num(p.stock_qty) > 0))]
+const rank = p => num(p.best_rank) || Infinity
+const byBest = (a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)) || num(b.avg_rating) - num(a.avg_rating)
+const mvr = n => `MVR ${num(n).toLocaleString('en-US')}`
+const link = (to, text) => `<a href="${esc(to)}">${esc(text)}</a>`
+const catLink = c => link(`/products?cat=${encodeURIComponent(c)}`, c)
+const toyList = list => list.length ? `<ul>${inStockFirst(list).map(p =>
+  `<li>${link(`/product/${p.id}`, p.name)} — ${mvr(onSale(p) ? p.sale_price : p.sell_price)}${num(p.stock_qty) > 0 ? '' : ' (sold out)'}</li>`).join('')}</ul>` : ''
+
+function plainPage(url, query, s, products, desc) {
+  const cats = [...new Set(products.map(p => p.category).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+  const byCat = () => cats.map(c => `<h2>${catLink(c)}</h2>${toyList(products.filter(p => p.category === c))}`).join('')
+    + toyList(products.filter(p => !p.category))
+  const best = () => [...products].sort(byBest)
+  const nav = `<nav>${[['/products', 'Collections'], ['/new-arrivals', 'New arrivals'], ['/best-sellers', 'Best sellers'], ['/about', 'About & contact']].map(([to, t]) => link(to, t)).join('')}</nav>`
+  const page = (h1, intro, body = '') => `<div class="pre">${nav}<h1>${esc(h1)}</h1>${intro ? `<p>${esc(intro)}</p>` : ''}${body}</div>`
+
+  const toy = url.match(/^\/product\/([^/]+)$/)
+  if (toy) {
+    const p = products.find(x => String(x.id) === toy[1])
+    if (!p) return ''
+    const more = products.filter(x => x.id !== p.id && x.category && x.category === p.category).slice(0, 8)
+    return page(p.name, p.description, `<p>${mvr(onSale(p) ? p.sale_price : p.sell_price)} · ${num(p.stock_qty) > 0 ? 'In stock' : 'Sold out'}${num(p.pieces) ? ` · ${num(p.pieces)} pieces` : ''}${p.category ? ` · ${catLink(p.category)}` : ''}</p>`
+      + (more.length ? `<h2>More from ${esc(p.category)}</h2>${toyList(more)}` : ''))
+  }
+  if (url === '/') return page(NAME, desc || DESCRIPTION, `<h2>Collections</h2><ul>${cats.map(c => `<li>${catLink(c)}</li>`).join('')}</ul><h2>Best sellers</h2>${toyList(best().slice(0, 8))}`)
+  if (url === '/products') {
+    // A search is somebody's own; its canonical address is /products
+    if (query.q) return ''
+    if (typeof query.cat === 'string' && query.cat) return page(query.cat, desc, toyList(products.filter(p => p.category === query.cat)))
+    if (typeof query.sale === 'string' && query.sale) {
+      const c = (s.sales || []).find(x => x && String(x.id) === query.sale)
+      return c ? page(c.name || 'Sale', desc, toyList(products.filter(p => c.items && p.id in c.items))) : ''
+    }
+    return page('All toys', desc, byCat())
+  }
+  if (url === '/new-arrivals') return page('New arrivals', desc, toyList(products.filter(isNew)))
+  if (url === '/best-sellers') return page('Best sellers', desc, toyList(best()))
+  if (url === '/sale') return page('Sale', desc, toyList(products.filter(onSale)))
+  if (PAGES[url]) {
+    const b = s.business || {}
+    const facts = url === '/about' ? [b.address, b.phone, b.email, b.hours].filter(Boolean) : []
+    return page(PAGES[url][0], desc, facts.length ? `<ul>${facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : '')
+  }
+  return ''
+}
+
 // Swap the contents of a tag that index.html already has, or leave it alone
-const setTitle = (html, t) => html.replace(/<title>[^<]*<\/title>/, `<title>${esc(t)}</title>`)
+const setTitle = (html, t) => html.replace(/<title>[^<]*<\/title>/, () => `<title>${esc(t)}</title>`)
 const setMeta = (html, attr, key, value) => html.replace(
-  new RegExp(`<meta ${attr}="${key}" content="[^"]*"\\s*/?>`), `<meta ${attr}="${key}" content="${esc(value)}" />`)
+  new RegExp(`<meta ${attr}="${key}" content="[^"]*"\\s*/?>`), () => `<meta ${attr}="${key}" content="${esc(value)}" />`)
 
 async function render(req, file) {
   let html = readTemplate(file)
@@ -228,7 +286,7 @@ async function render(req, file) {
     }
   }
 
-  const full = title ? `${title} — ${BRAND}` : BRAND
+  const full = title ? `${title} — ${NAME}` : NAME
   html = setTitle(html, full)
   html = setMeta(html, 'property', 'og:title', title ? full : NAME)
   if (desc) {
@@ -246,8 +304,10 @@ async function render(req, file) {
     + size
     + ld({ '@context': 'https://schema.org', '@graph': graph })
   const data = await startData(url, s.live === true)
+  const plain = s.live === true && data.products ? plainPage(url, req.query, s, data.products, desc) : ''
   // A function, so a $ in a toy's description is not read as an instruction
-  return html.replace('</head>', () => head + '</head>').replace('<div id="root">', m => data + m)
+  return html.replace('</head>', () => head + '</head>').replace('<div id="root">', m => data.script + m)
+    .replace(PLAIN, m => m + plain)
 }
 
 // Express handler for every address the app answers

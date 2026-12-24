@@ -21,7 +21,7 @@
          first thing on screen, and on a bad connection could stop it altogether -->
     <link rel="preload" as="font" type="font/woff2" href="%PUBLIC_URL%/fonts/poppins-400.woff2" crossorigin />
     <link rel="preload" as="font" type="font/woff2" href="%PUBLIC_URL%/fonts/poppins-600.woff2" crossorigin />
-    <title>Brick's & Joy</title>
+    <title>Bricks & Joy</title>
     <style>
       @font-face{font-family:'Poppins';font-weight:300;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-300-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
       @font-face{font-family:'Poppins';font-weight:300;font-display:swap;src:url(%PUBLIC_URL%/fonts/poppins-300.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
@@ -157,12 +157,24 @@
       .boot-late { display: flex; flex-direction: column; align-items: center; gap: 14px; min-height: 84px; }
       .boot-late span, .boot-late a { opacity: 0; visibility: hidden; animation: bootLate 0.4s ease 6s forwards; }
       .boot-late a { animation-delay: 18s; background: #a84a4a; color: #fff; font-weight: 600; text-decoration: none; padding: 11px 24px; border-radius: 99px; }
+      /* Written by the CSS, not the page, so search engines do not read it as
+         what every page is about */
+      .boot-slow::before { content: 'Your connection is slow. Still loading…'; }
+      .boot-again::before { content: 'Try again'; }
+      /* The page in plain words, put under the loading screen by the server
+         (server/routes/seo.js) until the shop itself takes its place */
+      .pre { max-width: 1100px; margin: 0 auto; padding: 32px 24px 64px; background: #faf6ee; color: #1d1a16; font-size: 14.5px; line-height: 1.6; }
+      .pre a { color: #7e3334; }
+      .pre nav { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 24px; }
+      .pre h1 { font-size: 30px; line-height: 1.15; margin: 0 0 10px; }
+      .pre h2 { font-size: 19px; margin: 28px 0 8px; }
+      .pre ul { margin: 0; padding-left: 20px; }
       @keyframes bootBar { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
       @keyframes bootLate { to { opacity: 1; visibility: visible; } }
     </style>
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
-    <div id="root"><div class="boot"><img src="%PUBLIC_URL%/crema-heart.svg?v=2" alt="Bricks &amp; Joy" width="72" height="72" /><div class="boot-bar"><i></i></div><div class="boot-late"><span>Your connection is slow. Still loading…</span><a href="">Try again</a></div></div></div>
+    <div id="root"><div class="boot"><img src="%PUBLIC_URL%/crema-heart.svg?v=2" alt="Bricks &amp; Joy" width="72" height="72" /><div class="boot-bar"><i></i></div><div class="boot-late"><span class="boot-slow"></span><a class="boot-again" href="" aria-label="Try again"></a></div></div><div id="plain"></div></div>
   </body>
 </html>
