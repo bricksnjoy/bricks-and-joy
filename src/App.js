@@ -4,6 +4,7 @@ import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import ErrorBoundary from './components/ErrorBoundary'
 import StockAlerts from './components/StockAlerts'
+import { Spinner } from './components/UI'
 import Orders from './pages/Orders'
 import Inventory from './pages/Inventory'
 import Customers from './pages/Customers'
@@ -14,6 +15,7 @@ import Statistics from './pages/Statistics'
 import PurchaseOrders from './pages/PurchaseOrders'
 import Vendors from './pages/Vendors'
 import TasksCalendar from './pages/TasksCalendar'
+import MyTasks from './pages/MyTasks'
 import Categories from './pages/Categories'
 import SupplierCatalog from './pages/SupplierCatalog'
 import OrderAnalysis from './pages/OrderAnalysis'
@@ -41,12 +43,13 @@ import {
   LayoutDashboard, ShoppingCart, Package, Users,
   DollarSign, BarChart2, Truck, ChevronDown, ChevronRight,
   LogOut, Building2, FileText, Menu, CalendarDays, Tag, BookOpen,
-  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, ClipboardList, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, CalendarClock, ClipboardCheck
+  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, ClipboardList, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, CalendarClock, ClipboardCheck, ListChecks
 } from 'lucide-react'
 
 // Catalog of every page. The sidebar layout (sections + order) is built from
 // DEFAULT_NAV but can be reorganized by the user and is persisted to localStorage.
 const ITEMS = {
+  'my-tasks':         { label: 'My tasks',          icon: ListChecks,      render: <MyTasks /> },
   dashboard:          { label: 'Dashboard',         icon: LayoutDashboard, render: <Dashboard /> },
   website:            { label: 'Website',           icon: Globe,           render: <Storefront /> },
   traffic:            { label: 'Website Traffic',   icon: Activity,        render: <WebsiteTraffic /> },
@@ -82,7 +85,7 @@ const ITEMS = {
 }
 
 const DEFAULT_NAV = [
-  { id: 'main',       section: null,             items: ['dashboard', 'website', 'traffic', 'joy-club'] },
+  { id: 'main',       section: null,             items: ['my-tasks', 'dashboard', 'website', 'traffic', 'joy-club'] },
   { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'invoices', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
   { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'categories', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'restock-planner', 'sales-report', 'stock-report'] },
   { id: 'accounting', section: 'Accounting',     items: ['cash', 'dollars', 'loans', 'future-plans', 'profit-loss', 'audit-pack', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
@@ -172,7 +175,9 @@ function normalizeNav(saved) {
       seen.add(i)
       let target = next.find(s => s.id === def.id)
       if (!target) { target = { ...def, items: [] }; next.push(target) }
-      target.items.push(i)
+      // My tasks goes on top, where a menu saved before it existed has the Dashboard
+      if (i === 'my-tasks') target.items.unshift(i)
+      else target.items.push(i)
     }
   }
   return next.filter(s => s.items.length || s.section)
@@ -181,7 +186,7 @@ function normalizeNav(saved) {
 export default function App() {
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [page, setPage] = useState('dashboard')
+  const [page, setPage] = useState(null)   // null until we know who signed in
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [collapsed, setCollapsed] = useState({})
   const [editMode, setEditMode] = useState(false)
@@ -203,6 +208,19 @@ export default function App() {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
     return () => subscription.unsubscribe()
   }, [])
+
+  // Somebody with a role starts the day on their own list; anyone else, and any
+  // trouble asking, gets the Dashboard.
+  const userId = session?.user?.id
+  useEffect(() => {
+    setPage(null)
+    if (!userId) return
+    let live = true
+    const open = id => { if (live) setPage(p => p || id) }
+    supabase.roleTasks.get('mine')
+      .then(({ data }) => open(data?.length ? 'my-tasks' : 'dashboard'), () => open('dashboard'))
+    return () => { live = false }
+  }, [userId])
 
   // Lets any page request navigation (e.g. Dashboard action center) without prop drilling
   useEffect(() => {
@@ -555,7 +573,7 @@ export default function App() {
           <style>{`@media (max-width: 768px) { .mobile-menu-btn { display: flex !important; } }`}</style>
           {currentItem && <currentItem.icon size={16} color="#FFA500" />}
           <span style={{ fontSize: 14, fontWeight: 700, color: '#0d1b2a', letterSpacing: '-0.2px' }}>
-            {currentItem?.label || 'Dashboard'}
+            {currentItem?.label || ''}
           </span>
           <OnlineUsers session={session} pageLabel={currentItem?.label || 'Dashboard'} />
 
@@ -592,7 +610,7 @@ export default function App() {
               every navigation, so a crash on one page never follows you to
               the next. */}
           <ErrorBoundary name={ITEMS[page]?.label || 'This page'}>
-            {ITEMS[page]?.render || <Dashboard />}
+            {page ? ITEMS[page]?.render || <Dashboard /> : <Spinner />}
           </ErrorBoundary>
         </div>
       </div>

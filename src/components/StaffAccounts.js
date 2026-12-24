@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { Card, Button, Input, Modal } from './UI'
+import RoleHolders from './RoleHolders'
 import { KeyRound, Eye, Pencil, UserX, UserPlus, Copy, ShieldCheck } from 'lucide-react'
 
 // Who can sign in to the back office (server/routes/staff.js). The Admin login
@@ -71,6 +72,8 @@ export default function StaffAccounts({ toast }) {
           )}
         </div>
       ))}
+
+      {info.admin && <RoleHolders accounts={info.accounts} toast={toast} />}
 
       {(open?.kind === 'code' || open?.kind === 'code-off') && <CodeForm off={open.kind === 'code-off'} toast={toast} onClose={close} />}
       {open?.kind === 'create' && <CreateForm toast={toast} onClose={close} />}

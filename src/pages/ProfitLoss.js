@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { startView } from '../lib/openPage'
 import { printHtml } from '../lib/printWindow'
 import { PageHeader, Card, Spinner } from '../components/UI'
 import { FinancialBusiness } from '../components/BusinessSections'
@@ -46,7 +47,7 @@ export default function Accounting() {
   const [openChecks, setOpenChecks] = useState({})
   const [refileErr, setRefileErr] = useState('')
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState('income')
+  const [activeTab, setActiveTab] = useState(() => startView('profit-loss', 'income'))
   const [gstSettings, setGstSettings] = useState(() => {
     try { return JSON.parse(localStorage.getItem('bj_gst_settings') || '{}') } catch { return {} }
   })

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { startView } from '../lib/openPage'
 import { localToday } from '../lib/dates'
 import { saleDay, byDelivery } from '../lib/orderDates'
 import { blockedByLock } from '../lib/periodLock'
@@ -35,7 +36,7 @@ export default function Deliveries() {
   const [products, setProducts] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState('unassigned') // unassigned | assigned | delivered | all
+  const [filter, setFilter] = useState(() => startView('deliveries', 'unassigned')) // unassigned | assigned | delivered | all
   const [staffModal, setStaffModal] = useState(null)   // a delivery person's full history
   const [view, setView] = useState('cards') // list | cards
   const [savingId, setSavingId] = useState(null)

@@ -646,6 +646,13 @@ export const supabase = {
     },
   },
 
+  // My tasks: each role's repeating jobs (server/routes/roleTasks.js)
+  roleTasks: {
+    get: (path = '') => apiFetch(`/role-tasks${path && `/${path}`}`, { method: 'GET' }),
+    tick: body => apiFetch('/role-tasks/tick', { body }),
+    setHolder: (role, body) => apiFetch(`/role-tasks/holders/${role}`, { body }),
+  },
+
   // The Joy Club (server/routes/loyalty.js): get(path) reads, post(path, body) writes
   loyalty: {
     get: path => apiFetch(`/loyalty/${path}`, { method: 'GET' }),

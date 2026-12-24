@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react'
 import { supabase } from '../lib/supabase'
+import { startView } from '../lib/openPage'
 import { PageHeader, Card, Spinner, useToast, Toasts } from '../components/UI'
 import { Printer, Search, ChevronDown, ChevronRight, Download, FileText } from 'lucide-react'
 import { getSettings } from '../lib/settings'
@@ -55,7 +56,7 @@ export default function Invoices() {
   const [customers, setCustomers] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
-  const [payFilter, setPayFilter] = useState('all')
+  const [payFilter, setPayFilter] = useState(() => startView('invoices', 'all'))
   const [expanded, setExpanded] = useState(null)
   const [slipView, setSlipView] = useState(null)
   const toast = useToast()

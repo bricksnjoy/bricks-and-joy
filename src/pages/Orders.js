@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { supabase } from '../lib/supabase'
+import { startView } from '../lib/openPage'
 import { orderAddress } from '../lib/orderAddress'
 import { uploadImage, SLIP, savingLabel } from '../lib/uploadImage'
 import { PageHeader, Card, Button, Input, Select, SearchSelect, Table, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
@@ -118,7 +119,7 @@ export default function Orders() {
   const [payForm, setPayForm] = useState({ payment_method: 'Cash', transfer_reference: '', transfer_slip_url: '', payment_status: 'paid' })
   const [returnForm, setReturnForm] = useState({ reason: '', refund_amount: 0, refund_method: 'BML Transfer', refund_reference: '', refunded_on: localToday() })
   const [saving, setSaving] = useState(false)
-  const [filter, setFilter] = useState('review')
+  const [filter, setFilter] = useState(() => startView('orders', 'review'))
   const [uploadingSlip, setUploadingSlip] = useState(false)
   const [scanning, setScanning] = useState(null)
   const [contacts, setContacts] = useState([])

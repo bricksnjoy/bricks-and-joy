@@ -200,6 +200,19 @@ const GUIDES = [
     ],
   },
   {
+    id: 'my-tasks',
+    icon: CalendarDays,
+    color: '#1D9E75',
+    title: 'My tasks',
+    desc: 'The jobs of your role that come round every day, week and month.',
+    steps: [
+      { text: 'My tasks opens when you sign in. It lists what is late, what is for today and what is still to come.' },
+      { text: 'Press Open to go to the page where the job is done.' },
+      { text: 'Tick a task when it is done. It saves your name and the time, and comes back by itself next time.' },
+      { text: 'The Admin login chooses who holds each role, and who is covering, on the Security page.' },
+    ],
+  },
+  {
     id: 'tasks',
     icon: CalendarDays,
     color: '#FFA500',

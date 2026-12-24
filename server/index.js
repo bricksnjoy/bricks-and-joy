@@ -114,6 +114,7 @@ app.use('/api/shop',      require('./routes/shop'))
 app.use('/api/visits',    require('./routes/visits'))
 app.use('/api/loyalty', require('./routes/loyalty'))
 app.use('/api/staff',     require('./routes/staff'))
+app.use('/api/role-tasks', require('./routes/roleTasks'))
 
 app.get('/api/health', async (_req, res) => {
   try {
@@ -202,6 +203,7 @@ async function main() {
 
   await db.loadSchema()      // must succeed: every query is checked against it
   await require('./lib/staffAccounts').setup().catch(e => console.error('[staff] could not set up the accounts:', e.message))
+  await require('./lib/roleTasks').setup().catch(e => console.error('[tasks] could not set up the roles:', e.message))
   realtime.attach(server)
   cronJobs.start()
 

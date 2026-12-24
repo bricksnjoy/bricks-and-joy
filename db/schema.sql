@@ -1983,3 +1983,24 @@ update site_settings set data = data
     || case when data ? 'facebook' then '{}'::jsonb else '{"facebook": "https://www.facebook.com/profile.php?id=61591379162520"}'::jsonb end
     || jsonb_build_object('business', '{"phone": "+960 999 8378"}'::jsonb || coalesce(data->'business', '{}'::jsonb))
   where id = 1;
+
+-- ── MY TASKS ────────────────────────────────────────────────────────────────
+-- Who holds each role, and who does its work for now (server/lib/roleTasks.js).
+-- Changed by the Admin login on the Security page. Not reachable through /api/db.
+create table if not exists role_holders (
+  role       text primary key check (role in ('ceo', 'cfo', 'coo')),
+  holder_id  uuid references app_users(id) on delete set null,
+  cover_id   uuid references app_users(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+-- One row for each time a repeating task was done. The tasks themselves are in
+-- server/lib/roleTasks.js; due_on is the day this turn of the task was due.
+create table if not exists role_task_ticks (
+  task_key      text not null,
+  due_on        date not null,
+  done_by       uuid references app_users(id) on delete set null,
+  done_by_email text,                       -- kept if the login is ever deleted
+  done_at       timestamptz not null default now(),
+  primary key (task_key, due_on)
+);
