@@ -101,17 +101,8 @@ const GiftBox = ({ className, width }) => (
   </svg>
 )
 
-// Staff earn no points, so theirs is a practice gift: it opens and claims like
-// a customer's, saves nothing, and is back the next time the page opens.
-const PRACTICE = [
-  { invoice: 'TEST-1', date: '2026-11-01', toys: ['BMW M 1000 RR'], points: 140 },
-  { invoice: 'TEST-2', date: '2026-07-20', toys: ['Ducati Panigale V4 R'], points: 85 },
-]
-
 export function ClaimPast({ joy, onMember }) {
-  const [practised, setPractised] = useState(false)
-  const practice = !!joy.staff && !joy.member?.past?.length
-  const past = practice ? (practised ? [] : PRACTICE) : joy.member?.past || []
+  const past = joy.member?.past || []
   const total = past.reduce((n, o) => n + o.points, 0)
   const unit = joy.rules.points_name
   const [open, setOpen] = useState(false)
@@ -126,7 +117,6 @@ export function ClaimPast({ joy, onMember }) {
     return () => window.removeEventListener('keydown', key)
   }, [open]) // eslint-disable-line
   async function claim() {
-    if (practice) { setDone(total); setPractised(true); return }
     setBusy(true); setErr('')
     const { data, error } = await supabase.loyalty.post('claim', {})
     setBusy(false)
@@ -140,7 +130,7 @@ export function ClaimPast({ joy, onMember }) {
         <div className="clm-bar">
           <GiftBox width={104} />
           <div className="clm-txt">
-            <b>A gift for your past orders</b><span>{practice && 'Test, only staff see this · '}{total.toLocaleString()} {unit} {total === 1 ? 'is' : 'are'} inside</span>
+            <b>A gift for your past orders</b><span>{total.toLocaleString()} {unit} {total === 1 ? 'is' : 'are'} inside</span>
             <button className="clm-open" onClick={() => setOpen(true)}>Open it</button>
           </div>
         </div>
@@ -151,7 +141,7 @@ export function ClaimPast({ joy, onMember }) {
             <GiftBox className="opening" width={112} />
             {done ? (<>
               <h2>{done.toLocaleString()} {unit} added!</h2>
-              <p>{practice ? 'This was a test, so no real points were added.' : 'Thank you for being with us from the start.'}</p>
+              <p>Thank you for being with us from the start.</p>
               <button className="clm-btn wide" onClick={close}>Done</button>
             </>) : (<>
               <h2>You have {total.toLocaleString()} {unit} to claim</h2>
