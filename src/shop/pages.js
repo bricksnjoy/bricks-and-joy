@@ -842,24 +842,24 @@ export function CheckoutPage() {
   // Joy Club vouchers the shopper can use, and the ones they ticked. The server
   // checks them again when the order is placed; this is only the preview.
   const [joy, setJoy] = useState({ vouchers: [], rules: null })
-  const [picked, setPicked] = useState([])
+  const [chosen, setPicked] = useState(null)   // null: they haven't touched the ticks
   useEffect(() => {
     supabase.loyalty.get('vouchers').then(({ data }) => {
-      if (!data) return
-      setJoy(data)
-      // A birthday voucher is only good today, so it starts out ticked
-      const b = data.rules?.enabled && data.vouchers.find(v => v.source === 'birthday')
-      if (b) setPicked(l => l.length ? l : [b.code])
+      if (data) setJoy(data)
     })
   }, [user])
   const joyRules = joy.rules
   const joyBlock = !joyRules ? ''
     : cartSubtotal < num(joyRules.min_order) ? `Vouchers need an order of at least ${money(joyRules.min_order)}` : ''
-  const joyWorth = joyBlock ? 0 : Math.min(cartSubtotal, joy.vouchers.filter(v => picked.includes(v.code))
-    .reduce((s, v) => s + (v.kind === 'percent' ? cartSubtotal * num(v.value) / 100 : num(v.value)), 0))
-  const togglePick = v => setPicked(list => list.includes(v.code) ? list.filter(c => c !== v.code)
-    : (v.kind === 'percent' ? list.filter(c => joy.vouchers.find(x => x.code === c)?.kind !== 'percent') : list)
-      .concat(v.code).slice(-num(joyRules?.max_vouchers || 2)))
+  const worthOf = v => v.kind === 'percent' ? cartSubtotal * num(v.value) / 100 : num(v.value)
+  // The voucher worth most on this basket starts out ticked. They come soonest
+  // to run out first, so of two worth the same that one is used.
+  const best = joyRules?.enabled ? joy.vouchers.reduce((a, v) => (!a || worthOf(v) > worthOf(a) ? v : a), null) : null
+  const picked = chosen || (best ? [best.code] : [])
+  const joyWorth = joyBlock ? 0 : Math.min(cartSubtotal, joy.vouchers.filter(v => picked.includes(v.code)).reduce((s, v) => s + worthOf(v), 0))
+  const togglePick = v => setPicked(picked.includes(v.code) ? picked.filter(c => c !== v.code)
+    : (v.kind === 'percent' ? picked.filter(c => joy.vouchers.find(x => x.code === c)?.kind !== 'percent') : picked)
+      .concat(v.code).slice(-num(joyRules?.max_vouchers || 1)))
 
   // A promo code (worked out by the server) and vouchers never add up: whichever
   // takes more off is used. The server decides the same way when ordering.

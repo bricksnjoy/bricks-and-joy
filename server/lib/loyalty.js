@@ -34,7 +34,7 @@ const DEFAULTS = {
   voucher_days: 90,
   pending_days: 7,
   min_order: 300,          // a voucher needs an order of at least this
-  max_vouchers: 2,         // per order
+  max_vouchers: 1,         // per order
   engagement_cap: 400,     // bonus points a year, referrals not counted
   actions: {
     join: 50, profile: 25, optin: 25,
@@ -710,7 +710,7 @@ async function voucherDiscount(client, { userId, role, codes, subtotal }) {
   const L = await config(client)
   if (!L.enabled && role !== 'staff') throw new Refusal(`The ${L.club} is not open yet`)
   if (!userId) throw new Refusal('Sign in to use your vouchers')
-  if (list.length > int(L.max_vouchers)) throw new Refusal(`Up to ${L.max_vouchers} vouchers per order`)
+  if (list.length > int(L.max_vouchers)) throw new Refusal(int(L.max_vouchers) === 1 ? 'Only one voucher per order' : `Up to ${L.max_vouchers} vouchers per order`)
   if (subtotal < num(L.min_order)) throw new Refusal(`Vouchers need an order of at least MVR ${num(L.min_order)}`)
   const { rows } = await client.query(
     `select v.* from loyalty_vouchers v join loyalty_members m on m.id = v.member_id
