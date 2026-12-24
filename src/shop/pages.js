@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import {
   BANK, money, num, dropMissingCol, onSale, effPrice,
   useShop, usePageMeta, ProductImage, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo, readRecent, noteViewed, PayLogos,
-  isSoldOut, inStockFirst, instagramOf, facebookOf, INSTAGRAM, FACEBOOK, HANDLE
+  isSoldOut, inStockFirst, instagramOf, facebookOf, INSTAGRAM, FACEBOOK, HANDLE, BRAND, linkTo
 } from './core'
 import { printHtml } from '../lib/printWindow'
 import { escapeHtml } from '../lib/escapeHtml'
@@ -118,7 +118,7 @@ function Tile({ p, style, className = '', cart = false }) {
           </button>}
         </div>
       </div>
-      <div className="na-name">{p.name}</div>
+      <a className="na-name" {...linkTo(navigate, `/product/${p.id}`)}>{p.name}</a>
       <div className="na-price">{money(effPrice(p))}{onSale(p) && <s>{money(p.sell_price)}</s>}</div>
       {cart && <button className="wl-cart" disabled={out} onClick={stop(() => addToCart(p, 1))} aria-label={out ? `${p.name} is sold out` : `Add ${p.name} to cart`} title={out ? 'Sold out' : 'Add to cart'}>
         <ShoppingCart size={19} strokeWidth={1.9} />
@@ -445,7 +445,7 @@ export function Listing() {
       {!q && tabs.length > 1 && (
         <nav className="lp-tabs" aria-label="Collections">
           {tabs.map(([label, to]) => (
-            <button key={to} className={to === here ? 'on' : ''} onClick={() => navigate(to)}>{label}</button>
+            <a key={to} className={to === here ? 'on' : ''} {...linkTo(navigate, to)}>{label}</a>
           ))}
         </nav>
       )}
@@ -1082,7 +1082,7 @@ export function CheckoutPage() {
       <div className="co-top">
         {logoOk
           ? <Logo onClick={() => navigate('/')} onError={() => setLogoOk(false)} />
-          : <span onClick={() => navigate('/')} style={{ fontWeight: 900, fontSize: 20, letterSpacing: '-0.4px', cursor: 'pointer' }}>Brick's & Joy</span>}
+          : <span onClick={() => navigate('/')} style={{ fontWeight: 900, fontSize: 20, letterSpacing: '-0.4px', cursor: 'pointer' }}>{BRAND}</span>}
       </div>
       <div className="co-body">
         {/* LEFT — form */}
@@ -2038,7 +2038,7 @@ export function PolicyPage() {
     ['Instagram', instagramOf(settings) && <a href={instagramOf(settings)} target="_blank" rel="noreferrer">{instagramOf(settings) === INSTAGRAM ? HANDLE : instagramOf(settings).replace(/^https:\/\/(www\.)?/i, '')}</a>],
     ['Facebook', facebookOf(settings) && <a href={facebookOf(settings)} target="_blank" rel="noreferrer">{facebookOf(settings) === FACEBOOK ? HANDLE : facebookOf(settings).replace(/^https:\/\/(www\.)?/i, '')}</a>],
   ].filter(([, v]) => v)
-  useEffect(() => { window.scrollTo(0, 0); document.title = `${page.title} — Brick's & Joy` }, [page.path])
+  useEffect(() => { window.scrollTo(0, 0); document.title = `${page.title} — ${BRAND}` }, [page.path])
   return (
     <div className="pol">
       <aside className="pol-nav">

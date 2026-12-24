@@ -205,7 +205,7 @@ export default function Shop() {
   // hold the first paint until we know whether the site is live (avoids a flash
   // of the shop before the "coming soon" gate, or vice-versa)
   if (!settingsLoaded) {
-    return <div className="boot"><img src="/crema-heart.svg?v=2" alt="Bricks & Joy" width="72" height="72" /><div className="boot-bar"><i /></div><div className="boot-late"><span>Your connection is slow. Still loading…</span></div></div>
+    return <div className="boot"><img src="/crema-heart.svg?v=2" alt="Bricks & Joy" width="72" height="72" /><div className="boot-bar"><i /></div><div className="boot-late"><span className="boot-slow" /></div></div>
   }
 
   // ── a review link staff sent to a customer: just the review, nothing around

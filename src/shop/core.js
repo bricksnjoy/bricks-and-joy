@@ -7,7 +7,17 @@ import { orderCategories } from '../lib/shopCategories'
 import { makeMatcher } from '../lib/shopSearch'
 
 // ── Brand / config ────────────────────────────────────────────────────────────
-export const BRAND = "Brick's & Joy"
+export const BRAND = 'Bricks & Joy'
+
+// A real link that still changes page without a reload. Search engines only
+// follow links, not buttons, and people can open one in a new tab.
+export const linkTo = (navigate, to) => ({
+  href: to,
+  onClick: e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) { e.stopPropagation(); return }
+    e.preventDefault(); e.stopPropagation(); navigate(to)
+  },
+})
 export const BANK = { name: 'BRICKS & JOY', account: '7770000257209' }
 export const INSTAGRAM = 'https://www.instagram.com/bricksandjoy.mv/'
 export const FACEBOOK = 'https://www.facebook.com/profile.php?id=61591379162520'
@@ -360,7 +370,7 @@ export function ProductCard({ p }) {
       </div>
 
       <div className="bd">
-        <span className="sh-name">{p.name}</span>
+        <a className="sh-name" {...linkTo(navigate, `/product/${p.id}`)}>{p.name}</a>
         {p.category && <span className="sh-cat">{p.category}</span>}
         {low && settings?.show_stock && <span className="sh-low">Only {p.stock_qty} left</span>}
         <div className="sh-buyrow">
@@ -427,7 +437,7 @@ export function Field({ label, children, required }) {
 
 // ── header / footer ────────────────────────────────────────────────────────────
 export function Header() {
-  const { navigate, loc, cartCount, user, setCartOpen, wishlist } = useShop()
+  const { navigate, loc, cartCount, user, setCartOpen, wishlist, products } = useShop()
   const [term, setTerm] = useState('')
   const [menu, setMenu] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -452,7 +462,9 @@ export function Header() {
   const over = loc.path === '/' && !scrolled && !menu && !searchOpen
   const go = to => { setMenu(false); setSearchOpen(false); navigate(to) }
   const submit = () => { const t = term.trim(); go(t ? `/products?q=${encodeURIComponent(t)}` : '/products') }
-  const links = [['/products', 'Collections']]
+  // Sale is there only while some toy has a sale price
+  const links = [['/products', 'Collections'], ['/new-arrivals', 'New arrivals'], ['/best-sellers', 'Best sellers'],
+    ...((products || []).some(onSale) ? [['/sale', 'Sale']] : []), ['/about', 'About']]
   return (
     <>
     <header ref={head} className={'sh-head' + (over ? ' over' : '')}>
@@ -462,7 +474,7 @@ export function Header() {
           <button className="sh-burger" onClick={() => setMenu(m => !m)} aria-label="Menu">{menu ? <X size={20} /> : <Menu size={20} />}</button>
           <nav className="sh-nav">
             {links.map(([to, label]) => (
-              <button key={to} className={`sh-navlink ${loc.path === to ? 'on' : ''}`} onClick={() => go(to)}>{label}</button>
+              <a key={to} className={`sh-navlink ${loc.path === to ? 'on' : ''}`} {...linkTo(go, to)}>{label}</a>
             ))}
           </nav>
         </div>
@@ -493,7 +505,7 @@ export function Header() {
 
       {menu && (
         <div className="sh-mobilenav">
-          {links.map(([to, label]) => <button key={to} onClick={() => go(to)}>{label}</button>)}
+          {links.map(([to, label]) => <a key={to} {...linkTo(go, to)}>{label}</a>)}
         </div>
       )}
     </header>
@@ -758,7 +770,7 @@ export function ShopStyles() {
     .sh-logo{ display:flex; align-items:center; gap:9px; font-weight:800; font-size:18px; letter-spacing:-0.4px; cursor:pointer; flex-shrink:0; }
     .sh-logo .dot{ width:30px; height:30px; border-radius:9px; background:linear-gradient(135deg,#FFA500,#ff8c00); display:flex; align-items:center; justify-content:center; box-shadow:0 4px 10px rgba(255,165,0,0.3); }
     .sh-nav{ display:flex; gap:4px; }
-    .sh-navlink{ background:none; border:none; cursor:pointer; padding:8px 12px; border-radius:9px; font-size:13.5px; font-weight:600; color:#6b645d; }
+    .sh-navlink{ text-decoration:none; white-space:nowrap; background:none; border:none; cursor:pointer; padding:8px 12px; border-radius:9px; font-size:13.5px; font-weight:600; color:#6b645d; }
     .sh-navlink:hover{ background:#f4f0e9; color:#0d1b2a; }
     .sh-navlink.on{ color:#b8740a; }
     .sh-search{ flex:1; max-width:420px; display:flex; align-items:center; gap:8px; background:#f4f0e9; border:1px solid #efe9df; border-radius:99px; padding:10px 16px; }
@@ -769,8 +781,10 @@ export function ShopStyles() {
     @keyframes wishBump{ 0%{ transform:scale(1) } 35%{ transform:scale(1.35) } 100%{ transform:scale(1) } }
     .sh-badge{ position:absolute; top:-3px; right:-3px; background:#FFA500; color:#fff; font-size:10.5px; font-weight:800; min-width:18px; height:18px; border-radius:99px; display:flex; align-items:center; justify-content:center; padding:0 4px; border:2px solid #fff; }
     .sh-mobilenav{ display:none; flex-direction:column; padding:6px 14px 12px; border-top:1px solid #f0ebe3; background:#fff; }
-    .sh-mobilenav button{ text-align:left; background:none; border:none; padding:11px 6px; font-size:14.5px; font-weight:600; color:#0d1b2a; cursor:pointer; border-bottom:1px solid #f6f2ec; }
-    @media(max-width:820px){ .sh-head{ background:#fff; backdrop-filter:none; } .sh-nav{ display:none; } .sh-burger{ display:flex; } .sh-mobilenav{ display:flex; } }
+    .sh-mobilenav a{ text-decoration:none; text-align:left; background:none; border:none; padding:11px 6px; font-size:14.5px; font-weight:600; color:#0d1b2a; cursor:pointer; border-bottom:1px solid #f6f2ec; }
+    @media(max-width:820px){ .sh-head{ background:#fff; backdrop-filter:none; } }
+    /* Below this the links would push the logo off centre, so they go in the menu */
+    @media(max-width:1240px){ .sh-nav{ display:none; } .sh-burger{ display:flex; } .sh-mobilenav{ display:flex; } }
     @media(max-width:560px){ .sh-logo span:last-child{ display:none; } }
 
     /* layout */
@@ -852,7 +866,7 @@ export function ShopStyles() {
     .sh-low{ font-size:15px; font-weight:800; color:#f57f17; margin-top:9px; }
     /* Two lines' worth of room whether or not the name needs it, so the prices
        across a row line up instead of stepping up and down. */
-    .sh-name{ font-size:19px; font-weight:700; color:#0d1b2a; letter-spacing:-0.3px; line-height:1.2; min-height:2.4em; display:flex; align-items:center; justify-content:center; }
+    .sh-name{ text-decoration:none; font-size:19px; font-weight:700; color:#0d1b2a; letter-spacing:-0.3px; line-height:1.2; min-height:2.4em; display:flex; align-items:center; justify-content:center; }
     .sh-buyrow{ display:flex; align-items:center; justify-content:center; gap:11px; margin-top:auto; padding:9px 0 4px; flex-wrap:wrap; }
     .sh-price{ font-size:18px; font-weight:700; color:#0d1b2a; letter-spacing:-0.3px; }
     .sh-was{ font-size:13px; font-weight:600; color:#b0a595; text-decoration:line-through; margin-left:7px; }
@@ -1000,9 +1014,9 @@ export function ShopStyles() {
     .lp-title{ margin:0; font-size:clamp(30px, 5vw, 64px); font-weight:800; letter-spacing:-1.5px; line-height:1.02; text-transform:uppercase; color:#1d1a16; }
     .lp-tabs{ display:flex; gap:clamp(16px, 2vw, 28px); margin-top:clamp(22px, 3vw, 44px); border-bottom:1px solid #e6ddcf; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
     .lp-tabs::-webkit-scrollbar{ display:none; }
-    .lp-tabs button{ flex:none; background:none; border:none; border-bottom:2px solid transparent; margin-bottom:-1px; padding:0 0 12px; font-size:clamp(12.5px, 1vw, 14.5px); font-weight:500; letter-spacing:.4px; text-transform:uppercase; color:#6b6359; cursor:pointer; white-space:nowrap; }
-    .lp-tabs button:hover{ color:#1d1a16; }
-    .lp-tabs button.on{ color:#1d1a16; font-weight:700; border-bottom-color:#1d1a16; }
+    .lp-tabs a{ text-decoration:none; flex:none; background:none; border:none; border-bottom:2px solid transparent; margin-bottom:-1px; padding:0 0 12px; font-size:clamp(12.5px, 1vw, 14.5px); font-weight:500; letter-spacing:.4px; text-transform:uppercase; color:#6b6359; cursor:pointer; white-space:nowrap; }
+    .lp-tabs a:hover{ color:#1d1a16; }
+    .lp-tabs a.on{ color:#1d1a16; font-weight:700; border-bottom-color:#1d1a16; }
     .lp-bar{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin:clamp(18px, 2vw, 26px) 0 clamp(12px, 1.4vw, 18px); font-size:13px; color:#8a8278; }
     .lp-filter{ display:inline-flex; align-items:center; gap:9px; background:none; border:none; padding:6px 0; font-size:13.5px; font-weight:600; letter-spacing:.5px; text-transform:uppercase; color:#1d1a16; cursor:pointer; }
     .lp-filter:hover{ text-decoration:underline; text-underline-offset:4px; }
@@ -1061,7 +1075,7 @@ export function ShopStyles() {
     .na-act.on{ color:#C64F2D; }
     .na-act.on:hover{ color:#fff; background:#C64F2D; border-color:#C64F2D; }
     @media (hover:none){ .na-acts{ opacity:1; transform:none; } }
-    .na-name{ margin-top:12px; font-size:13.5px; color:#1d1a16; line-height:1.4; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+    .na-name{ text-decoration:none; margin-top:12px; font-size:13.5px; color:#1d1a16; line-height:1.4; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
     .na-price{ margin-top:3px; font-size:13px; color:#6d6458; }
     .na-price s{ margin-left:6px; color:#a59a8b; }
     .na-more{ margin-top:clamp(28px, 3vw, 40px); background:none; border:1px solid #1d1a16; color:#1d1a16; border-radius:980px; padding:12px 30px; font:inherit; font-size:14px; cursor:pointer; transition:background .2s, color .2s; }

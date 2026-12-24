@@ -632,7 +632,10 @@ function CollectionPanel({ c, i, onOpen }) {
       {m > 1 && <button className="ln-side ln-prev" aria-label={`Previous in ${c.name}`} onClick={() => move(-1)}><ChevronLeft size={24} strokeWidth={1.7} /></button>}
       {m > 1 && <button className="ln-side ln-next" aria-label={`Next in ${c.name}`} onClick={() => move(1)}><ChevronRight size={24} strokeWidth={1.7} /></button>}
       <div className="ln-top">
-        <h2 className="ln-name"><button type="button">{c.name}</button></h2>
+        {/* A link for search engines and new tabs; a plain tap opens the
+            collection here, like the rest of the panel */}
+        <h2 className="ln-name"><a href={`/products?cat=${encodeURIComponent(c.name)}`}
+          onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) e.stopPropagation(); else e.preventDefault() }}>{c.name}</a></h2>
       </div>
       <div className="ln-row">
         {near && items.map(it => {
@@ -745,8 +748,8 @@ export const SHOWCASE_CSS = `
 .ln-top{position:relative;z-index:2;text-align:center;animation:scRise .5s cubic-bezier(.2,.8,.2,1) both;padding:0 60px}
 .ln-eyebrow{font-size:11px;letter-spacing:.24em;text-transform:uppercase;opacity:.72;font-weight:700}
 .ln-name{font-size:clamp(26px,3.4vw,46px);letter-spacing:.06em;text-transform:uppercase;font-weight:600;margin:8px 0 0;line-height:1.1}
-.ln-name button{all:unset;cursor:pointer;text-underline-offset:6px;text-decoration-thickness:2px}
-.ln-name button:hover,.ln-name button:focus-visible{text-decoration-line:underline}
+.ln-name a{all:unset;cursor:pointer;text-underline-offset:6px;text-decoration-thickness:2px}
+.ln-name a:hover,.ln-name a:focus-visible{text-decoration-line:underline}
 .ln-row{position:relative;z-index:3;width:min(calc(100% - 150px),1180px);height:clamp(220px,28vw,390px);margin-top:clamp(10px,2vw,26px);touch-action:pan-y;animation:scFade .45s ease}
 .ln-item{position:absolute;top:50%;left:50%;aspect-ratio:4/3;border:0;background:none;padding:0;cursor:pointer;transform-origin:50% 50%;will-change:transform;transition:transform .9s cubic-bezier(.22,1,.36,1),opacity .7s ease}
 .ln-item.mid .ln-toy{animation:lnFloat 5s ease-in-out infinite}
