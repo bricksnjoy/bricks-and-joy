@@ -59,6 +59,12 @@ function start() {
   cron.schedule('*/15 * * * *', () => safely('loyalty-quick', loyalty.quick), { timezone: TZ })
   cron.schedule('0 2 * * *', () => safely('loyalty-nightly', loyalty.nightly), { timezone: TZ })
 
+  // The shelf as it stands, kept as this month's figure for the KPIs. The last
+  // one of the month is the month-end figure.
+  const keepStock = () => safely('stock-month', () => require('./lib/plan').keepStock())
+  cron.schedule('50 23 * * *', keepStock, { timezone: TZ })
+  keepStock()
+
   // A thank-you email once an order is paid and delivered
   cron.schedule('*/15 * * * *', () => safely('thank-you', runThankYou), { timezone: TZ })
 

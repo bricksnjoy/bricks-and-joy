@@ -115,6 +115,7 @@ app.use('/api/visits',    require('./routes/visits'))
 app.use('/api/loyalty', require('./routes/loyalty'))
 app.use('/api/staff',     require('./routes/staff'))
 app.use('/api/role-tasks', require('./routes/roleTasks'))
+app.use('/api/plan',      require('./routes/plan'))
 
 app.get('/api/health', async (_req, res) => {
   try {

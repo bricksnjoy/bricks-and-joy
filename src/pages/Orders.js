@@ -8,7 +8,7 @@ import { Plus, Trash2, AlertTriangle, Package, Upload, Eye, CreditCard, X, Camer
 import BarcodeScanner from '../components/BarcodeScanner'
 import { SlipNote, RescanButton, useSlipScan } from '../components/SlipScan'
 import { sendSMS } from '../lib/sms'
-import { netOf, sumNet, sumDiscount, sumGross, sumRevenue } from '../lib/money'
+import { netOf, sumNet, sumDiscount, sumGross, sumRevenue, isRevenue } from '../lib/money'
 import { getSettings } from '../lib/settings'
 import { printHtml } from '../lib/printWindow'
 import { escObj } from '../lib/escapeHtml'
@@ -509,6 +509,10 @@ export default function Orders() {
       const earliest = from && from < form.order_date ? from : form.order_date
       if (await blockedByLock(earliest, { action: 'save this date' })) return
     }
+    // The items and prices of a sale in a closed month are fixed too
+    if (editOrder && isRevenue(editOrder) && (form.status === 'cancelled' || validItems.length !== editOrderRows.length
+      || validItems.some((x, i) => x.product_id !== editOrderRows[i].product_id || Number(x.qty) !== Number(editOrderRows[i].qty) || Number(x.unit_price) !== Number(editOrderRows[i].unit_price)))
+      && await blockedByLock(editOrder.order_date, { action: 'change what was sold' })) return
     setSaving(true)
 
     if (editOrder) {
@@ -671,8 +675,10 @@ export default function Orders() {
     const isPaid = payForm.payment_status === 'paid'
     const paidOn = payForm.paid_on || today()
     if (isPaid && paidOn > today()) { toast.error('The payment date can’t be in the future'); return }
-    const lockDay = isPaid && paidOn < payModal.order_date ? paidOn : payModal.order_date
-    if (await blockedByLock(lockDay, { action: 'record this payment' })) return
+    // A payment made now for an order from a closed month is fine: the sale then
+    // counts today. Only a payment dated inside it, or taking one back, is not.
+    if (isPaid ? await blockedByLock(paidOn, { action: 'record this payment' })
+      : isRevenue(payModal) && payModal.status !== 'delivered' && await blockedByLock(payModal.order_date, { action: 'take this payment back' })) return
     setSaving(true)
     const patch = {
       payment_status: payForm.payment_status,
@@ -684,7 +690,7 @@ export default function Orders() {
       transfer_date: payForm.transfer_date || null,
       transfer_time: payForm.transfer_time || null,
       paid_at: isPaid ? paidAtFor(paidOn, payModal) : null,
-      ...(isPaid && payForm.move_sale ? { order_date: paidOn } : {}),
+      ...(isPaid && payForm.move_sale && !isLocked(payModal.order_date, await getLock()) ? { order_date: paidOn } : {}),
     }
     // An invoice is one row PER LINE ITEM — mark every sibling row too, so a
     // multi-item invoice doesn't end up half paid / half unpaid.
@@ -703,7 +709,10 @@ export default function Orders() {
 
   async function saveReturn() {
     if (!returnModal) return
-    if (await blockedByLock(returnModal.order_date, { action: 'process this return' })) return
+    // The refund is money of the day it was given, so an order from a closed month
+    // can come back; without a refund it would only take the sale away
+    if (await blockedByLock(Number(returnForm.refund_amount) > 0 ? returnForm.refunded_on || localToday()
+      : isRevenue(returnModal) ? returnModal.order_date : null, { action: 'process this return' })) return
     setSaving(true)
     const order = returnModal
     // Put stock back only if this order was actually holding it out.
@@ -758,6 +767,8 @@ export default function Orders() {
     if (!order) return
     const rows = invoiceRows(order)
     const want = stockAtDispatch ? consumesStock(newStatus) : (newStatus !== 'cancelled')  // should it hold stock after?
+    if (isRevenue(order) && !isRevenue({ ...order, status: newStatus })
+      && await blockedByLock(order.order_date, { action: `make this order ${newStatus}` })) return
     // Delivered on a day that has now come: the sale counts on that day, unless
     // that would change a closed month.
     const sale = newStatus === 'delivered' ? saleDay(rows.map(r => r.delivery_date).find(Boolean), order.order_date) : order.order_date
@@ -768,6 +779,7 @@ export default function Orders() {
       const patch = { status: newStatus, ...moveTo, ...(stockAtDispatch ? { stock_deducted: want } : {}) }
       let { error } = await supabase.from('orders').update(patch).eq('id', row.id)
       while (error && dropMissingCol(error, patch)) { error = (await supabase.from('orders').update(patch).eq('id', row.id)).error }
+      if (error) { toast.error('Could not save: ' + error.message); break }
       // Move stock only when the holding state actually changes — take it out when
       // dispatched, put it back if it comes off dispatch or is cancelled.
       if (row.product_id && want !== held) {
@@ -804,6 +816,7 @@ export default function Orders() {
     const order = orders.find(o => o.id === id)
     const rows = invoiceRows(order)
     const many = rows.length > 1
+    if (rows.some(x => isRevenue(x) || Number(x.refund_amount) > 0) && await blockedByLock(order.order_date, { action: 'delete this order' })) return
     // A return saved its refund as a cost of its own (saveReturn). Left behind, it
     // would lower profit for a sale that is no longer there. A refund already
     // matched to the bank statement was really paid, so that one stays.

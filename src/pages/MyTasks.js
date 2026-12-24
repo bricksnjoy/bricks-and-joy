@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { openPage } from '../lib/openPage'
 import { PageHeader, Card, Button, Spinner, useToast, Toasts } from '../components/UI'
+import RoleCalendar from '../components/RoleCalendar'
+import { Tabs } from '../components/PlanParts'
 import { Check, ArrowRight } from 'lucide-react'
 
 // The jobs that come round for your role. The server works out what is due
@@ -53,6 +55,7 @@ export default function MyTasks() {
   const [failed, setFailed] = useState('')
   const [role, setRole] = useState(null)
   const [busy, setBusy] = useState('')
+  const [view, setView] = useState('list')
   const toast = useToast()
 
   const load = useCallback(async () => {
@@ -96,7 +99,7 @@ export default function MyTasks() {
   const row = t => <Task key={t.id} t={t} canTick={list.mine} busy={!!busy} onTick={tick} />
 
   return (
-    <div style={{ maxWidth: 820 }}>
+    <div style={{ maxWidth: view === 'calendar' ? 1040 : 820 }}>
       <style>{`
         .mt-row { display: flex; gap: 6px; align-items: center; padding: 10px 0; border-top: 1px solid #f5f1ea; }
         .mt-row:first-child { border-top: none; }
@@ -125,10 +128,13 @@ export default function MyTasks() {
       )}
       {!list.mine && <div style={{ fontSize: 13, color: '#77706a', marginBottom: 14 }}>You can look at this list. Only {list.cover?.name || list.holder?.name || `the ${list.label}`} can tick it.</div>}
 
-      {!open.some(t => t.state !== 'month') && (
+      <Tabs tabs={[['list', 'List'], ['calendar', 'Calendar']]} value={view} onChange={setView} style={{ marginBottom: 16 }} />
+      {view === 'calendar' && <RoleCalendar role={list.role} today={info.today} tasks={list.tasks} row={row} changed={list.tasks.filter(t => t.tick).length} />}
+
+      {view === 'list' && !open.some(t => t.state !== 'month') && (
         <Card style={{ marginBottom: 16 }}><div style={{ fontSize: 14, color: '#1b5e46', fontWeight: 600 }}>All done for this week.</div></Card>
       )}
-      {GROUPS.map(g => {
+      {view === 'list' && GROUPS.map(g => {
         const tasks = open.filter(t => t.state === g.state).sort((a, b) => (a.usual || a.due).localeCompare(b.usual || b.due))
         return tasks.length > 0 && (
           <Card key={g.state} style={{ marginBottom: 16 }}>
@@ -137,7 +143,7 @@ export default function MyTasks() {
           </Card>
         )
       })}
-      {done.length > 0 && (
+      {view === 'list' && done.length > 0 && (
         <Card>
           <h2 style={{ fontSize: 15, fontWeight: 700, color: '#1b5e46', margin: '0 0 6px' }}>Done ({done.length})</h2>
           <div>{done.map(row)}</div>

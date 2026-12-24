@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { startView } from '../lib/openPage'
 import { localToday } from '../lib/dates'
 import { saleDay, byDelivery } from '../lib/orderDates'
-import { blockedByLock } from '../lib/periodLock'
+import { blockedByLock, getLock, isLocked } from '../lib/periodLock'
 import { netOf } from '../lib/money'
 import { PageHeader, Card, Spinner, useToast, Toasts, StatusBadge, MetricCard } from '../components/UI'
 import { Truck, User, Bike, CalendarDays, Package, CheckCircle, Search, Instagram, LayoutGrid, List, Award, Save, ChevronRight, X } from 'lucide-react'
@@ -78,9 +78,10 @@ export default function Deliveries() {
     // day the sale counts on in the Dashboard and reports.
     const me = orders.find(o => o.id === orderId)
     const moved = me && 'delivery_date' in draft && (draft.delivery_date || '') !== (me.delivery_date || '')
-    const sale = moved ? saleDay(draft.delivery_date, me.order_date) : me?.order_date
-    if (me && sale !== me.order_date
-      && await blockedByLock(sale < me.order_date ? sale : me.order_date, { action: 'move this sale' })) return
+    const lock = moved ? await getLock() : null
+    // In a closed month the delivery day can still change; the sale stays where it is
+    const sale = moved && !isLocked(me.order_date, lock) ? saleDay(draft.delivery_date, me.order_date) : me?.order_date
+    if (me && sale !== me.order_date && await blockedByLock(sale, { action: 'move this sale' })) return
     setSavingId(orderId)
     const patch = { ...draft }
     let { error } = await supabase.from('orders').update(patch).eq('id', orderId)

@@ -101,7 +101,8 @@ const TABLES = {
   report_settings:       backOffice,
   cash_movements:        backOffice,
   usd_movements:         backOffice,
-  period_locks:          backOffice,
+  // Read here, closed and reopened only through routes/plan.js
+  period_locks:          { select: STAFF, insert: [], update: [], delete: [] },
   tasks:                 backOffice,
   message_log:           backOffice,
   campaigns:             backOffice,

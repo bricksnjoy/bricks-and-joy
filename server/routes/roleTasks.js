@@ -19,6 +19,11 @@ router.get('/', async (req, res) => ok(res, await R.listsFor(req.auth)))
 router.get('/mine', async (req, res) => ok(res, (await R.holders())
   .filter(h => [h.holder?.id, h.cover?.id].includes(req.auth.userId)).map(h => h.role)))
 
+router.get('/calendar/:month', async (req, res) => {
+  if (!/^20\d\d-(0[1-9]|1[0-2])$/.test(req.params.month)) return no(res, 400, 'Which month?')
+  ok(res, await R.calendarFor(req.auth, req.params.month))
+})
+
 router.post('/tick', async (req, res) => {
   const { key, due, done } = req.body || {}
   if (typeof key !== 'string' || typeof due !== 'string') return no(res, 400, 'Which task?')

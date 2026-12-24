@@ -27,8 +27,8 @@ const ARRIVAL_MONTHS = [4, 6, 8, 10, 12]
 const t = (key, role, area, repeat, title, done, page, view) => ({ key, role, area, repeat, title, done, page, view })
 const TASKS = [
   t('ceo-messages', 'ceo', 'Customers', 'day', 'Answer Instagram messages, twice a day', 'No message is left unanswered', 'messages'),
-  t('ceo-urgent', 'ceo', 'Team', 'day', 'Clear anything urgent waiting for your yes', 'Each one is approved or sent back', 'dashboard'),
-  t('ceo-summary', 'ceo', 'Reports', { week: SUN }, 'Read the numbers and act on the bad ones', 'Each bad number has a next step', 'statistics'),
+  t('ceo-urgent', 'ceo', 'Team', 'day', 'Clear anything urgent waiting for your yes', 'Each one is approved or sent back', 'money-requests'),
+  t('ceo-summary', 'ceo', 'Reports', { week: SUN }, 'Read the numbers and act on the bad ones', 'Each bad number has a next step', 'kpis'),
   t('ceo-call', 'ceo', 'Team', { week: SUN }, 'Call with the CFO: three goals for the week', 'Three goals are agreed', 'tasks'),
   t('ceo-late', 'ceo', 'Team', { week: THU }, 'Clear late tasks', 'Each one is done, moved or dropped', 'tasks'),
   t('ceo-post', 'ceo', 'Marketing', { week: WED }, 'Make and schedule one Instagram post', 'The post is scheduled', 'planning'),
@@ -37,7 +37,7 @@ const TASKS = [
   t('ceo-review', 'ceo', 'Reports', { month: 10 }, 'Review the monthly report, agree 3 actions', 'Three actions each have an owner', 'profit-loss'),
   t('ceo-posts', 'ceo', 'Marketing', { month: 20 }, 'Plan next month’s 4 posts', 'Four posts have a product and a date', 'planning'),
   t('ceo-campaign', 'ceo', 'Marketing', { month: 20 }, 'Choose products for the next campaign', 'The products and the offer are chosen', 'planning'),
-  t('ceo-spending', 'ceo', 'Money', { month: 25 }, 'Approve next month’s spending', 'Approved or sent back', 'costs'),
+  t('ceo-spending', 'ceo', 'Money', { month: 25 }, 'Approve next month’s spending', 'Approved or sent back', 'budget'),
   t('ceo-priorities', 'ceo', 'Team', { month: 25 }, 'Set three priorities for next month', 'Each one has an owner', 'tasks'),
   t('ceo-receipts', 'ceo', 'Money', { month: 'last' }, 'Send the ad receipts to the CFO', 'Every top-up has a receipt', 'ads'),
 
@@ -45,16 +45,16 @@ const TASKS = [
   t('cfo-expenses', 'cfo', 'Money', 'day', 'Check receipts and approve expenses', 'Every cost has a receipt', 'costs'),
   t('cfo-cash', 'cfo', 'Money', { week: MON }, 'Check cash in the bank against the plan', 'Any gap is explained', 'reconciliation'),
   t('cfo-bills', 'cfo', 'Money', { week: THU }, 'Pay bills and chase unpaid invoices', 'Bills are paid and customers reminded', 'invoices', 'unpaid'),
-  t('cfo-requests', 'cfo', 'Money', { week: THU }, 'Approve refunds, discounts and requests', 'Nothing is left waiting', 'costs'),
+  t('cfo-requests', 'cfo', 'Money', { week: THU }, 'Approve refunds, discounts and requests', 'Nothing is left waiting', 'money-requests'),
   t('cfo-call', 'cfo', 'Team', { week: SUN }, 'Call with the CEO: money and problems', 'Three goals are agreed', 'tasks'),
-  t('cfo-split', 'cfo', 'Money', { month: 1 }, 'Draft the split of last month’s sales into the pots', 'The draft is written down', 'profit-loss'),
-  t('cfo-ads', 'cfo', 'Marketing', { month: 1 }, 'Send the ads money to the CEO', 'The transfer is recorded', 'ads'),
-  t('cfo-close', 'cfo', 'Money', { month: 5 }, 'Reconcile, close the books, correct the split', 'The month is locked and matches the bank', 'reconciliation'),
-  t('cfo-budget', 'cfo', 'Batches', { month: 7, only: BUDGET_MONTHS }, 'Set the batch budget', 'The COO has the budget', 'purchase-orders'),
+  t('cfo-split', 'cfo', 'Money', { month: 1 }, 'Draft the split of last month’s sales into the pots', 'The draft is written down', 'money-pots'),
+  t('cfo-ads', 'cfo', 'Marketing', { month: 1 }, 'Send the ads money to the CEO', 'The transfer is recorded', 'money-pots'),
+  t('cfo-close', 'cfo', 'Money', { month: 5 }, 'Reconcile, close the books, correct the split', 'The month is locked and matches the bank', 'month-closing'),
+  t('cfo-budget', 'cfo', 'Batches', { month: 7, only: BUDGET_MONTHS }, 'Set the batch budget', 'The COO has the budget', 'money-pots'),
   t('cfo-report', 'cfo', 'Reports', { month: 8 }, 'Check the monthly report', 'It is ready for the CEO', 'profit-loss'),
   t('cfo-pension', 'cfo', 'Compliance', { month: 15 }, 'Pay bills, and pension if there is staff', 'The payment slip is saved', 'costs'),
-  t('cfo-confirm', 'cfo', 'Batches', { month: 21, only: BUDGET_MONTHS }, 'Money check, then confirm the batch', 'Confirmed, or sent back to order less', 'purchase-orders'),
-  t('cfo-spending', 'cfo', 'Money', { month: 25 }, 'Set next month’s spending budget', 'Sent to the CEO to approve', 'costs'),
+  t('cfo-confirm', 'cfo', 'Batches', { month: 21, only: BUDGET_MONTHS }, 'Money check, then confirm the batch', 'Confirmed, or sent back to order less', 'money-pots'),
+  t('cfo-spending', 'cfo', 'Money', { month: 25 }, 'Set next month’s spending budget', 'Sent to the CEO to approve', 'budget'),
   t('cfo-gst', 'cfo', 'Compliance', { month: 28 }, 'File GST, if registered', 'Filed, with the proof saved', 'profit-loss', 'gst'),
 
   t('coo-confirm', 'coo', 'Orders', 'day', 'Confirm new orders', 'No new order is left waiting', 'orders', 'review'),
@@ -70,7 +70,7 @@ const TASKS = [
   t('coo-points', 'coo', 'Stock', { month: 12 }, 'Check sold per month and reorder points', 'Odd numbers are looked at', 'stock-report'),
   t('coo-plan', 'coo', 'Batches', { month: 15, only: BUDGET_MONTHS }, 'Plan the batch order', 'It fits the budget and is with the CFO', 'restock-planner'),
   t('coo-prices', 'coo', 'Batches', { month: 18 }, 'Check supplier delays and price changes', 'The order plan is up to date', 'supplier-catalog'),
-  t('coo-month', 'coo', 'Reports', { month: 'last' }, 'Record stock-outs, followers, members and cash', 'All four are saved for the month', 'cash'),
+  t('coo-month', 'coo', 'Reports', { month: 'last' }, 'Record stock-outs, followers, members and cash', 'All four are saved for the month', 'kpis'),
 ]
 const byKey = new Map(TASKS.map(x => [x.key, x]))
 
@@ -119,6 +119,32 @@ function turns(task, day, started) {
   }
   const next = dueInMonth(repeat, y, m - 1)
   if (next && next > day) out.push({ due: next, state: 'month' })
+  return out
+}
+
+/**
+ * Every turn of a task that falls in one month ('YYYY-MM'), for the calendar and
+ * the tasks-done KPI: [{ due, day, over }]. `day` is where it sits on the
+ * calendar, `over` that its time has passed. A weekly turn belongs to the month
+ * its usual day is in.
+ */
+function turnsInMonth({ repeat }, month, now, started) {
+  const [y, m] = month.split('-').map(Number)
+  const first = `${month}-01`
+  const last = dueInMonth({ month: 'last' }, y, m - 1)
+  if (repeat.month) {
+    const due = dueInMonth(repeat, y, m - 1)
+    return due && due >= started ? [{ due, day: due, over: due < now }] : []
+  }
+  const out = []
+  for (let d = first; d <= last; d = plus(d, 1)) {
+    if (d < started) continue
+    if (repeat === 'day') out.push({ due: d, day: d, over: d < now })
+    else if (weekday(d) === repeat.week) {
+      const sunday = plus(d, -repeat.week)
+      out.push({ due: sunday, day: d, over: plus(sunday, 6) < now })
+    }
+  }
   return out
 }
 
@@ -189,6 +215,50 @@ async function listsFor({ userId, admin }) {
   }
 }
 
+async function ticksFor(keys, from, to) {
+  const { rows } = await db.query(
+    `select k.task_key, k.due_on, k.done_at, coalesce(${PERSON}, k.done_by_email) as done_by
+       from role_task_ticks k left join app_users u on u.id = k.done_by
+      where k.task_key = any($1) and k.due_on between $2 and $3`, [keys, from, to])
+  return new Map(rows.map(r => [`${r.task_key}@${r.due_on}`, { at: r.done_at, by: r.done_by }]))
+}
+
+/** One month of the lists this login may see: { today, month, lists: [{ role, turns }] } */
+async function calendarFor({ userId, admin }, month) {
+  const now = today()
+  const from = await started()
+  const lists = (await holders()).filter(h => admin || does(h, userId))
+  // A week that began in the month before is kept under its Sunday
+  const ticks = await ticksFor(TASKS.map(x => x.key), plus(`${month}-01`, -7), `${month}-${dueInMonth({ month: 'last' }, ...ym(month)).slice(8)}`)
+  return {
+    today: now, month,
+    lists: lists.map(h => ({
+      role: h.role, label: h.label,
+      turns: TASKS.filter(x => x.role === h.role).flatMap(task => turnsInMonth(task, month, now, from).map(({ due, day, over }) => {
+        const tick = ticks.get(`${task.key}@${due}`) || null
+        return { id: `${task.key}@${due}`, title: task.title, area: task.area, daily: task.repeat === 'day', day, tick, state: tick ? 'done' : over ? 'missed' : 'open' }
+      })),
+    })),
+  }
+}
+const ym = month => { const [y, m] = month.split('-').map(Number); return [y, m - 1] }
+
+/** Tasks done out of those whose time has passed, by month and role: { 'YYYY-MM': { ceo: 0.9 } } */
+async function doneShare(months) {
+  const now = today()
+  const from = await started()
+  const ticks = await ticksFor(TASKS.map(x => x.key), plus(`${months[0]}-01`, -7), now)
+  return Object.fromEntries(months.map(month => [month, Object.fromEntries(Object.keys(ROLES).map(role => {
+    let done = 0, all = 0
+    for (const task of TASKS.filter(x => x.role === role)) for (const { due, over } of turnsInMonth(task, month, now, from)) {
+      const ticked = ticks.has(`${task.key}@${due}`)
+      if (ticked) done++
+      if (ticked || over) all++
+    }
+    return [role, all ? done / all : null]
+  }))]))
+}
+
 /** Whether this login may tick this turn of this task today. Returns why not, or null. */
 async function refuse({ userId }, key, due) {
   const task = byKey.get(key)
@@ -199,4 +269,4 @@ async function refuse({ userId }, key, due) {
   return null
 }
 
-module.exports = { ROLES, TASKS, turns, today, setup, holders, listsFor, refuse }
+module.exports = { ROLES, TASKS, turns, turnsInMonth, today, setup, holders, does, listsFor, calendarFor, doneShare, refuse }

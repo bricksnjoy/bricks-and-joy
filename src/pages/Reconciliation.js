@@ -5,7 +5,8 @@ import { PageHeader, Card, Button, Spinner, useToast, Toasts, Modal } from '../c
 import { Upload, CheckCircle, AlertTriangle, X, Trash2, Plus, FileSpreadsheet, Eye, EyeOff, RefreshCw, Scale, Lock, History, MoreHorizontal } from 'lucide-react'
 import { getSettings } from '../lib/settings'
 import { netOf } from '../lib/money'
-import { getLock, setLock, blockedByLock } from '../lib/periodLock'
+import { getLock, blockedByLock } from '../lib/periodLock'
+import { openPage } from '../lib/openPage'
 import { loadBooksStart, saveBooksStart as persistBooksStart, loadSettled, addSettled, removeSettled, readLocalStart, readLocalSettled } from '../lib/reconStore'
 import { parseNum as sharedParseNum } from '../lib/parseNum'
 import { COST_CATEGORY_NAMES } from '../lib/costCategories'
@@ -172,7 +173,7 @@ export default function Reconciliation() {
   const [outsideCount, setOutsideCount] = useState(0)
   const [showGuide, setShowGuide] = useState(() => localStorage.getItem('bnj_recon_guide_hidden') !== '1')
   const [openGroup, setOpenGroup] = useState(null)   // which unreconciled group is expanded
-  const [lock, setLockState] = useState(null)        // books closed up to this date
+  const [lock, setLock] = useState(null)        // books closed up to this date
   const [booksStart, setBooksStart] = useState(readLocalStart)   // cache first, cloud on load
   const [settled, setSettled] = useState(readLocalSettled)       // { bookId: { reason, at } }
   const [settleSynced, setSettleSynced] = useState(true)         // false until the sync tables exist
@@ -185,7 +186,7 @@ export default function Reconciliation() {
   const currency = getSettings().currency || 'MVR'
   const money = n => `${currency} ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
-  useEffect(() => { load(); getLock({ force: true }).then(setLockState) }, [])
+  useEffect(() => { load(); getLock({ force: true }).then(setLock) }, [])
 
   async function load() {
     setLoading(true)
@@ -994,22 +995,6 @@ export default function Reconciliation() {
     toast.success(`Reconciled ${cleared.length} transaction${cleared.length === 1 ? '' : 's'} · next: ${fmtDate(shiftPeriod(rec.period_start, rec.period_end, 1).from)} – ${fmtDate(shiftPeriod(rec.period_start, rec.period_end, 1).to)}`)
   }
 
-  // Closing the books fixes everything up to a date, so a later edit cannot
-  // quietly contradict a reconciliation that has already been signed off.
-  async function closeBooks(through) {
-    if (!through) return
-    if (!window.confirm(
-      `Close the books up to ${through}?\n\n`
-      + `Orders, costs and purchase orders dated on or before then will warn before they can be edited. `
-      + `You can reopen by closing to an earlier date.`
-    )) return
-    const err = await setLock(through, `Closed after reconciling ${account}`)
-    if (err) { toast.error('Could not close: ' + err.message); return }
-    const next = await getLock({ force: true })
-    setLockState(next)
-    toast.success(`Books closed to ${through}`)
-  }
-
   async function deleteRecon(rec) {
     if (!window.confirm('Delete this reconciliation? Its transactions become un-reconciled.')) return
     if (usingLocal || String(rec.id).startsWith('local-')) {
@@ -1371,18 +1356,12 @@ export default function Reconciliation() {
                 </div>
                 <div style={{ fontSize: 11.5, color: '#aaa', marginTop: 3, maxWidth: 560, lineHeight: 1.6 }}>
                   {lock?.lockedThrough
-                    ? 'Anything dated on or before then warns before it can be edited, so a finished reconciliation cannot be quietly contradicted.'
-                    : 'Once a month is reconciled, close it — otherwise an order edited later changes totals you have already agreed with the bank.'}
+                    ? 'Money dated on or before then can’t be changed, so a finished reconciliation stays right.'
+                    : 'Once a month is reconciled, close it on the Month closing page. Otherwise an order edited later changes totals you have already agreed with the bank.'}
                 </div>
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <input type="date" value={period.to} onChange={e => setPeriod(p => ({ ...p, to: e.target.value }))}
-                style={{ border: '1px solid #e6e2da', borderRadius: 8, padding: '6px 10px', fontSize: 12.5, fontFamily: 'inherit' }} />
-              <Button variant="ghost" onClick={() => closeBooks(period.to)}>
-                <Lock size={13} /> Close up to this date
-              </Button>
-            </div>
+            <Button variant="ghost" onClick={() => openPage('month-closing')}><Lock size={13} /> Month closing</Button>
           </Card>
 
           {/* Settled — real, but never on this statement */}

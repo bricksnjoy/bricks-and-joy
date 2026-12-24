@@ -2004,3 +2004,193 @@ create table if not exists role_task_ticks (
   done_at       timestamptz not null default now(),
   primary key (task_key, due_on)
 );
+
+-- ── KPIs, BUDGET, MONEY POTS, REQUESTS AND MONTH CLOSING ────────────────────
+-- Written only by server/routes/plan.js, which checks the caller's role. Not
+-- reachable through /api/db. The shop's own targets and limits live in here, never
+-- in the code: the repository is public.
+create table if not exists plan_settings (
+  key        text primary key check (key in ('targets', 'pots', 'rules', 'batches')),
+  value      jsonb not null,
+  updated_by text,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists budget_months (
+  month       text primary key check (month ~ '^\d{4}-(0[1-9]|1[0-2])$'),
+  lines       jsonb not null,
+  status      text not null default 'waiting' check (status in ('waiting', 'approved', 'sent_back')),
+  set_by      uuid references app_users(id) on delete set null,
+  set_by_name text,
+  set_at      timestamptz not null default now(),
+  answered_by_name text,
+  answered_at timestamptz,
+  note        text
+);
+
+create table if not exists money_requests (
+  id           uuid primary key default gen_random_uuid(),
+  kind         text not null,
+  what         text not null,
+  amount       numeric(12,2),
+  receipt_url  text,
+  asked_by     uuid references app_users(id) on delete set null,
+  asked_by_name text not null,
+  needs        text[] not null default '{}',          -- roles that have to say yes
+  yes          jsonb not null default '[]',           -- [{ role, by, name, at }]
+  status       text not null default 'waiting' check (status in ('waiting', 'approved', 'sent_back', 'paid', 'withdrawn')),
+  note         text,
+  answered_by_name text,
+  answered_at  timestamptz,
+  paid_by_name text,
+  paid_at      timestamptz,
+  created_at   timestamptz not null default now()
+);
+create index if not exists money_requests_status on money_requests (status, created_at desc);
+
+create table if not exists closing_steps (
+  month   text not null,
+  step    text not null,
+  done_by_name text,
+  done_at timestamptz not null default now(),
+  primary key (month, step)
+);
+
+-- What was decided about a red number, and the few numbers nothing else records
+create table if not exists kpi_actions (
+  month  text not null,
+  kpi    text not null,
+  action text not null,
+  owner  text not null,
+  due_on date not null,
+  set_by_name text,
+  set_at timestamptz not null default now(),
+  primary key (month, kpi)
+);
+create table if not exists kpi_records (
+  month  text not null,
+  key    text not null,
+  value  numeric not null,
+  set_by_name text,
+  set_at timestamptz not null default now(),
+  primary key (month, key)
+);
+
+-- The shelf changes every day, so its month-end figures are kept as they pass
+create table if not exists stock_months (
+  month        text primary key,
+  out_of_stock integer not null,
+  sell_value   numeric(14,2) not null,
+  updated_at   timestamptz not null default now()
+);
+
+-- Corrections typed into a pot, such as moving profit into stock
+create table if not exists pot_moves (
+  id       uuid primary key default gen_random_uuid(),
+  pot      text not null,
+  amount   numeric(12,2) not null,
+  reason   text not null,
+  moved_on date not null,
+  by_name  text,
+  created_at timestamptz not null default now()
+);
+
+-- The day an order was really delivered, to compare with the promised day.
+-- Orders delivered before this column existed have none and are left out.
+alter table orders add column if not exists delivered_on date;
+
+-- A CLOSED MONTH STAYS CLOSED. The app asks first, but these are what hold: money
+-- dated on or before the lock cannot be added, changed or removed by any page.
+-- Slips, notes and references can still be added.
+create or replace function books_locked_through() returns date language sql stable as
+  $$ select max(locked_through) from period_locks $$;
+
+-- Arguments: the date column, then the columns that change the figures
+create or replace function keep_books_closed() returns trigger language plpgsql as $$
+declare
+  through date := books_locked_through();
+  was jsonb := case when tg_op <> 'INSERT' then to_jsonb(old) end;
+  now_ jsonb := case when tg_op <> 'DELETE' then to_jsonb(new) end;
+  hit date;
+  col text;
+  changed boolean := tg_op <> 'UPDATE';
+begin
+  if through is not null then
+    if tg_op = 'UPDATE' then
+      foreach col in array tg_argv loop
+        if was -> col is distinct from now_ -> col then changed := true; end if;
+      end loop;
+    end if;
+    hit := least((was ->> tg_argv[0])::date, (now_ ->> tg_argv[0])::date);
+    if changed and hit <= through then
+      raise exception 'The books are closed up to %. Put the correction in the current month instead.', to_char(through, 'FMDD Mon YYYY')
+        using errcode = 'BNJ01';
+    end if;
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end $$;
+
+drop trigger if exists books_closed on expenses;
+create trigger books_closed before insert or update or delete on expenses for each row
+  execute function keep_books_closed('expense_date', 'amount', 'category', 'paid_from', 'usd_credited', 'usd_amount', 'ad_rate');
+drop trigger if exists books_closed on supplier_payments;
+create trigger books_closed before insert or update or delete on supplier_payments for each row
+  execute function keep_books_closed('payment_date', 'amount');
+drop trigger if exists books_closed on loan_payments;
+create trigger books_closed before insert or update or delete on loan_payments for each row
+  execute function keep_books_closed('paid_on', 'amount', 'principal', 'profit');
+drop trigger if exists books_closed on cash_movements;
+create trigger books_closed before insert or update or delete on cash_movements for each row
+  execute function keep_books_closed('occurred_on', 'amount', 'kind');
+drop trigger if exists books_closed on usd_movements;
+create trigger books_closed before insert or update or delete on usd_movements for each row
+  execute function keep_books_closed('occurred_on', 'amount', 'usd', 'kind');
+
+-- Orders are different: one placed in a closed month can still be delivered, paid
+-- or returned later. It was not in the closed figures if it was neither paid nor
+-- delivered by then, so it becomes a sale of the day that happens.
+create or replace function keep_orders_closed() returns trigger language plpgsql as $$
+declare
+  through date := books_locked_through();
+  today date := (now() at time zone 'Indian/Maldives')::date;
+  was boolean := false;
+  is_ boolean := false;
+begin
+  if tg_op <> 'INSERT' then
+    was := (old.status <> 'cancelled' and (old.status = 'delivered' or coalesce(old.payment_status, '') = 'paid'))
+        or (old.status = 'cancelled' and coalesce(old.refund_amount, 0) > 0);
+  end if;
+  if tg_op <> 'DELETE' then
+    is_ := (new.status <> 'cancelled' and (new.status = 'delivered' or coalesce(new.payment_status, '') = 'paid'))
+        or (new.status = 'cancelled' and coalesce(new.refund_amount, 0) > 0);
+    if new.status = 'delivered' and (tg_op = 'INSERT' or old.status is distinct from 'delivered') then
+      new.delivered_on := coalesce(new.delivered_on, today);
+    elsif new.status not in ('delivered', 'cancelled') then
+      new.delivered_on := null;
+    end if;
+  end if;
+
+  if through is not null then
+    if was and old.order_date <= through and (tg_op = 'DELETE' or not is_
+        or (old.order_date, old.qty, old.unit_price, old.discount)
+           is distinct from (new.order_date, new.qty, new.unit_price, new.discount))
+       or (is_ and new.order_date <= through and was and old.order_date > through)
+       or (tg_op = 'INSERT' and is_ and new.order_date <= through) then
+      raise exception 'The books are closed up to %. Put the correction in the current month instead.', to_char(through, 'FMDD Mon YYYY')
+        using errcode = 'BNJ01';
+    end if;
+    -- A batch cost entered late is spread over past orders (batch_share_for);
+    -- the closed ones keep the cost they were closed with
+    if tg_op = 'UPDATE' and was and old.order_date <= through then
+      new.unit_cost := old.unit_cost;
+      new.extra_cost := old.extra_cost;
+    end if;
+    if tg_op = 'UPDATE' and is_ and not was and new.order_date <= through and today > through then
+      new.order_date := today;
+    end if;
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end $$;
+drop trigger if exists books_closed on orders;
+create trigger books_closed before insert or update or delete on orders for each row
+  execute function keep_orders_closed();

@@ -252,7 +252,13 @@ class QueryBuilder {
   single()      { this._q.single = 'one'; return this }
   maybeSingle() { this._q.single = 'maybe'; return this }
 
-  _run() { return apiFetch('/db/query', { body: this._q }) }
+  async _run() {
+    const out = await apiFetch('/db/query', { body: this._q })
+    // Money in a closed month: said out loud here, because some pages never look
+    // at the answer to a delete
+    if (out.error?.code === 'BNJ01') window.dispatchEvent(new CustomEvent('bnj-books-closed', { detail: out.error.message }))
+    return out
+  }
 
   // Thenable, so `await supabase.from(...)...` works and so does .then/.catch.
   then(onFulfilled, onRejected) { return this._run().then(onFulfilled, onRejected) }
@@ -651,6 +657,12 @@ export const supabase = {
     get: (path = '') => apiFetch(`/role-tasks${path && `/${path}`}`, { method: 'GET' }),
     tick: body => apiFetch('/role-tasks/tick', { body }),
     setHolder: (role, body) => apiFetch(`/role-tasks/holders/${role}`, { body }),
+  },
+
+  // KPIs, budget, money pots, requests and month closing (server/routes/plan.js)
+  plan: {
+    get: () => apiFetch('/plan', { method: 'GET' }),
+    post: (path, body = {}) => apiFetch(`/plan/${path}`, { body }),
   },
 
   // The Joy Club (server/routes/loyalty.js): get(path) reads, post(path, body) writes

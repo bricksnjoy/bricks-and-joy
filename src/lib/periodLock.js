@@ -4,9 +4,9 @@
 // it silently breaks that reconciliation — the totals it was agreed on no longer
 // match the records behind them. A lock fixes everything on or before a date.
 //
-// The lock is advisory rather than enforced in the database: it stops the app's
-// own edit paths, which is what actually causes the damage, without making the
-// data unrecoverable if a genuine correction is needed.
+// The database is what holds (books_closed in db/schema.sql); this asks first, so
+// a page can stop before it has done half of something. Months are closed and
+// reopened on the Month closing page.
 
 import { supabase } from './supabase'
 
@@ -38,24 +38,13 @@ export function isLocked(date, lock) {
   return String(date).slice(0, 10) <= through
 }
 
-// Ask before writing. Returns true when the caller should stop.
-// Deliberately a confirm rather than a hard block: a correction to a closed month
-// is sometimes right, but it should never happen by accident.
+// Before writing. Returns true when the caller should stop: a closed month is
+// corrected in the current one, not changed.
 export async function blockedByLock(date, { action = 'change this', onWarn } = {}) {
   const lock = await getLock()
   if (!isLocked(date, lock)) return false
-  const msg = `The books are closed up to ${lock.lockedThrough}.\n\n`
-    + `This is dated ${String(date).slice(0, 10)}, inside that period. Editing it will not match the reconciliation that was already signed off.\n\n`
-    + `Continue anyway and ${action}?`
-  const proceed = window.confirm(msg)
-  if (!proceed && onWarn) onWarn(lock)
-  return !proceed
-}
-
-export async function setLock(lockedThrough, note) {
-  const { error } = await supabase.from('period_locks').insert({
-    locked_through: lockedThrough, note: note || null,
-  })
-  if (!error) clearLockCache()
-  return error
+  window.alert(`The books are closed up to ${lock.lockedThrough}, and this is dated ${String(date).slice(0, 10)}, `
+    + `so you can’t ${action}.\n\nPut the correction in the current month instead.`)
+  if (onWarn) onWarn(lock)
+  return true
 }

@@ -16,6 +16,11 @@ import PurchaseOrders from './pages/PurchaseOrders'
 import Vendors from './pages/Vendors'
 import TasksCalendar from './pages/TasksCalendar'
 import MyTasks from './pages/MyTasks'
+import Kpis from './pages/Kpis'
+import Budget from './pages/Budget'
+import MoneyPots from './pages/MoneyPots'
+import MoneyRequests from './pages/MoneyRequests'
+import MonthClosing from './pages/MonthClosing'
 import Categories from './pages/Categories'
 import SupplierCatalog from './pages/SupplierCatalog'
 import OrderAnalysis from './pages/OrderAnalysis'
@@ -43,13 +48,18 @@ import {
   LayoutDashboard, ShoppingCart, Package, Users,
   DollarSign, BarChart2, Truck, ChevronDown, ChevronRight,
   LogOut, Building2, FileText, Menu, CalendarDays, Tag, BookOpen,
-  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, ClipboardList, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, CalendarClock, ClipboardCheck, ListChecks
+  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, ClipboardList, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, CalendarClock, ClipboardCheck, ListChecks, Target, PieChart, PiggyBank, Stamp, Lock
 } from 'lucide-react'
 
 // Catalog of every page. The sidebar layout (sections + order) is built from
 // DEFAULT_NAV but can be reorganized by the user and is persisted to localStorage.
 const ITEMS = {
   'my-tasks':         { label: 'My tasks',          icon: ListChecks,      render: <MyTasks /> },
+  kpis:               { label: 'KPI report',        icon: Target,          render: <Kpis /> },
+  budget:             { label: 'Budget',            icon: PieChart,        render: <Budget /> },
+  'money-pots':       { label: 'Money pots',        icon: PiggyBank,       render: <MoneyPots /> },
+  'money-requests':   { label: 'Requests',          icon: Stamp,           render: <MoneyRequests /> },
+  'month-closing':    { label: 'Month closing',     icon: Lock,            render: <MonthClosing /> },
   dashboard:          { label: 'Dashboard',         icon: LayoutDashboard, render: <Dashboard /> },
   website:            { label: 'Website',           icon: Globe,           render: <Storefront /> },
   traffic:            { label: 'Website Traffic',   icon: Activity,        render: <WebsiteTraffic /> },
@@ -85,7 +95,8 @@ const ITEMS = {
 }
 
 const DEFAULT_NAV = [
-  { id: 'main',       section: null,             items: ['my-tasks', 'dashboard', 'website', 'traffic', 'joy-club'] },
+  { id: 'main',       section: null,             items: ['my-tasks', 'kpis', 'dashboard', 'website', 'traffic', 'joy-club'] },
+  { id: 'plan',       section: 'Plan & Money',   items: ['money-requests', 'budget', 'money-pots', 'month-closing'] },
   { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'invoices', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
   { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'categories', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'restock-planner', 'sales-report', 'stock-report'] },
   { id: 'accounting', section: 'Accounting',     items: ['cash', 'dollars', 'loans', 'future-plans', 'profit-loss', 'audit-pack', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
@@ -174,9 +185,11 @@ function normalizeNav(saved) {
       if (seen.has(i)) continue
       seen.add(i)
       let target = next.find(s => s.id === def.id)
-      if (!target) { target = { ...def, items: [] }; next.push(target) }
+      // Plan & Money sits under the first section, as it does in the usual menu
+      if (!target) { target = { ...def, items: [] }; next.splice(def.id === 'plan' ? 1 : next.length, 0, target) }
       // My tasks goes on top, where a menu saved before it existed has the Dashboard
       if (i === 'my-tasks') target.items.unshift(i)
+      else if (i === 'kpis') target.items.splice(target.items.indexOf('my-tasks') + 1, 0, i)
       else target.items.push(i)
     }
   }
@@ -227,6 +240,15 @@ export default function App() {
     const handler = e => { if (e.detail && ITEMS[e.detail]) { setPage(e.detail); setSidebarOpen(false) } }
     window.addEventListener('bnj-navigate', handler)
     return () => window.removeEventListener('bnj-navigate', handler)
+  }, [])
+
+  // A change to a closed month was refused, whichever page it came from. Several
+  // at once (an order with many lines) say it once.
+  useEffect(() => {
+    let last = 0
+    const say = e => { if (Date.now() - last > 2000) { window.alert(e.detail); last = Date.now() } }
+    window.addEventListener('bnj-books-closed', say)
+    return () => window.removeEventListener('bnj-books-closed', say)
   }, [])
 
   // The menu layout is shared across devices. localStorage gives an instant first
