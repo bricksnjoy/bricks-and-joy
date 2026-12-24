@@ -437,7 +437,7 @@ export function Field({ label, children, required }) {
 
 // ── header / footer ────────────────────────────────────────────────────────────
 export function Header() {
-  const { navigate, loc, cartCount, user, setCartOpen, wishlist, products } = useShop()
+  const { navigate, loc, cartCount, user, setCartOpen, wishlist } = useShop()
   const [term, setTerm] = useState('')
   const [menu, setMenu] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -462,9 +462,7 @@ export function Header() {
   const over = loc.path === '/' && !scrolled && !menu && !searchOpen
   const go = to => { setMenu(false); setSearchOpen(false); navigate(to) }
   const submit = () => { const t = term.trim(); go(t ? `/products?q=${encodeURIComponent(t)}` : '/products') }
-  // Sale is there only while some toy has a sale price
-  const links = [['/products', 'Collections'], ['/new-arrivals', 'New arrivals'], ['/best-sellers', 'Best sellers'],
-    ...((products || []).some(onSale) ? [['/sale', 'Sale']] : []), ['/about', 'About']]
+  const links = [['/products', 'Collections'], ['/new-arrivals', 'New arrivals'], ['/best-sellers', 'Best sellers'], ['/about', 'About']]
   return (
     <>
     <header ref={head} className={'sh-head' + (over ? ' over' : '')}>

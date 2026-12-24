@@ -204,8 +204,7 @@ function plainPage(url, query, s, products, desc) {
   const byCat = () => cats.map(c => `<h2>${catLink(c)}</h2>${toyList(products.filter(p => p.category === c))}`).join('')
     + toyList(products.filter(p => !p.category))
   const best = () => [...products].sort(byBest)
-  const nav = `<nav>${[['/products', 'Collections'], ['/new-arrivals', 'New arrivals'], ['/best-sellers', 'Best sellers'],
-    ...(products.some(onSale) ? [['/sale', 'Sale']] : []), ['/about', 'About & contact']].map(([to, t]) => link(to, t)).join('')}</nav>`
+  const nav = `<nav>${[['/products', 'Collections'], ['/new-arrivals', 'New arrivals'], ['/best-sellers', 'Best sellers'], ['/about', 'About & contact']].map(([to, t]) => link(to, t)).join('')}</nav>`
   const page = (h1, intro, body = '') => `<div class="pre">${nav}<h1>${esc(h1)}</h1>${intro ? `<p>${esc(intro)}</p>` : ''}${body}</div>`
 
   const toy = url.match(/^\/product\/([^/]+)$/)
