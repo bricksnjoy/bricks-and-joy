@@ -8,6 +8,7 @@ import {
 } from './core'
 import { Home, Listing, ProductPage, CartPage, CheckoutPage, OrderConfirmed, UploadSlipPage, AccountPage, Wishlist, LISTS, PolicyPage } from './pages'
 import { ReviewLinkPage } from './reviews'
+import { HelpPage, HelpPanel, HelpTour, HELP_CSS, helpStyle } from './Help'
 import { POLICY_PAGES } from './policies'
 import { trackView, track, syncCart, syncWishlist, measureSpeed, watchErrors, watchForPerson } from '../lib/visits'
 // The 3D showroom and three.js load only when it is opened
@@ -61,6 +62,7 @@ export default function Shop() {
   const [cartOpen, setCartOpen] = useState(false)
   const [wishlist, setWishlist] = useState(readWish)
   const [lastOrder, setLastOrder] = useState(null)
+  const [help, setHelp] = useState(null)   // 'panel' | 'tour' while it is open
   const [settings, setSettings] = useState(() => SENT.settings ? mergeSettings(SENT.settings) : DEFAULT_SETTINGS)
   const [settingsLoaded, setSettingsLoaded] = useState(!!SENT.settings)
   const [lost, setLost] = useState(false)   // the shop could not be reached
@@ -267,6 +269,7 @@ export default function Shop() {
   else if (loc.path === '/order-confirmed') Page = OrderConfirmed
   else if (loc.path === '/upload-slip') Page = UploadSlipPage
   else if (loc.path === '/wishlist') Page = Wishlist
+  else if (loc.path === '/help') Page = HelpPage
   else if (loc.path === '/account' || loc.path.startsWith('/account/')) Page = AccountPage
   else if (POLICY_PAGES.some(pg => pg.path === loc.path)) Page = PolicyPage
 
@@ -276,6 +279,7 @@ export default function Shop() {
     cart, cartCount, cartSubtotal, addToCart, setQty, removeItem, clearCart,
     giftWrap, setGiftWrap, giftNote, setGiftNote, shipIdx, setShipIdx, cartOpen, setCartOpen,
     wishlist, toggleWish, lastOrder, setLastOrder,
+    openHelp: () => { const how = helpStyle(); if (how === 'page') return navigate('/help'); if (how === 'tour') window.scrollTo({ top: 0, behavior: 'instant' }); setHelp(how) },
   }
 
   // The account sign-up / log-in screen is a full-page takeover (no shop header
@@ -336,6 +340,9 @@ export default function Shop() {
         </main>
         <Footer />
         <CartDrawer />
+        <style>{HELP_CSS}</style>
+        {help === 'panel' && <HelpPanel onClose={() => setHelp(null)} />}
+        {help === 'tour' && <HelpTour onClose={() => setHelp(null)} />}
       </div>
     </ShopContext.Provider>
   )
