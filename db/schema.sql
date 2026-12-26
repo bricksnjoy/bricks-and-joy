@@ -1490,6 +1490,8 @@ create unique index if not exists app_users_phone_idx on app_users(phone) where 
 alter table customer_profiles add column if not exists dob date;
 alter table customer_profiles add column if not exists news_opt_in boolean;
 alter table customers add column if not exists dob date;
+-- Ticked on the Customers page for one of us. Only a label: it gives no access.
+alter table customers add column if not exists admin_label boolean not null default false;
 alter table customer_profiles add column if not exists region text default 'Maldives';
 
 -- Saved addresses can be on an island outside the Malé area, reached by boat:
