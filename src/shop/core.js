@@ -581,7 +581,7 @@ export function Logo({ className, onClick, onError, style }) {
 }
 
 export function Footer() {
-  const { navigate, settings, openHelp } = useShop()
+  const { navigate, settings } = useShop()
   const instagram = instagramOf(settings), facebook = facebookOf(settings)
   const slogan = settings?.slogan ?? DEFAULT_SETTINGS.slogan
   const wa = String(settings?.whatsapp || '').replace(/[^\d]/g, '')
@@ -611,7 +611,7 @@ export function Footer() {
         <div>
           <div className="sh-fh">Contact</div>
           <a href="/about" onClick={go('/about')}>About & contact</a>
-          <a href="/help" onClick={e => { e.preventDefault(); openHelp() }}>Need help?</a>
+          <a href="/help" onClick={go('/help')}>Need help?</a>
           {biz.email && <a href={`mailto:${biz.email}`}>{biz.email}</a>}
           {wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">WhatsApp</a>}
           {instagram && <a className="sh-soc" href={instagram} target="_blank" rel="noreferrer"><Instagram size={16} /> Instagram</a>}

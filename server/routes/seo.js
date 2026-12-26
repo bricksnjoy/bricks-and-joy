@@ -41,6 +41,7 @@ const PAGES = {
   '/best-sellers': ['Best sellers', 'The toys and building sets our customers love most — delivered free across the Maldives.'],
   '/sale': ['Sale', 'Toys and building sets on sale now at Bricks & Joy — delivered free across the Maldives.'],
   '/about': ['About & Contact', 'Who we are and how to reach Bricks & Joy — phone, email and Instagram.'],
+  '/help': ['Need help?', 'How to find a toy, order it, pay, get it delivered and return it at Bricks & Joy.'],
   '/terms': ['Terms & Conditions', 'The terms for orders placed with Bricks & Joy — prices, payment, delivery and returns.'],
   '/refund-policy': ['Refund, Return & Cancellation Policy', 'How returns, refunds and cancellations work at Bricks & Joy.'],
   '/delivery-policy': ['Delivery Policy', 'Free delivery within Malé and Hulhumalé, and to the ferries for the islands.'],

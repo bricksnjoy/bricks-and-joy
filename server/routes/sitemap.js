@@ -13,7 +13,7 @@
 const db = require('../db')
 
 const SITE = () => (process.env.PUBLIC_SITE_URL || 'https://bricksandjoy.com').replace(/\/+$/, '')
-const POLICY_PATHS = ['/about', '/terms', '/refund-policy', '/delivery-policy', '/privacy-policy', '/payment-security']
+const POLICY_PATHS = ['/about', '/help', '/terms', '/refund-policy', '/delivery-policy', '/privacy-policy', '/payment-security']
 const CACHE_MS = 10 * 60 * 1000
 
 // Kept for ten minutes, separately for each position of the publish switch,
