@@ -1319,7 +1319,7 @@ create table if not exists site_events (
   at         timestamptz not null default now(),
   visitor    text not null,
   session    text not null,
-  type       text not null,      -- view | product | add | checkout | purchase | search | wish | perf | alive
+  type       text not null,      -- view | product | add | checkout | purchase | search | wish | perf | alive | staff
   path       text,
   product_id uuid,
   source     text,               -- where the visit came from: Instagram, Google, Direct …
@@ -1981,8 +1981,8 @@ create table if not exists site_wishlists (
 );
 create index if not exists site_wishlists_seen_idx on site_wishlists(seen_at desc);
 
--- The shop's own team looking at the shop: kept, so their cart and wishlist can
--- be seen like anybody's, but never counted as visitors.
+-- The shop's own team looking at the shop: never counted or listed as visitors.
+-- One such row marks the whole browser as ours, before and after it.
 alter table site_events    add column if not exists staff boolean not null default false;
 alter table site_carts     add column if not exists staff boolean not null default false;
 alter table site_wishlists add column if not exists staff boolean not null default false;

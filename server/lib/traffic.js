@@ -25,18 +25,30 @@ const isPerson = `(
       and bool_and(device <> 'computer' and path <> '/review'))
 )`
 
+// The phones and computers our own team has used: a visit from one of these is
+// ours every time, before and after signing in, signed in or not. A login counts
+// by what it is now, so visits noted before it became a staff login are ours too.
+const isUs = `(staff or user_id in (select id from app_users where role = 'staff'))`
+const staffVisitors = `(
+  select visitor from site_events where ${isUs}
+  union select visitor from site_carts where ${isUs} and visitor is not null
+  union select visitor from site_wishlists where ${isUs}
+)`
+
 // One row per visit for the last 13 months, in a temporary table: `v`. And the
-// notes of the visits by people in the chosen period: `ev`. `from` is the first
+// notes of the visits by people in the chosen period: `ev`. `us` is the browsers
+// of our own team. `from` is the first
 // day of the period, as a Maldives date.
 async function prepare(c, days) {
   const [{ from, before }] = (await c.query(
     `select to_char(d, 'YYYY-MM-DD') as from, to_char(d - $1::int, 'YYYY-MM-DD') as before
        from (select (now() at time zone '${ZONE}')::date - ($1::int - 1) as d) x`, [days])).rows
+  await c.query(`create temp table us on commit drop as ${staffVisitors}`)
   await c.query(`
     create temp table v on commit drop as
     select session, min(visitor) as visitor, min(at) as started, max(at) as last_at,
            (min(at) at time zone '${ZONE}')::date as day,
-           bool_or(staff) as staff, ${isPerson} as person,
+           min(visitor) in (select visitor from us) as staff, ${isPerson} as person,
            (array_agg(device order by at))[1] as device,
            (array_agg(source order by at) filter (where source is not null))[1] as source,
            (array_agg(path order by at desc, id desc) filter (where type = 'view'))[1] as exit,
@@ -49,9 +61,6 @@ async function prepare(c, days) {
       from site_events
      where at >= now() - interval '13 months'
      group by session`)
-  // Somebody who has ever been seen as staff on this phone or computer is staff
-  // every time they use it, signed in or not.
-  await c.query(`update v set staff = true where not staff and visitor in (select visitor from v where staff)`)
   await c.query(`create index on v(session)`)
   await c.query(`
     create temp table ev on commit drop as
@@ -97,23 +106,25 @@ const exitToysSql = from => `
    group by 1, 2 order by 3 desc limit 5`
 
 // ── everybody ───────────────────────────────────────────────────────────────
-// Every shop account there has ever been, whether or not it did anything, and
-// every guest who put a toy in a cart or wishlist, searched or went to pay.
+// Every customer's account there has ever been, whether or not it did anything,
+// and every guest who put a toy in a cart or wishlist, searched or went to pay.
+// Our own logins, and whatever was done on our own phones and computers, are not
+// in it.
 const phoneOf = u => u.phone || (/@phone\./.test(u.email || '') ? u.email.split('@')[0] : null)
 const mailOf = u => (/@phone\./.test(u.email || '') ? null : u.email)
 
 async function people() {
   const q = (sql, p) => db.query(sql, p).then(r => r.rows)
   const [accounts, seen, touched, carts, wishes, bought] = await Promise.all([
-    q(`select u.id, u.email::text, u.role, u.provider, u.created_at, u.last_sign_in,
+    q(`select u.id, u.email::text, u.provider, u.created_at, u.last_sign_in,
               coalesce(nullif(pr.full_name, ''), u.full_name, u.metadata->>'full_name') as name,
               coalesce(nullif(pr.phone, ''), u.phone, u.metadata->>'phone') as phone,
-              exists (select 1 from loyalty_members m where m.user_id = u.id and not m.closed) as member,
-              pr.id is not null as profile
-         from app_users u left join customer_profiles pr on pr.id = u.id`),
+              exists (select 1 from loyalty_members m where m.user_id = u.id and not m.closed) as member
+         from app_users u left join customer_profiles pr on pr.id = u.id
+        where u.role <> 'staff'`),
     // Browsers that belong to an account, or did more than look
     q(`select visitor, (array_agg(user_id order by at desc) filter (where user_id is not null))[1] as user_id,
-              min(at) as first_at, max(at) as last_at, bool_or(staff) as staff,
+              min(at) as first_at, max(at) as last_at,
               count(distinct session)::int as visits,
               count(distinct path) filter (where type = 'product')::int as toys,
               count(*) filter (where type = 'checkout')::int as checkouts,
@@ -123,21 +134,21 @@ async function people() {
               (array_agg(device order by at desc))[1] as device,
               (array_agg(source order by at) filter (where source is not null))[1] as source,
               (array_agg(distinct lower(term)) filter (where type = 'search' and term is not null))[1:8] as searches
-         from site_events group by visitor
-       having bool_or(user_id is not null) or bool_or(staff)
+         from site_events where visitor not in ${staffVisitors} group by visitor
+       having bool_or(user_id is not null)
            or bool_or(type in ('add', 'wish', 'search', 'checkout', 'purchase'))`),
     // Every toy ever put in a cart or saved, still there or not
     q(`select e.visitor, e.type, e.product_id as id, max(e.at) as at, p.name, p.photo_url as photo
          from site_events e left join products p on p.id = e.product_id
         where e.type in ('add', 'wish') and e.product_id is not null
         group by 1, 2, 3, 5, 6 order by 4 desc`),
-    q(`select visitor, user_id, items, value::float, reached_checkout, ordered, invoice, staff, created_at, updated_at
-         from site_carts order by updated_at desc`),
-    q(`select w.visitor, w.user_id, w.staff, w.created_at, w.seen_at, w.updated_at,
+    q(`select visitor, user_id, items, value::float, reached_checkout, ordered, invoice, created_at, updated_at
+         from site_carts where visitor not in ${staffVisitors} order by updated_at desc`),
+    q(`select w.visitor, w.user_id, w.created_at, w.seen_at, w.updated_at,
               (select json_agg(json_build_object('id', p.id, 'name', p.name, 'photo', p.photo_url,
                                                  'sold_out', coalesce(p.stock_qty, 0) <= 0) order by i.n desc)
                  from jsonb_array_elements_text(w.items) with ordinality i(id, n) join products p on p.id::text = i.id) as items
-         from site_wishlists w`),
+         from site_wishlists w where w.visitor not in ${staffVisitors}`),
     // Orders the shop has on its books for an account's email or phone number
     q(`select c.id, lower(c.email) as email, right(regexp_replace(coalesce(c.phone, ''), '\\D', '', 'g'), 7) as phone,
               c.name, array_agg(distinct o.invoice_number) as invoices, sum(o.total_price)::float as spent
@@ -150,25 +161,25 @@ async function people() {
   const blank = o => ({ visits: 0, toys: 0, checkouts: 0, orders: 0, first_at: null, last_at: null, cart: null, wishlist: [], added: [], wished: [], searches: [], ...o })
   for (const u of accounts) {
     rows.set(u.id, blank({
-      key: u.id, kind: u.role === 'staff' ? 'staff' : 'account', name: u.name, email: mailOf(u), phone: phoneOf(u),
-      provider: u.provider, joined: u.created_at, last_sign_in: u.last_sign_in, member: u.member, profile: u.profile,
+      key: u.id, kind: 'account', name: u.name, email: mailOf(u), phone: phoneOf(u),
+      provider: u.provider, joined: u.created_at, last_sign_in: u.last_sign_in, member: u.member,
       first_at: u.created_at, last_at: u.last_sign_in || u.created_at,
     }))
   }
   const later = (a, b) => (!a || (b && new Date(b) > new Date(a)) ? b : a)
   const sooner = (a, b) => (!a || (b && new Date(b) < new Date(a)) ? b : a)
   // Whose browser: the account last signed in on it, else a guest of its own
-  const rowFor = (visitor, userId, staff) => {
+  const rowFor = (visitor, userId) => {
     let r = (userId && rows.get(userId)) || byVisitor.get(visitor)
     if (!r) {
-      r = blank({ key: visitor.slice(0, 10), kind: staff ? 'staff' : 'guest' })
+      r = blank({ key: visitor.slice(0, 10), kind: 'guest' })
       rows.set('g:' + visitor, r)
     }
     if (visitor && !byVisitor.has(visitor)) byVisitor.set(visitor, r)
     return r
   }
   for (const s of seen) {
-    const r = rowFor(s.visitor, s.user_id, s.staff)
+    const r = rowFor(s.visitor, s.user_id)
     if (!r.device || new Date(s.last_at) >= new Date(r.last_seen || 0)) { r.device = s.device; r.page = s.page; r.source = s.source || r.source; r.last_seen = s.last_at }
     r.visits += s.visits; r.toys += s.toys; r.checkouts += s.checkouts; r.orders += s.orders
     r.invoice = r.invoice || s.invoice
@@ -176,14 +187,13 @@ async function people() {
     for (const t of s.searches || []) if (!r.searches.includes(t)) r.searches.push(t)
   }
   for (const c of carts) {
-    if (!c.visitor) continue
-    const r = rowFor(c.visitor, c.user_id, c.staff)
+    const r = rowFor(c.visitor, c.user_id)
     r.first_at = sooner(r.first_at, c.created_at); r.last_at = later(r.last_at, c.updated_at)
     if (!c.ordered && !r.cart && c.items?.length) r.cart = { items: c.items, value: c.value, reached_checkout: c.reached_checkout, updated_at: c.updated_at }
     for (const i of c.items || []) if (!r.added.some(x => x.id === i.id)) r.added.push({ id: i.id, name: i.name, at: c.updated_at })
   }
   for (const w of wishes) {
-    const r = rowFor(w.visitor, w.user_id, w.staff)
+    const r = rowFor(w.visitor, w.user_id)
     r.first_at = sooner(r.first_at, w.created_at); r.last_at = later(r.last_at, w.seen_at)
     for (const i of w.items || []) {
       if (!r.wishlist.some(x => x.id === i.id)) r.wishlist.push(i)
@@ -208,9 +218,7 @@ async function people() {
     }
     delete r.last_seen; delete r.invoice
   }
-  // Our own logins show once they have used the shop, or joined the club
-  const list = [...rows.values()].filter(r => r.kind !== 'staff' || r.visits || r.member || r.profile || r.added.length || r.wished.length)
-  return list.sort((a, b) => new Date(b.last_at || 0) - new Date(a.last_at || 0))
+  return [...rows.values()].sort((a, b) => new Date(b.last_at || 0) - new Date(a.last_at || 0))
 }
 
 module.exports = { ZONE, prepare, totalsSql, perSql, exitsSql, seenSql, exitToysSql, people }

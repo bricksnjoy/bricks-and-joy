@@ -11,7 +11,7 @@ import {
 // off. The numbers come from server/routes/visits.js, which collects them from
 // the shop as people browse (src/lib/visits.js). A visitor is a random id their
 // browser made up; a name shows only for somebody with an account, or who has
-// ordered. Our own visits and robots are left out of every count.
+// ordered. Our own visits and robots are left out of every count and list.
 
 const ORANGE = '#FFA500'
 const INK = '#0d1b2a'
@@ -86,19 +86,19 @@ const Tag = ({ children, color = '#556' }) => (
   <span style={{ display: 'inline-block', marginLeft: 6, padding: '1px 7px', borderRadius: 99, background: '#f1eee8', color, fontSize: 10.5, fontWeight: 800, verticalAlign: 'middle' }}>{children}</span>
 )
 
-function Who({ who, device, source, staff }) {
+function Who({ who, device, source }) {
   const how = [device && device[0].toUpperCase() + device.slice(1), source && `from ${source}`].filter(Boolean).join(' · ')
   if (!who) {
     return (
       <div>
-        <div style={{ color: MUTED, fontWeight: 600 }}>{staff ? <>Us<Tag>Staff</Tag></> : 'Guest'}</div>
+        <div style={{ color: MUTED, fontWeight: 600 }}>Guest</div>
         {how && <div style={{ fontSize: 11.5, color: MUTED }}>{how}</div>}
       </div>
     )
   }
   return (
     <div>
-      <div style={{ color: INK, fontWeight: 700 }}>{who.name || who.email || 'Customer'}{staff && <Tag>Staff</Tag>}</div>
+      <div style={{ color: INK, fontWeight: 700 }}>{who.name || who.email || 'Customer'}</div>
       <div style={{ fontSize: 11.5, color: MUTED, lineHeight: 1.5 }}>
         {[who.email, who.phone].filter(Boolean).join(' · ')}
         {(who.email || who.phone) && <br />}
@@ -268,12 +268,11 @@ function PersonDetail({ p, pageName }) {
   )
 }
 
-// Customers with an account come first, then guests, and our own logins last.
+// Customers with an account come first, then guests. Our own team is not listed.
 // Inside each group the newest visit is on top, as the server sorts them.
 const GROUPS = [
   ['account', 'Customers with an account', 'Signed up, so you know who they are', 25],
   ['guest', 'Guests', 'No account yet', 10],
-  ['staff', 'Staff', 'Our own logins, not customers', 10],
 ]
 
 function PeopleCard({ people, error, pageName }) {
@@ -286,7 +285,6 @@ function PeopleCard({ people, error, pageName }) {
     all: ['Everybody', () => true],
     accounts: ['Accounts', p => p.kind === 'account'],
     guests: ['Guests', p => p.kind === 'guest'],
-    staff: ['Staff', p => p.kind === 'staff'],
     cart: ['Something in the cart', p => !!p.cart],
     wish: ['Something on the wishlist', p => p.wishlist.length > 0],
     never: ['Account, no order yet', p => p.kind === 'account' && !p.orders],
@@ -302,7 +300,7 @@ function PeopleCard({ people, error, pageName }) {
   return (
     <Card style={{ marginBottom: 18 }}>
       <SectionHead icon={UserRound} title="Everybody who used the shop"
-        note="Customers with an account come first, then every guest who put a toy in a cart or wishlist, searched, or went to pay — whichever period is picked above. Press a row to see everything they did." />
+        note="Customers with an account come first, then every guest who put a toy in a cart or wishlist, searched, or went to pay — whichever period is picked above. Our own team is left out. Press a row to see everything they did." />
       {error ? <Empty>{error}</Empty> : !people ? <Spinner /> : (
         <>
           <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -341,9 +339,9 @@ function PeopleCard({ people, error, pageName }) {
                             <td style={{ ...CELL, minWidth: 180 }}>
                               <button onClick={e => { e.stopPropagation(); flip() }} aria-expanded={open === p.key}
                                 style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', textAlign: 'left', cursor: 'pointer', color: p.kind === 'guest' ? '#556' : INK, fontWeight: 700 }}>
-                                {p.name || p.email || p.phone || (p.kind === 'staff' ? 'Us' : 'Guest')}
+                                {p.name || p.email || p.phone || 'Guest'}
                               </button>
-                              {p.kind === 'staff' && <Tag>Staff</Tag>}{p.member && <Tag color="#b8740a">Joy Club</Tag>}
+                              {p.member && <Tag color="#b8740a">Joy Club</Tag>}
                               <div style={{ fontSize: 11.5, color: MUTED }}>
                                 {[p.name && p.email, p.phone].filter(Boolean).join(' · ') || (p.kind === 'guest' ? [p.device && p.device[0].toUpperCase() + p.device.slice(1), p.source && `from ${p.source}`].filter(Boolean).join(' · ') : '')}
                               </div>
@@ -496,7 +494,7 @@ export default function WebsiteTraffic() {
               <tbody>
                 {data.onNow.map(v => (
                   <tr key={v.session} style={{ borderTop: '1px solid #f3f1ed', verticalAlign: 'top' }}>
-                    <td style={{ padding: '9px 10px', minWidth: 170 }}><Who who={v.who} device={v.device} source={v.source} staff={v.staff} /></td>
+                    <td style={{ padding: '9px 10px', minWidth: 170 }}><Who who={v.who} device={v.device} source={v.source} /></td>
                     <td style={{ padding: '9px 10px', color: INK, fontWeight: 600 }}>{pageName(v.page) || '—'}</td>
                     <td style={{ padding: '9px 10px', color: v.cart ? INK : MUTED }}>
                       {v.cart ? <>{cartText(v.cart.items)} <b style={{ whiteSpace: 'nowrap' }}>· {money(v.cart.value)}</b></> : 'Empty'}
@@ -515,8 +513,8 @@ export default function WebsiteTraffic() {
       {nothingYet && (
         <Card style={{ marginBottom: 18, background: '#fffaf0', borderColor: '#f5dfb5' }}>
           <div style={{ fontSize: 13.5, color: INK, lineHeight: 1.6 }}>
-            <b>No visits counted yet for this period.</b> Our own visits (a staff login, or a device with the
-            staff preview switched on) are never counted. Your own cart and wishlist show in the list of people below, marked Staff.
+            <b>No visits counted yet for this period.</b> Our own visits, from any phone or computer a staff
+            login has been used on, are never counted or listed here.
           </div>
         </Card>
       )}
@@ -673,7 +671,7 @@ export default function WebsiteTraffic() {
         {(() => {
           const all = (data.carts || []).map(c => ({ ...c, state: cartState(c) }))
           if (!all.length) return <Empty>No open carts in this period.</Empty>
-          const left = all.filter(c => c.state.key === 'left' && !c.staff)
+          const left = all.filter(c => c.state.key === 'left')
           const now = all.filter(c => c.state.key === 'now')
           const shown = cartTab === 'now' ? now : cartTab === 'left' ? left : all
           return (
@@ -707,7 +705,7 @@ export default function WebsiteTraffic() {
                     <tbody>
                       {shown.map(c => (
                         <tr key={c.token} style={{ borderTop: '1px solid #f3f1ed', verticalAlign: 'top' }}>
-                          <td style={{ padding: '9px 10px', minWidth: 170 }}><Who who={c.who} device={c.device} source={c.source} staff={c.staff} /></td>
+                          <td style={{ padding: '9px 10px', minWidth: 170 }}><Who who={c.who} device={c.device} source={c.source} /></td>
                           <td style={{ padding: '9px 10px', color: INK }}>{cartText(c.items)}</td>
                           <td style={{ padding: '9px 10px', textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{money(c.value)}</td>
                           <td style={{ padding: '9px 10px', whiteSpace: 'nowrap', color: c.reached_checkout ? '#b8740a' : MUTED, fontWeight: c.reached_checkout ? 700 : 500 }}>{c.reached_checkout ? 'Checkout' : 'Cart'}</td>
@@ -749,7 +747,7 @@ export default function WebsiteTraffic() {
                   {shown.map(w => (
                     <div key={w.key} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 18px', padding: '13px 4px', borderTop: '1px solid #f3f1ed', fontSize: 13 }}>
                       <div style={{ flex: '0 1 230px', minWidth: 190 }}>
-                        <Who who={w.who} device={w.device} source={w.source} staff={w.staff} />
+                        <Who who={w.who} device={w.device} source={w.source} />
                         {w.kind === 'member' && <div style={{ fontSize: 11.5, fontWeight: 700, color: '#6a1b9a', marginTop: 2 }}>Joy Club member</div>}
                         <div style={{ fontSize: 11.5, color: MUTED, marginTop: 4 }}>{many(w.items.length, 'toy')} · changed {ago(w.updated_at)}</div>
                       </div>

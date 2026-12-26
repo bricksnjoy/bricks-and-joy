@@ -17,6 +17,7 @@ const VISITOR_KEY = 'bnj_vid'
 const SESSION_KEY = 'bnj_sid'
 const CART_TOKEN_KEY = 'bnj_cart_token'
 const PREVIEW_KEY = 'bnj_shop_preview'
+const STAFF_KEY = 'bnj_staff'
 const SESSION_GAP = 30 * 60 * 1000   // half an hour of quiet starts a new visit
 
 const randomId = () => {
@@ -41,9 +42,10 @@ function counting() {
   return true
 }
 
-// Staff looking at the shop with the preview switch on are marked as such: the
-// back office can show their cart and wishlist, but never counts them.
-const isStaff = () => store.get(PREVIEW_KEY) === '1'
+// Staff looking at the shop are marked as such and never counted: those with the
+// preview switch on, and any browser the back office has been open in, signed in
+// or not.
+const isStaff = () => store.get(PREVIEW_KEY) === '1' || !!store.get(STAFF_KEY)
 
 function visitorId() {
   let v = store.get(VISITOR_KEY)
@@ -144,6 +146,16 @@ export function watchForPerson() {
     push({ t: 'alive', p: window.location.pathname })
   }
   SIGNS.forEach(n => window.addEventListener(n, seen, { capture: true, passive: true }))
+}
+
+// The back office is open in this browser, so it is one of ours. The server is
+// told once, which also takes out the visits this browser made before today.
+export function markStaffBrowser() {
+  if (!counting()) return
+  const v = visitorId()
+  if (store.get(STAFF_KEY) === v) return
+  supabase.visits.send({ v, s: randomId(), staff: true, e: [{ t: 'staff' }] })
+    .then(({ error }) => { if (!error) store.set(STAFF_KEY, v) }, () => {})
 }
 
 // ── what the shop calls ─────────────────────────────────────────────────────

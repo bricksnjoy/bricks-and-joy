@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { supabase } from './lib/supabase'
+import { markStaffBrowser } from './lib/visits'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -264,6 +265,12 @@ export default function App() {
         try { localStorage.setItem(NAV_KEY, JSON.stringify(fromDb)) } catch {}
       })
     return () => { live = false }
+  }, [session])
+
+  // A browser our own team works in: its visits to the shop are not customers'
+  useEffect(() => {
+    const role = session?.user?.role || session?.user?.user_metadata?.role
+    if (role === 'staff' && !session.user.shop_only) markStaffBrowser()
   }, [session])
 
   // How many security reports nobody has looked at yet.

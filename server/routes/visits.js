@@ -8,7 +8,7 @@
 // Nothing here names anybody. The visitor and session ids are random strings
 // the browser made up; the IP address is used only to apply the rate limit and
 // is never stored. Staff looking at the shop are marked and left out of every
-// count, and so are robots (see lib/traffic.js for how those are told apart).
+// count and list, and so are robots (see lib/traffic.js for how those are told apart).
 //
 // Everything is first-party: no outside service sees any of it, and the
 // browser security policy does not have to allow anything new.
@@ -37,7 +37,7 @@ const errorLimit = rateLimit({
 // that as JSON too.
 const parse = express.json({ type: ['application/json', 'text/plain'], limit: '32kb' })
 
-const TYPES = new Set(['view', 'product', 'add', 'checkout', 'purchase', 'search', 'wish', 'perf', 'cart', 'wishlist', 'alive'])
+const TYPES = new Set(['view', 'product', 'add', 'checkout', 'purchase', 'search', 'wish', 'perf', 'cart', 'wishlist', 'alive', 'staff'])
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ID = /^[a-z0-9]{8,40}$/i
 
@@ -103,7 +103,7 @@ router.post('/', noteLimit, parse, async (req, res) => {
 
   for (const e of events) {
     const type = TYPES.has(e?.t) ? e.t : null
-    if (!type) continue
+    if (!type || (type === 'staff' && !staff)) continue
     try {
       if (type === 'cart') { await saveCart(visitor, e, userId, staff); continue }
       if (type === 'wishlist') { await saveWishlist(visitor, e, userId, staff); continue }
@@ -288,7 +288,7 @@ router.get('/summary', async (req, res) => {
       o.month = (await q(traffic.totalsSql(`day >= date_trunc('month', ${today})`)))[0]
       o.lastMonth = (await q(traffic.totalsSql(`day >= date_trunc('month', ${today}) - interval '1 month' and day < date_trunc('month', ${today})`)))[0]
       o.robots = (await q(`select count(*)::int as n from v where not person and not staff and day >= '${from}'`))[0].n
-      o.staffVisits = (await q(`select count(*)::int as n from v where staff and day >= '${from}'`))[0].n
+      o.staffVisits = (await q(`select count(*)::int as n from v where staff and views > 0 and day >= '${from}'`))[0].n
       o.newVisitors = (await q(`select count(*)::int as n from (select visitor, min(day) as first from v where person and not staff group by 1) f where first >= '${from}'`))[0].n
       o.daily = await q(traffic.perSql('day', 'YYYY-MM-DD', `day >= '${from}'`))
       o.monthly = await q(traffic.perSql('month', 'YYYY-MM', 'true'))
@@ -313,11 +313,10 @@ router.get('/summary', async (req, res) => {
       // Every cart that has not become an order: being filled right now, or
       // left behind (quiet for over an hour). The page tells them apart.
       o.carts = await q(`select c.token, c.visitor, c.items, c.value::float, c.reached_checkout, c.updated_at, c.created_at,
-                c.staff or exists (select 1 from v where v.visitor = c.visitor and v.staff) as staff,
                 (select device from site_events e where e.visitor = c.visitor order by at desc limit 1) as device,
                 (select source from site_events e where e.visitor = c.visitor and source is not null order by at desc limit 1) as source
            from site_carts c
-          where not c.ordered and c.updated_at >= ${since}
+          where not c.ordered and c.updated_at >= ${since} and c.visitor not in (select visitor from us)
           order by c.updated_at desc limit 200`)
       o.speed = await q(`select device, count(*)::int as samples,
                 percentile_cont(0.5) within group (order by num)::int as load_median,
@@ -330,21 +329,20 @@ router.get('/summary', async (req, res) => {
           group by 1 having count(*) >= 3 order by 3 desc limit 8`)
       // Everybody on the shop in the last five minutes: where they are now,
       // how they got here, and how much they have looked at.
-      o.onNow = await q(`select v.session, v.visitor, v.staff, v.last_at, v.started as first_at, v.exit as page,
+      o.onNow = await q(`select v.session, v.visitor, v.last_at, v.started as first_at, v.exit as page,
                 v.device, v.source, v.views as pages,
                 (select count(*) from site_events e where e.session = v.session and e.type = 'product' and e.at >= v.started)::int as toys
-           from v where v.last_at >= now() - interval '5 minutes' and v.views > 0 and (v.person or v.staff)
+           from v where v.last_at >= now() - interval '5 minutes' and v.views > 0 and v.person and not v.staff
           order by v.last_at desc limit 50`)
       o.errors = await q(`select * from site_errors order by acknowledged, last_seen desc limit 50`)
       // Wishlists of everybody who has been on the shop in this period
       o.wishRows = await q(`select w.visitor, w.updated_at, w.seen_at,
-                w.staff or exists (select 1 from v where v.visitor = w.visitor and v.staff) as staff,
                 (select device from site_events e where e.visitor = w.visitor order by at desc limit 1) as device,
                 (select source from site_events e where e.visitor = w.visitor and source is not null order by at desc limit 1) as source,
                 (select json_agg(json_build_object('id', p.id, 'name', p.name, 'photo', p.photo_url, 'sold_out', coalesce(p.stock_qty, 0) <= 0) order by i.n desc)
                    from jsonb_array_elements_text(w.items) with ordinality i(id, n) join products p on p.id::text = i.id) as items
            from site_wishlists w
-          where w.seen_at >= ${since}
+          where w.seen_at >= ${since} and w.visitor not in (select visitor from us)
           order by w.updated_at desc limit 200`)
       return o
     })
@@ -380,7 +378,7 @@ router.get('/summary', async (req, res) => {
 
     res.json({
       data: {
-        ...rest, days, carts, wishlists, onNow: nowList, live: nowList.filter(v => !v.staff).length,
+        ...rest, days, carts, wishlists, onNow: nowList, live: nowList.length,
       },
       error: null,
     })
@@ -390,7 +388,7 @@ router.get('/summary', async (req, res) => {
   }
 })
 
-// Every account, and every guest who put a toy in a cart or wishlist
+// Every customer's account, and every guest who put a toy in a cart or wishlist
 router.get('/people', async (req, res) => {
   if (req.auth?.role !== 'staff') return res.status(403).json({ data: null, error: { message: 'Staff only' } })
   try {
