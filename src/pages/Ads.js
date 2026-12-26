@@ -414,10 +414,9 @@ export default function Ads() {
         .ads-edit-row td { background: #fffaf0; vertical-align: top; }
         .ads-edit-row input { box-sizing: border-box; padding: 7px 8px; border: 1px solid #e0e0e0; border-radius: 7px; font-family: inherit; font-size: 12.5px; color: #0d1b2a; background: #fff; }
         .ads-edit-row input:focus { outline: none; border-color: #FFA500; }
-        .ads-edit-row .n { width: 84px; text-align: right; }
+        .ads-edit-row .n { width: 76px; text-align: right; }
         .ads-edit-row .calc { color: #a9a094; padding-top: 17px; }
-        .ads-sub-row td.act { position: sticky; right: 0; padding-left: 6px; padding-right: 4px; }
-        .ads-acts { display: inline-flex; gap: 4px; }
+        .ads-acts { display: inline-flex; gap: 2px; flex-shrink: 0; }
         .ads-tbl tr.focus td { background: #fff5e2; transition: background .6s; }
         .ads-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
         .ads-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; background: #fff; border: 1px solid #eee; border-radius: 11px; box-shadow: 0 10px 30px rgba(0,0,0,.1); padding: 6px; min-width: 290px; }
@@ -496,7 +495,7 @@ export default function Ads() {
             <table className="ads-tbl">
               <thead><tr>
                 <th>Month</th><th className="r">MVR topped up</th><th className="r">USD spent</th><th className="r">MVR cost</th>
-                <th className="r">Campaigns</th><th className="r">Reach</th><th className="r">Link clicks</th><th className="r">Orders</th><th className="r">Revenue</th><th />
+                <th className="r">Campaigns</th><th className="r">Reach</th><th className="r">Link clicks</th><th className="r">Orders</th><th className="r">Revenue</th>
               </tr></thead>
               <tbody>
                 {monthRows.map(r => (
@@ -508,11 +507,11 @@ export default function Ads() {
                       </td>
                       <td className="r">{mvr(r.topped)}</td><td className="r">{usd(r.usd)}</td><td className="r">{mvr(r.cost)}</td>
                       <td className="r">{r.campaigns}</td><td className="r">{int(r.reach)}</td><td className="r">{int(r.clicks)}</td>
-                      <td className="r">{r.orders}</td><td className="r">{mvr(r.revenue)}</td><td />
+                      <td className="r">{r.orders}</td><td className="r">{mvr(r.revenue)}</td>
                     </tr>
                     {openMonth[r.month] && r.list.map(c => (rowEdit && rowEdit.id === c.id && rowEdit.month === r.month ? (
                       <tr key={c.id} className="ads-sub-row ads-edit-row" onKeyDown={e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') saveRow(); if (e.key === 'Escape' && !saving) setRowEdit(null) }}>
-                        <td style={{ whiteSpace: 'normal', minWidth: 290 }}>
+                        <td style={{ whiteSpace: 'normal', minWidth: 270 }}>
                           <input aria-label="Campaign name" autoFocus value={rowEdit.name} onChange={e => setRow({ name: e.target.value })} style={{ width: '100%', fontWeight: 600 }} />
                           <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 6 }}>
                             <input aria-label="Start date" type="date" value={rowEdit.start_date} onChange={e => setRow({ start_date: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
@@ -520,6 +519,10 @@ export default function Ads() {
                             <input aria-label="End date" type="date" value={rowEdit.end_date} onChange={e => setRow({ end_date: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
                           </div>
                           <div style={{ fontSize: 11, color: '#a9a094', marginTop: 5 }}>No end date means it is still running</div>
+                          <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                            <Button size="sm" onClick={saveRow} disabled={saving}><Check size={13} /> {saving ? 'Saving…' : 'Save'}</Button>
+                            <Button size="sm" variant="ghost" onClick={() => setRowEdit(null)} disabled={saving}>Cancel</Button>
+                          </div>
                         </td>
                         <td />
                         <td className="r"><input aria-label="USD spent" className="n" type="number" min="0" step="0.01" value={rowEdit.usd_spent} placeholder="0.00" onChange={e => setRow({ usd_spent: e.target.value })} /></td>
@@ -528,15 +531,17 @@ export default function Ads() {
                         <td className="r"><input aria-label="Reach" className="n" type="number" min="0" step="1" value={rowEdit.reach} placeholder="0" onChange={e => setRow({ reach: e.target.value })} /></td>
                         <td className="r"><input aria-label="Link clicks" className="n" type="number" min="0" step="1" value={rowEdit.clicks} placeholder="0" onChange={e => setRow({ clicks: e.target.value })} /></td>
                         <td className="r calc" title="Counted from Orders">{c.orders}</td><td className="r calc" title="Counted from Orders">{mvr(c.revenue)}</td>
-                        <td className="act"><span className="ads-acts">
-                          <button className="icon-btn" title="Save" aria-label="Save" disabled={saving} onClick={saveRow}><Check size={14} color="#1D9E75" /></button>
-                          <button className="icon-btn" title="Cancel" aria-label="Cancel" disabled={saving} onClick={() => setRowEdit(null)}><X size={14} /></button>
-                        </span></td>
                       </tr>
                     ) : (
                       <tr key={c.id} className="ads-sub-row">
                         <td style={{ whiteSpace: 'normal', minWidth: 220 }}>
-                          <div style={{ fontWeight: 600 }}>{c.name}</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span style={{ fontWeight: 600 }}>{c.name}</span>
+                            <span className="ads-acts">
+                              <button className="icon-btn" title="Edit this row" aria-label={`Edit ${c.name}`} disabled={saving} onClick={() => openRow(r.month, c)}><Edit2 size={13} /></button>
+                              <button className="icon-btn" title="All details: impressions, messages, likes, other months…" aria-label={`All details of ${c.name}`} disabled={saving} onClick={() => openEdit(campaigns.find(x => x.id === c.id))}><SlidersHorizontal size={13} /></button>
+                            </span>
+                          </div>
                           <div style={{ fontSize: 11, color: '#a9a094' }}>{dayLabel(c.start)}{c.end ? ` → ${dayLabel(c.end)}` : ' → running'}{c.roas != null && c.revenue > 0 ? ` · ${c.roas.toFixed(2)}× return` : ''}</div>
                         </td>
                         <td className="r" style={{ color: '#bbb' }}>—</td>
@@ -544,10 +549,6 @@ export default function Ads() {
                         <td className="r" />
                         <td className="r">{c.reach ? int(c.reach) : '—'}</td><td className="r">{c.clicks ? int(c.clicks) : '—'}</td>
                         <td className="r">{c.orders}</td><td className="r">{mvr(c.revenue)}</td>
-                        <td className="act"><span className="ads-acts">
-                          <button className="icon-btn" title="Edit this row" aria-label={`Edit ${c.name}`} disabled={saving} onClick={() => openRow(r.month, c)}><Edit2 size={13} /></button>
-                          <button className="icon-btn" title="All details: impressions, messages, likes, other months…" aria-label={`All details of ${c.name}`} disabled={saving} onClick={() => openEdit(campaigns.find(x => x.id === c.id))}><SlidersHorizontal size={13} /></button>
-                        </span></td>
                       </tr>
                     )))}
                   </React.Fragment>
@@ -563,7 +564,6 @@ export default function Ads() {
                 <td className="r">{int(monthRows.reduce((s, r) => s + r.clicks, 0))}</td>
                 <td className="r">{monthRows.reduce((s, r) => s + r.orders, 0)}</td>
                 <td className="r">{mvr(monthRows.reduce((s, r) => s + r.revenue, 0))}</td>
-                <td />
               </tr></tfoot>
             </table>
           </div>
