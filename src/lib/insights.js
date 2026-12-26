@@ -188,7 +188,7 @@ export function generateInsights({ orders, products, customers, restock = [], lo
 
   // At-risk customers
   const atRisk = loyaltyProfiles.filter(p => p.atRisk)
-  if (atRisk.length) out.push({ tone: 'neutral', text: `${atRisk.length} repeat ${atRisk.length === 1 ? 'buyer has' : 'buyers have'} gone quiet. Send a win-back offer from the Customers tab.` })
+  if (atRisk.length) out.push({ tone: 'neutral', text: `${atRisk.length} repeat ${atRisk.length === 1 ? 'buyer has' : 'buyers have'} gone quiet. Send a win-back offer from Customers & Invoices.` })
 
   // Repeat-buyer ratio
   const repeat = loyaltyProfiles.filter(p => p.isRepeat).length

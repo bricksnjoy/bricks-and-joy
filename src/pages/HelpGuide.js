@@ -46,11 +46,12 @@ const GUIDES = [
     title: 'Adding & managing customers',
     desc: 'Keep a clean customer list so orders and delivery notes come out right.',
     steps: [
-      { text: 'Open Customers and press "Add customer".' },
+      { text: 'Open Customers & Invoices and press "Add customer".' },
       { text: 'Enter the name and phone number. Add the email and Instagram username if you have them.', tip: 'Type the phone number without 960 — it’s added automatically when sending an SMS.' },
       { text: 'Fill in the Address, and the Landmark right below it (e.g. "near the school"). Leave Landmark blank if you don’t have it.', tip: 'The landmark is added to delivery notes to help the rider find the place.' },
       { text: 'Save. The customer now appears when you create an order and in the delivery notes.' },
-      { text: 'To change a customer’s details later, find them in the list and use Edit.' },
+      { text: 'To change a customer’s details later, press their name in the list, then Edit.' },
+      { text: 'Their invoices are in the same place: press the name to see what they bought, what is paid or still owed, the transfer slip, and to print a receipt.', tip: 'You can also search by invoice number.' },
     ],
   },
   {

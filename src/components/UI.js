@@ -310,7 +310,7 @@ export function Table({ columns, data, emptyMessage = 'No data yet.' }) {
 }
 
 // ─── Modal ────────────────────────────────────────────────────────────────────
-export function Modal({ title, subtitle, children, onClose, width = 640, noBackdropClose = false }) {
+export function Modal({ title, subtitle, children, onClose, width = 640, noBackdropClose = false, stickyHead = false }) {
   useEffect(() => {
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -330,12 +330,13 @@ export function Modal({ title, subtitle, children, onClose, width = 640, noBackd
         background: '#fff', borderRadius: 20, width: '100%', maxWidth: width, minWidth: 0,
         overflowY: 'auto', overflowX: 'hidden', boxShadow: '0 30px 80px rgba(13,27,42,0.28)',
       }}>
-        <div className="modal-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '22px 28px', borderBottom: '1px solid #f0f0f0' }}>
+        <div className="modal-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '22px 28px', borderBottom: '1px solid #f0f0f0',
+          ...(stickyHead ? { position: 'sticky', top: 0, zIndex: 2, background: '#fff', gap: 12 } : {}) }}>
           <div>
             <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0d1b2a', letterSpacing: '-0.3px' }}>{title}</h2>
             {subtitle && <p style={{ margin: '3px 0 0', fontSize: 12.5, color: '#aaa', fontWeight: 400 }}>{subtitle}</p>}
           </div>
-          <button onClick={onClose} style={{
+          <button onClick={onClose} aria-label="Close" style={{
             background: 'none', border: 'none', cursor: 'pointer', color: '#bbb', padding: 7,
             borderRadius: 9, transition: 'all 0.15s', display: 'flex', alignItems: 'center',
           }}
