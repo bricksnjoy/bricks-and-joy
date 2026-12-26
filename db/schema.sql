@@ -1495,6 +1495,14 @@ alter table customer_addresses add column if not exists kind text not null defau
 alter table customer_addresses add column if not exists boat_name text;
 alter table customer_addresses add column if not exists boat_phone text;
 alter table customer_addresses add column if not exists boat_spot text;
+-- Villimalé is reached by boat like every other island, no longer to the door
+update customer_addresses set kind = 'island' where kind = 'male' and island = 'Villimalé';
+-- ...and a Delivery Policy saved from the back office says so too
+update site_settings
+   set data = jsonb_set(data, '{policies,delivery}', to_jsonb(replace(replace(data #>> '{policies,delivery}',
+         'Malé, Hulhumalé and Villimalé, to your door', 'Malé and Hulhumalé, to your door'),
+         'Boats: we deliver to your boat', 'Boats: for Villimalé and all other islands, we deliver to your boat')))
+ where data #>> '{policies,delivery}' like '%Malé, Hulhumalé and Villimalé, to your door%';
 
 -- Birthday vouchers are good for the day itself, 00:00–23:59 where the member
 -- lives (the Maldives unless they say otherwise), so the club needs the day too

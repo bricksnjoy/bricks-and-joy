@@ -13,7 +13,8 @@ import { CheckCircle2, Copy, Check, Gift, Package, ChevronRight, ChevronLeft, Tr
 import { TierBrick, TierCards, tierLook } from './tiers'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-const ISLANDS = ['Malé', 'Hulhumalé', 'Villimalé']
+// Delivered to the door. Every other island, Villimalé included, goes by boat.
+const ISLANDS = ['Malé', 'Hulhumalé']
 const day = d => (d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 const vLabel = v => (v.kind === 'percent' ? `${num(v.value)}% off` : money(v.value))
 const REF_KEY = 'bnj_ref'
@@ -636,7 +637,7 @@ export function AddressesPanel({ page } = {}) {
       <div style={{ flex: 1, minWidth: 0 }}>
         <b>{a.island || a.label}</b>{a.is_default && <span className="addr-def">Main</span>}
         <div>{[a.address, a.island].filter(Boolean).join(', ')}{a.landmark ? ` · ${a.landmark}` : ''}</div>
-        {a.kind === 'island' && <div className="addr-boat">🚤 By boat: {a.boat_name} · {a.boat_phone} · leaves from {a.boat_spot}</div>}
+        {a.kind === 'island' && <div className="addr-boat">🚤 By boat{a.boat_name ? `: ${a.boat_name} · ${a.boat_phone} · leaves from ${a.boat_spot}` : ' (press Edit to add your boat)'}</div>}
       </div>
       <button onClick={() => setEdit(a)}>Edit</button>
       <button onClick={() => remove(a)} aria-label="Delete"><Trash2 size={14} /></button>
@@ -645,13 +646,13 @@ export function AddressesPanel({ page } = {}) {
   const form = edit && (
     <div className="addr-form">
       <div className="addr-kind" role="radiogroup" aria-label="Where is it">
-        {[['male', 'Malé area', 'Malé, Hulhumalé, Villimalé — to your door'], ['island', 'Another island', 'We send it on your boat from Malé']].map(([k, t, d]) => (
+        {[['male', 'Malé area', 'Malé and Hulhumalé — to your door'], ['island', 'Another island', 'Villimalé and all others — on your boat from Malé']].map(([k, t, d]) => (
           <button key={k} type="button" role="radio" aria-checked={(edit.kind || 'male') === k} className={(edit.kind || 'male') === k ? 'on' : ''}
             onClick={() => setEdit({ ...edit, kind: k, island: k === (edit.kind || 'male') ? edit.island : '' })}><b>{t}</b><small>{d}</small></button>
         ))}
       </div>
       {edit.kind === 'island' ? <>
-        <Field label="Island you live on"><input value={edit.island || ''} onChange={e => setEdit({ ...edit, island: e.target.value })} placeholder="Atoll and island, e.g. Th. Vilufushi" /></Field>
+        <Field label="Island you live on"><input value={edit.island || ''} onChange={e => setEdit({ ...edit, island: e.target.value })} placeholder="e.g. Villimalé or Th. Vilufushi" /></Field>
         <Field label="Address"><input value={edit.address || ''} onChange={e => setEdit({ ...edit, address: e.target.value })} placeholder="House / street on the island" /></Field>
         <div className="subp-h2" style={{ margin: '18px 0 10px', fontSize: 13 }}>Boat details</div>
         <Field label="Boat name"><input value={edit.boat_name || ''} onChange={e => setEdit({ ...edit, boat_name: e.target.value })} placeholder="e.g. Vilu Express" /></Field>

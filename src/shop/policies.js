@@ -93,8 +93,8 @@ The following cannot be returned or refunded unless they arrived damaged, faulty
 For any cancellation, return or refund, contact us on {phone} or {email} with your order number.`,
 
   delivery: `## Where we deliver
-- Within the Malé area: Malé, Hulhumalé and Villimalé, to your door.
-- Boats: we deliver to your boat in Malé before it leaves, so your order can travel with you or to your island.
+- Within the Malé area: Malé and Hulhumalé, to your door.
+- Boats: for Villimalé and all other islands, we deliver to your boat in Malé before it leaves, so your order can travel with you or to your island.
 
 ## Delivery fees
 Delivery is free for both options.
@@ -105,7 +105,7 @@ Delivery is free for both options.
 - We will contact you to arrange a time. Delivery hours: {hours_or_default}.
 
 ## Other atolls and islands
-We send orders to islands outside the Malé area by handing them to the boat you choose. Once your order is handed over to the boat, the boat is responsible for carrying it, and the order counts as delivered. Please make sure the boat details are correct.
+We send orders to islands outside the Malé area, including Villimalé, by handing them to the boat you choose. Once your order is handed over to the boat, the boat is responsible for carrying it, and the order counts as delivered. Please make sure the boat details are correct.
 
 ## If something goes wrong
 - If nobody is available to receive the order, we will contact you to arrange another time.

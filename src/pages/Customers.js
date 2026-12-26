@@ -436,7 +436,7 @@ export default function Customers() {
                     <b>{a.island || a.label}</b>{a.is_default && <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 700, color: '#b8740a', background: '#fff4e0', padding: '1px 7px', borderRadius: 99 }}>Main</span>}
                     {a.kind === 'island' && <span style={{ marginLeft: 8, fontSize: 10, fontWeight: 700, color: '#2337a8', background: '#eaefff', padding: '1px 7px', borderRadius: 99 }}>By boat</span>}
                     <div style={{ color: '#555' }}>{a.address}{a.landmark ? ` · ${a.landmark}` : ''}</div>
-                    {a.kind === 'island' && <div style={{ color: '#777', fontSize: 12 }}>🚤 {a.boat_name} · {a.boat_phone} · leaves from {a.boat_spot}</div>}
+                    {a.kind === 'island' && <div style={{ color: '#777', fontSize: 12 }}>🚤 {a.boat_name ? `${a.boat_name} · ${a.boat_phone} · leaves from ${a.boat_spot}` : 'No boat details yet'}</div>}
                   </div>
                 ))}
               </div>
