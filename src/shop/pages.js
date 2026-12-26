@@ -827,6 +827,7 @@ export function CheckoutPage() {
   const GIFT_WRAP_FEE = num(settings.gift_wrap_fee)
   const [payMethod, setPayMethod] = useState('')   // '' until the shopper picks one
   const payLater = payMethod === 'cash' || payMethod === 'transfer_later'   // settled when the order arrives
+  const byTransfer = payMethod === 'bank' || payMethod === 'transfer_later'
   // Pickup is disabled for now — there's no store to collect from, so every
   // order is a delivery. Kept as a flag so pickup can be switched back on later.
   const pickup = false
@@ -1251,11 +1252,28 @@ export function CheckoutPage() {
             <div className={'co-paybox' + (tried && !payMethod ? ' bad' : '')}>
 
             {/* The method is a choice — the transfer details only open once it's picked. */}
-            <button type="button" onClick={() => setPayMethod('bank')}
-              style={{ width: '100%', textAlign: 'left', border: `1.5px solid ${payMethod === 'bank' ? '#111' : '#ddd'}`, borderRadius: 8, padding: '14px 15px', display: 'flex', alignItems: 'center', gap: 10, background: '#fff', cursor: 'pointer', fontFamily: 'inherit' }}>
-              <span style={{ width: 16, height: 16, borderRadius: '50%', border: payMethod === 'bank' ? '5px solid #111' : '1.5px solid #bbb', flexShrink: 0 }} />
-              <div><div style={{ fontWeight: 700, fontSize: 14 }}>Bank transfer</div><div style={{ fontSize: 12.5, color: '#888' }}>Transfer now and attach the slip.</div></div>
+            <button type="button" onClick={() => { if (!byTransfer) setPayMethod('bank') }}
+              style={{ width: '100%', textAlign: 'left', border: `1.5px solid ${byTransfer ? '#111' : '#ddd'}`, borderRadius: 8, padding: '14px 15px', display: 'flex', alignItems: 'center', gap: 10, background: '#fff', cursor: 'pointer', fontFamily: 'inherit' }}>
+              <span style={{ width: 16, height: 16, borderRadius: '50%', border: byTransfer ? '5px solid #111' : '1.5px solid #bbb', flexShrink: 0 }} />
+              <div><div style={{ fontWeight: 700, fontSize: 14 }}>Bank transfer</div><div style={{ fontSize: 12.5, color: '#888' }}>Transfer now, or when your order arrives.</div></div>
             </button>
+
+            {/* One option, two moments: now with the slip, or at the door without one. */}
+            {byTransfer && (
+              <div className="co-pick" role="radiogroup" aria-label="When to transfer" style={{ gridTemplateColumns: '1fr', gap: 8, margin: '8px 0 0 12px', paddingLeft: 14, borderLeft: '2px solid #ddd', borderRadius: 0 }}>
+                {[['bank', 'Transfer now', 'Attach the slip'], ['transfer_later', 'Transfer upon delivery', 'Nothing to pay now']].map(([k, t, d]) => (
+                  <button key={k} type="button" role="radio" aria-checked={payMethod === k} className={'co-opt' + (payMethod === k ? ' on' : '')} onClick={() => setPayMethod(k)}>
+                    <span className="dot" />
+                    <span className="txt"><b>{t}</b><small>{d}</small></span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {payMethod === 'transfer_later' && (
+              <div style={{ border: '1px solid #cfe3d6', background: '#f0fbf5', borderRadius: 10, padding: '12px 14px', marginTop: 10, fontSize: 13, color: '#2c7a54' }}>
+                When your order arrives, transfer <b>{money(total)}</b> to our BML account <b>{BANK.account}</b> ({BANK.name}) and show the slip to the delivery team.
+              </div>
+            )}
 
             {payMethod === 'bank' && <>
             {/* Where to send the money. Shown before ordering, not after, because
@@ -1316,18 +1334,6 @@ export function CheckoutPage() {
               {!slips.length && <div style={{ fontSize: 12, color: '#a79a80', marginTop: 6 }}>Your order can't be placed until the slip is attached.</div>}
             </div>
             </>}
-
-            {/* Transfer upon delivery — no slip now; the money is sent when the order arrives. */}
-            <button type="button" onClick={() => setPayMethod('transfer_later')}
-              style={{ width: '100%', textAlign: 'left', border: `1.5px solid ${payMethod === 'transfer_later' ? '#111' : '#ddd'}`, borderRadius: 8, padding: '14px 15px', display: 'flex', alignItems: 'center', gap: 10, background: '#fff', cursor: 'pointer', fontFamily: 'inherit', marginTop: 8 }}>
-              <span style={{ width: 16, height: 16, borderRadius: '50%', border: payMethod === 'transfer_later' ? '5px solid #111' : '1.5px solid #bbb', flexShrink: 0 }} />
-              <div><div style={{ fontWeight: 700, fontSize: 14 }}>Transfer upon delivery</div><div style={{ fontSize: 12.5, color: '#888' }}>Pay by bank transfer when your order arrives.</div></div>
-            </button>
-            {payMethod === 'transfer_later' && (
-              <div style={{ border: '1px solid #cfe3d6', background: '#f0fbf5', borderRadius: 10, padding: '12px 14px', marginTop: 10, fontSize: 13, color: '#2c7a54' }}>
-                Nothing to pay now. When your order arrives, transfer <b>{money(total)}</b> to our BML account <b>{BANK.account}</b> ({BANK.name}) and show the slip to the delivery team.
-              </div>
-            )}
 
             {/* Cash — no slip; paid in person on delivery or at pickup. */}
             <button type="button" onClick={() => setPayMethod('cash')}

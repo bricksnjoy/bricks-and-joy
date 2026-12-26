@@ -149,7 +149,7 @@ You can ask to see, correct or delete the personal information we hold about you
 - We will never ask you for your internet banking password, PIN or one-time code (OTP), by phone, message or email.
 
 ## Transfer upon delivery
-Choose this at checkout to pay when your order arrives. Transfer the full amount to our BML account and show the slip to the delivery team.
+Choose this under Bank transfer at checkout to pay when your order arrives. Transfer the full amount to our BML account and show the slip to the delivery team.
 
 ## Cash on delivery
 Pay the delivery team when your order arrives. Please have the exact amount ready if you can.
