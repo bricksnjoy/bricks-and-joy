@@ -10,7 +10,10 @@ import { printHtml } from '../lib/printWindow'
 import { escObj } from '../lib/escapeHtml'
 import { netOf, sumNet, sumGross } from '../lib/money'
 
-const EMPTY = { name: '', email: '', instagram: '', phone: '', address: '', landmark: '', notes: '', dob: '', news_opt_in: false }
+const EMPTY = { name: '', email: '', instagram: '', phone: '', address: '', landmark: '', notes: '', dob: '', news_opt_in: false, admin_label: false }
+
+// One of us, not a customer: shown as Admin in place of a loyalty level
+const ADMIN = { key: 'admin', label: 'Admin', color: '#2337a8', emoji: '🛡️', perk: 'One of us, not a customer' }
 
 function TierBadge({ tier, size = 'md' }) {
   const pad = size === 'sm' ? '2px 8px' : '3px 10px'
@@ -81,7 +84,7 @@ export default function Customers() {
   async function save() {
     if (!form.name) return
     setSaving(true)
-    const payload = { ...form, dob: form.dob || null, news_opt_in: !!form.news_opt_in }
+    const payload = { ...form, dob: form.dob || null, news_opt_in: !!form.news_opt_in, admin_label: !!form.admin_label }
     const run = () => modal === 'add'
       ? supabase.from('customers').insert(payload).select().single()
       : supabase.from('customers').update(payload).eq('id', form.id).select().single()
@@ -223,6 +226,7 @@ export default function Customers() {
 
   // Customer stats — counts are per INVOICE (line items like the 🚚 delivery fee
   // share the invoice and must not count as extra orders); money sums use all rows.
+  const admins = new Set(customers.filter(c => c.admin_label).map(c => c.id))
   function getStats(customerId) {
     const custRows = orders.filter(o => o.customer_id === customerId)
     const invoices = dedupeInvoices(custRows)
@@ -235,7 +239,9 @@ export default function Customers() {
       unpaidAmount: sumNet(unpaid),
       lastOrder: [...invoices].map(o => o.order_date).filter(Boolean).sort().pop() || null,
       orders: custRows,
-      loyalty: loyaltyProfile(custRows),
+      loyalty: admins.has(customerId)
+        ? { ...loyaltyProfile(custRows), tier: ADMIN, atRisk: false, isRepeat: false }
+        : loyaltyProfile(custRows),
     }
   }
 
@@ -280,7 +286,7 @@ export default function Customers() {
 
   // Loyalty roll-up across all customers
   const loyaltySummary = (() => {
-    const counts = { vip: 0, loyal: 0, returning: 0, new: 0, prospect: 0, atRisk: 0, repeat: 0 }
+    const counts = { vip: 0, loyal: 0, returning: 0, new: 0, prospect: 0, admin: 0, atRisk: 0, repeat: 0 }
     customers.forEach(c => {
       const p = getStats(c.id).loyalty
       counts[p.tier.key] = (counts[p.tier.key] || 0) + 1
@@ -297,6 +303,7 @@ export default function Customers() {
     { key: 'returning', label: '🔁 Returning', count: loyaltySummary.returning, color: '#378ADD' },
     { key: 'new', label: '🌱 New', count: loyaltySummary.new, color: '#FFA500' },
     { key: 'atrisk', label: '⚠️ At risk', count: loyaltySummary.atRisk, color: '#E24B4A' },
+    ...(admins.size ? [{ key: 'admin', label: '🛡️ Admin', count: admins.size, color: ADMIN.color }] : []),
   ]
 
   const columns = [
@@ -324,7 +331,7 @@ export default function Customers() {
       const p = getStats(r.id).loyalty
       return (
         <div style={{ display: 'flex', gap: 5 }}>
-          {r.phone && p.tier.key !== 'prospect' && (
+          {r.phone && !['prospect', 'admin'].includes(p.tier.key) && (
             <Button variant="ghost" size="sm" onClick={() => openReward(r, p)} title="Send reward / win-back SMS"><Sparkles size={13} color="#FFA500" /></Button>
           )}
           <Button variant="ghost" size="sm" onClick={() => openView(r)}><Eye size={13} /></Button>
@@ -400,7 +407,7 @@ export default function Customers() {
                 {viewStats.loyalty.atRisk && <span style={{ color: '#c0392b', fontWeight: 600 }}> · ⚠️ Quiet for {viewStats.loyalty.daysSinceLast} days</span>}
               </div>
             </div>
-            {viewModal.phone && viewStats.loyalty.tier.key !== 'prospect' && (
+            {viewModal.phone && !['prospect', 'admin'].includes(viewStats.loyalty.tier.key) && (
               <Button size="sm" onClick={() => openReward(viewModal, viewStats.loyalty)}><Sparkles size={13} /> {viewStats.loyalty.atRisk ? 'Win back' : 'Send reward'}</Button>
             )}
           </div>
@@ -539,6 +546,9 @@ export default function Customers() {
           </FormRow>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 12, cursor: 'pointer' }}>
             <input type="checkbox" checked={!!form.news_opt_in} onChange={e => setForm(p => ({ ...p, news_opt_in: e.target.checked }))} /> Receives news and offers
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 12, cursor: 'pointer' }}>
+            <input type="checkbox" checked={!!form.admin_label} onChange={e => setForm(p => ({ ...p, admin_label: e.target.checked }))} /> Admin (one of us, not a customer)
           </label>
           <Input label="Address" value={form.address} onChange={f('address')} placeholder="Street, City" style={{ marginBottom: 12 }} />
           <Input label="Landmark" value={form.landmark} onChange={f('landmark')} placeholder="e.g. near Sifco (optional)" style={{ marginBottom: 12 }} />
