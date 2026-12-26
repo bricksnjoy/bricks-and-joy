@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { PageHeader, Card, Button, Input, Select, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
 import {
   Plus, Megaphone, Eye, Target, Heart, MousePointerClick, UserPlus, ShoppingCart, Edit2, Trash2,
-  AlertTriangle, Download, Upload, FileSpreadsheet, Wallet, ChevronDown, ChevronUp, ExternalLink, CalendarRange, X,
+  AlertTriangle, Download, Upload, FileSpreadsheet, Wallet, ChevronDown, ChevronUp, ExternalLink, CalendarRange, X, Check, SlidersHorizontal,
 } from 'lucide-react'
 import { localToday, localDaysAgo } from '../lib/dates'
 import { logAudit } from '../lib/audit'
@@ -49,6 +49,7 @@ export default function Ads() {
   const [period, setPeriod] = useState('all')
   const [open, setOpen] = useState({})
   const [openMonth, setOpenMonth] = useState({})
+  const [rowEdit, setRowEdit] = useState(null)     // the campaign row being typed over in Month by month
   const [modal, setModal] = useState(false)
   const [editItem, setEditItem] = useState(null)
   const [form, setForm] = useState(EMPTY)
@@ -237,6 +238,58 @@ export default function Ads() {
     setModal(false); load()
   }
 
+  // ── Month by month: type over one campaign's row ────────────────────────────
+  // Only what was typed is saved. MVR cost, orders and revenue are worked out.
+  function openRow(month, r) {
+    const text = v => (num(v) ? String(num(v)) : '')
+    const was = { name: r.name || '', status: r.status, start_date: r.start || '', end_date: r.end || '', usd_spent: text(r.usd), reach: text(r.reach), clicks: text(r.clicks) }
+    setRowEdit({ id: r.id, month, was, ...was })
+  }
+  const setRow = patch => setRowEdit(x => ({ ...x, ...patch }))
+  async function saveRow() {
+    if (saving) return
+    const e = rowEdit, name = e.name.trim()
+    if (!name) { toast.error('Give the campaign a name'); return }
+    if (!e.start_date) { toast.error('The campaign needs a start date'); return }
+    if (e.end_date && e.end_date < e.start_date) { toast.error('The end date is before the start date'); return }
+    const numbers = ['usd_spent', 'reach', 'clicks']
+    if (numbers.some(k => num(e[k]) < 0)) { toast.error('The numbers can\'t be below zero'); return }
+
+    const camp = {}
+    if (name !== e.was.name) camp.name = name
+    if (e.start_date !== e.was.start_date) camp.start_date = e.start_date
+    if (e.end_date !== e.was.end_date) {
+      camp.end_date = e.end_date || null
+      // Keep the badge in step with the dates; a draft stays a draft
+      const status = e.end_date && e.end_date < localToday() ? 'ended' : 'running'
+      if (e.status !== 'draft' && e.status !== status) camp.status = status
+    }
+    const vals = {}
+    numbers.filter(k => num(e[k]) !== num(e.was[k])).forEach(k => { vals[k] = k === 'usd_spent' ? round2(e[k]) : Math.round(num(e[k])) })
+    if (!Object.keys(camp).length && !Object.keys(vals).length) { setRowEdit(null); return }
+
+    setSaving(true)
+    const now = new Date().toISOString()
+    const fail = error => { setSaving(false); toast.error('Could not save: ' + error.message); load() }
+    if (Object.keys(camp).length) {
+      const { error } = await supabase.from('ad_campaigns').update({ ...camp, updated_at: now }).eq('id', e.id)
+      if (error) return fail(error)
+      logAudit('update', 'ad_campaign', name, Object.fromEntries(Object.keys(camp).map(k => [k, { from: e.was[k] || null, to: camp[k] }])))
+    }
+    if (Object.keys(vals).length) {
+      const old = months.find(m => m.campaign_id === e.id && m.month === e.month)
+      const { error } = old
+        ? await supabase.from('ad_campaign_months').update({ ...vals, updated_at: now }).eq('id', old.id)
+        : await supabase.from('ad_campaign_months').insert({ campaign_id: e.id, month: e.month, ...vals })
+      if (error) return fail(error)
+      logAudit(old ? 'update' : 'create', 'ad_campaign_month', `${name} · ${e.month}`, Object.fromEntries(Object.keys(vals).map(k => [k, { from: old ? old[k] : null, to: vals[k] }])))
+      if ('usd_spent' in vals) await refreshCampaignTotal(e.id)
+    }
+    await load()
+    setSaving(false); setRowEdit(null)
+    toast.success(`${name} updated`)
+  }
+
   async function remove(c) {
     const linked = sales[c.id]?.orders || 0
     if (!window.confirm(`Delete "${c.name}" and its monthly spend?${linked ? ` ${linked} order${linked === 1 ? '' : 's'} linked to it will show "deleted campaign".` : ''} The top-ups stay in Cost Management.`)) return
@@ -358,6 +411,13 @@ export default function Ads() {
         .ads-mrow:hover td { background: #fffaf0; }
         .ads-sub-row td { background: #fcfbf8; font-size: 12px; color: #5c5750; }
         .ads-sub-row td:first-child { padding-left: 28px; }
+        .ads-edit-row td { background: #fffaf0; vertical-align: top; }
+        .ads-edit-row input { box-sizing: border-box; padding: 7px 8px; border: 1px solid #e0e0e0; border-radius: 7px; font-family: inherit; font-size: 12.5px; color: #0d1b2a; background: #fff; }
+        .ads-edit-row input:focus { outline: none; border-color: #FFA500; }
+        .ads-edit-row .n { width: 84px; text-align: right; }
+        .ads-edit-row .calc { color: #a9a094; padding-top: 17px; }
+        .ads-sub-row td.act { position: sticky; right: 0; padding-left: 6px; padding-right: 4px; }
+        .ads-acts { display: inline-flex; gap: 4px; }
         .ads-tbl tr.focus td { background: #fff5e2; transition: background .6s; }
         .ads-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
         .ads-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; background: #fff; border: 1px solid #eee; border-radius: 11px; box-shadow: 0 10px 30px rgba(0,0,0,.1); padding: 6px; min-width: 290px; }
@@ -428,13 +488,15 @@ export default function Ads() {
 
       {/* ── Month by month ─────────────────────────────────────────────────── */}
       <Card style={{ marginBottom: 16 }}>
-        <div className="ads-h"><CalendarRange size={15} color="#FFA500" /> Month by month</div>
+        <div className="ads-h"><CalendarRange size={15} color="#FFA500" /> Month by month
+          <span style={{ fontSize: 12, fontWeight: 500, color: '#a9a094' }}>Open a month, then press the pencil on a campaign to edit it</span>
+        </div>
         {monthRows.length === 0 ? <div style={{ fontSize: 13, color: '#aaa' }}>Nothing in this period yet.</div> : (
           <div className="ads-scroll">
             <table className="ads-tbl">
               <thead><tr>
                 <th>Month</th><th className="r">MVR topped up</th><th className="r">USD spent</th><th className="r">MVR cost</th>
-                <th className="r">Campaigns</th><th className="r">Reach</th><th className="r">Link clicks</th><th className="r">Orders</th><th className="r">Revenue</th>
+                <th className="r">Campaigns</th><th className="r">Reach</th><th className="r">Link clicks</th><th className="r">Orders</th><th className="r">Revenue</th><th />
               </tr></thead>
               <tbody>
                 {monthRows.map(r => (
@@ -446,9 +508,32 @@ export default function Ads() {
                       </td>
                       <td className="r">{mvr(r.topped)}</td><td className="r">{usd(r.usd)}</td><td className="r">{mvr(r.cost)}</td>
                       <td className="r">{r.campaigns}</td><td className="r">{int(r.reach)}</td><td className="r">{int(r.clicks)}</td>
-                      <td className="r">{r.orders}</td><td className="r">{mvr(r.revenue)}</td>
+                      <td className="r">{r.orders}</td><td className="r">{mvr(r.revenue)}</td><td />
                     </tr>
-                    {openMonth[r.month] && r.list.map(c => (
+                    {openMonth[r.month] && r.list.map(c => (rowEdit && rowEdit.id === c.id && rowEdit.month === r.month ? (
+                      <tr key={c.id} className="ads-sub-row ads-edit-row" onKeyDown={e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') saveRow(); if (e.key === 'Escape' && !saving) setRowEdit(null) }}>
+                        <td style={{ whiteSpace: 'normal', minWidth: 290 }}>
+                          <input aria-label="Campaign name" autoFocus value={rowEdit.name} onChange={e => setRow({ name: e.target.value })} style={{ width: '100%', fontWeight: 600 }} />
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 6 }}>
+                            <input aria-label="Start date" type="date" value={rowEdit.start_date} onChange={e => setRow({ start_date: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
+                            →
+                            <input aria-label="End date" type="date" value={rowEdit.end_date} onChange={e => setRow({ end_date: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
+                          </div>
+                          <div style={{ fontSize: 11, color: '#a9a094', marginTop: 5 }}>No end date means it is still running</div>
+                        </td>
+                        <td />
+                        <td className="r"><input aria-label="USD spent" className="n" type="number" min="0" step="0.01" value={rowEdit.usd_spent} placeholder="0.00" onChange={e => setRow({ usd_spent: e.target.value })} /></td>
+                        <td className="r calc" title="Worked out from the top-ups">{c.cost ? mvr(c.cost) : '—'}</td>
+                        <td />
+                        <td className="r"><input aria-label="Reach" className="n" type="number" min="0" step="1" value={rowEdit.reach} placeholder="0" onChange={e => setRow({ reach: e.target.value })} /></td>
+                        <td className="r"><input aria-label="Link clicks" className="n" type="number" min="0" step="1" value={rowEdit.clicks} placeholder="0" onChange={e => setRow({ clicks: e.target.value })} /></td>
+                        <td className="r calc" title="Counted from Orders">{c.orders}</td><td className="r calc" title="Counted from Orders">{mvr(c.revenue)}</td>
+                        <td className="act"><span className="ads-acts">
+                          <button className="icon-btn" title="Save" aria-label="Save" disabled={saving} onClick={saveRow}><Check size={14} color="#1D9E75" /></button>
+                          <button className="icon-btn" title="Cancel" aria-label="Cancel" disabled={saving} onClick={() => setRowEdit(null)}><X size={14} /></button>
+                        </span></td>
+                      </tr>
+                    ) : (
                       <tr key={c.id} className="ads-sub-row">
                         <td style={{ whiteSpace: 'normal', minWidth: 220 }}>
                           <div style={{ fontWeight: 600 }}>{c.name}</div>
@@ -459,8 +544,12 @@ export default function Ads() {
                         <td className="r" />
                         <td className="r">{c.reach ? int(c.reach) : '—'}</td><td className="r">{c.clicks ? int(c.clicks) : '—'}</td>
                         <td className="r">{c.orders}</td><td className="r">{mvr(c.revenue)}</td>
+                        <td className="act"><span className="ads-acts">
+                          <button className="icon-btn" title="Edit this row" aria-label={`Edit ${c.name}`} disabled={saving} onClick={() => openRow(r.month, c)}><Edit2 size={13} /></button>
+                          <button className="icon-btn" title="All details: impressions, messages, likes, other months…" aria-label={`All details of ${c.name}`} disabled={saving} onClick={() => openEdit(campaigns.find(x => x.id === c.id))}><SlidersHorizontal size={13} /></button>
+                        </span></td>
                       </tr>
-                    ))}
+                    )))}
                   </React.Fragment>
                 ))}
               </tbody>
@@ -474,6 +563,7 @@ export default function Ads() {
                 <td className="r">{int(monthRows.reduce((s, r) => s + r.clicks, 0))}</td>
                 <td className="r">{monthRows.reduce((s, r) => s + r.orders, 0)}</td>
                 <td className="r">{mvr(monthRows.reduce((s, r) => s + r.revenue, 0))}</td>
+                <td />
               </tr></tfoot>
             </table>
           </div>
