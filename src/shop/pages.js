@@ -799,7 +799,7 @@ export function CartPage() {
 const ISLANDS = ['Malé', 'Hulhumalé', 'Villimalé']
 
 export function CheckoutPage() {
-  const { cart, cartSubtotal, giftWrap, setGiftWrap, giftNote, setGiftNote, user, signIn, navigate, clearCart, setLastOrder, settings, removeItem } = useShop()
+  const { cart, cartSubtotal, giftWrap, setGiftWrap, giftNote, setGiftNote, user, signIn, navigate, clearCart, setLastOrder, settings, removeItem, reload } = useShop()
   const GIFT_WRAP_FEE = num(settings.gift_wrap_fee)
   const [payMethod, setPayMethod] = useState('')   // '' until the shopper picks one
   // Pickup is disabled for now — there's no store to collect from, so every
@@ -995,7 +995,7 @@ export function CheckoutPage() {
     try {
       const { data, error } = await supabase.shop('checkout', {
         requestId: attemptKey.current,
-        items: cartItems(),
+        items: cartItems(), seenSubtotal: Math.round(cartSubtotal * 100) / 100,
         name: fullName, phone: form.phone.trim(), email: form.email.trim(), news: !!form.news,
         via, island: form.island, address: form.address, landmark: form.landmark,
         boatName: form.boatName, boatPhone: form.boatPhone,
@@ -1006,6 +1006,7 @@ export function CheckoutPage() {
         payMethod, slipUrls: cash ? [] : slips.map(x => x.url),
         slipAmount: cash || !slips.length || !slips.every(x => x.amount != null) ? null : slips.reduce((t, x) => t + num(x.amount), 0),
       })
+      if (error?.code === 'prices_changed') reload()   // a sale started or ended: show today's prices
       if (error || !data) throw new Error(error?.message || 'Please try again')
       if (user && saveAddr && form.address.trim() && !addresses.some(a => a.address === form.address.trim() && a.island === form.island.trim())) {
         supabase.from('customer_addresses').insert({
