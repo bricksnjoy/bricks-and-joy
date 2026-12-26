@@ -115,6 +115,8 @@ const TABLES = {
   // the validate_coupon function instead, which answers yes/no about one code.
   coupons:               backOffice,
   coupon_uses:           backOffice,
+  // Shoppers only ever see the prices a rule gives, never a sale still to come
+  sale_rules:            backOffice,
   order_slips:           backOffice,
   // Links sent to customers to review a toy; they open them through /api/shop/review-info
   review_requests:       backOffice,

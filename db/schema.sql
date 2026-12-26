@@ -755,13 +755,55 @@ create table if not exists customer_profiles (
 -- Staff can take an approved review off the shop without un-approving it
 -- (the customer keeps their points, and it doesn't go back in the queue)
 alter table product_reviews add column if not exists hidden boolean not null default false;
+
+-- Sale rules (back office → Website → Sale rules): "15% off every toy from
+-- MVR 1,500, from the 1st to the 7th". Nothing is written onto the toys. The
+-- price is worked out each time it is asked for, so a sale starts and ends by
+-- itself, a toy added halfway through is in it, and the toy's own price and sale
+-- price are never touched. Both dates count, by the Maldives calendar.
+create table if not exists sale_rules (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null default 'Sale',
+  percent    numeric(5,2) not null check (percent > 0 and percent < 100),
+  min_price  numeric(10,2) check (min_price >= 0),   -- normal price at or above; empty = any
+  max_price  numeric(10,2) check (max_price >= 0),   -- normal price at or below; empty = any
+  category   text,                                   -- empty = every category
+  starts_on  date not null,
+  ends_on    date not null,
+  active     boolean not null default true,
+  created_at timestamptz default now(),
+  constraint sale_rules_dates check (starts_on <= ends_on),
+  constraint sale_rules_prices check (min_price is null or max_price is null or min_price <= max_price)
+);
+
+-- The sale price of a toy right now: its own, or a running rule's, whichever is
+-- lower. Discounts never add up; of several rules the biggest is used. The shop
+-- (shop_products) and checkout (server/routes/shop.js) both ask this.
+create or replace function sale_price_now(p_sell numeric, p_sale numeric, p_category text)
+returns numeric language sql stable as $$
+  select case
+    when r.price is null then p_sale
+    when p_sale > 0 and p_sale < r.price then p_sale
+    else r.price end
+  from (
+    select round(p_sell * (1 - max(percent) / 100), 2) as price
+    from sale_rules
+    where active and p_sell > 0
+      and (now() at time zone 'Indian/Maldives')::date between starts_on and ends_on
+      and (min_price is null or p_sell >= min_price)
+      and (max_price is null or p_sell <= max_price)
+      and (category is null or category = p_category)
+  ) r
+$$;
+
 drop view if exists shop_products;
 create view shop_products as
   -- stock_qty is capped at 10: enough for the shop to show "only 3 left" and
   -- limit the quantity picker, without publishing exactly how much is held.
   -- Checkout checks the real number on the server. Toys promised to orders still
   -- waiting for dispatch are taken off what is shown.
-  select p.id, p.name, p.category, p.age_range, p.brand, p.sku, least(greatest(coalesce(p.stock_qty, 0) - coalesce(h.held, 0), 0), 10)::integer as stock_qty, p.sell_price, p.sale_price,
+  select p.id, p.name, p.category, p.age_range, p.brand, p.sku, least(greatest(coalesce(p.stock_qty, 0) - coalesce(h.held, 0), 0), 10)::integer as stock_qty, p.sell_price,
+         sale_price_now(p.sell_price, p.sale_price, p.category) as sale_price,
          p.description, p.photo_url, p.images, p.safety_warnings, p.battery, p.materials, p.video_url,
          p.featured, p.badge, p.created_at, p.variant_group, p.variant_label,
          p.pieces, p.dimensions,

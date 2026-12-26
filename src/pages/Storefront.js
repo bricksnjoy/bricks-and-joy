@@ -4,11 +4,12 @@ import { PageHeader, Card, Button, Input, Select, Spinner, useToast, Toasts, Bad
 import { DEFAULT_SETTINGS, mergeSettings, settingsToStore } from '../shop/core'
 import {
   Globe, ExternalLink, Copy, Check, Eye, ShoppingBag, Grid3x3, ShoppingCart,
-  Settings2, Ticket, Plus, Trash2, Rocket, EyeOff, MessageSquare, FileText, ChevronUp, ChevronDown
+  Settings2, Ticket, Plus, Trash2, Rocket, EyeOff, MessageSquare, FileText, Percent, ChevronUp, ChevronDown
 } from 'lucide-react'
 import { localToday } from '../lib/dates'
 import HeroCarsEditor from '../components/HeroCarsEditor'
 import SalesEditor, { saleLink } from '../components/SalesEditor'
+import SaleRules from '../components/SaleRules'
 import ReviewsTab from '../components/ReviewsTab'
 import { uploadImage } from '../lib/uploadImage'
 import { POLICY_PAGES, DEFAULT_POLICIES } from '../shop/policies'
@@ -17,6 +18,7 @@ const TABS = [
   { key: 'preview', label: 'Preview & links', icon: Eye },
   { key: 'settings', label: 'Content & settings', icon: Settings2 },
   { key: 'policies', label: 'Policies & business', icon: FileText },
+  { key: 'rules', label: 'Sale rules', icon: Percent },
   { key: 'coupons', label: 'Coupons', icon: Ticket },
   { key: 'reviews', label: 'Reviews', icon: MessageSquare },
 ]
@@ -138,7 +140,7 @@ export default function Storefront() {
 
   return (
     <div>
-      <PageHeader title="Website" subtitle="Control your public shop — content, delivery, coupons & when to go live"
+      <PageHeader title="Website" subtitle="Control your public shop — content, delivery, sales, coupons & when to go live"
         action={
           <Button onClick={toggleLive} disabled={saving} style={settings.live ? { background: '#E24B4A' } : undefined}>
             {settings.live ? <><EyeOff size={15} /> Hide website</> : <><Rocket size={15} /> Publish website</>}
@@ -297,6 +299,8 @@ export default function Storefront() {
             <Button onClick={() => saveSettings()} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
           </div>
         </Card>
+      ) : tab === 'rules' ? (
+        <SaleRules toast={toast} origin={origin} />
       ) : tab === 'coupons' ? (
         <>
           <Card style={{ marginBottom: 16 }}>

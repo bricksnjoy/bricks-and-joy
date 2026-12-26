@@ -10,7 +10,7 @@
 // deliver, which code to try — and everything that has a price or a date on it
 // is worked out here, from the database:
 //
-//   price       from shop_products (sale price if there is a live one)
+//   price       from the toy (its sale price, or a running sale rule's, if there is one)
 //   stock       checked against what is on the shelf right now
 //   coupon      checked here with the real subtotal, capped at the subtotal
 //   delivery    free (both options)
@@ -61,7 +61,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const SLIP_KEY = /^web-(?:slip-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif|heic|heif|avif|pdf)$/i
 
 class Refusal extends Error {
-  constructor(message, status = 400) { super(message); this.status = status }
+  constructor(message, status = 400, code) { super(message); this.status = status; this.code = code }
 }
 
 const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0 }
@@ -231,6 +231,8 @@ function readOrder(body) {
     vouchers: (Array.isArray(b.vouchers) ? b.vouchers : []).slice(0, 5).map(v => text(v, 20)).filter(Boolean),
     payMethod: b.payMethod === 'cash' ? 'cash' : b.payMethod === 'bank' ? 'bank' : '',
     slipUrls: readSlipUrls(b),
+    // What the toys came to on the shopper's screen: only ever compared, never charged
+    seenSubtotal: b.seenSubtotal == null ? null : num(b.seenSubtotal),
     slipAmount: b.slipAmount == null || b.slipAmount === '' ? null : num(b.slipAmount),
   }
 
@@ -281,7 +283,9 @@ async function priceCart(client, items, lock = false) {
   const ids = items.map(i => i.id)
   const { rows } = await client.query(
     lock
-      ? `select p.id, p.name, p.stock_qty, p.sell_price, p.sale_price from products p
+      ? `select p.id, p.name, p.stock_qty, p.sell_price,
+                sale_price_now(p.sell_price, p.sale_price, p.category) as sale_price
+           from products p
           where p.id = any($1::uuid[]) and coalesce(p.discontinued, false) = false
           order by p.id for update`
       : 'select id, name, stock_qty, sell_price, sale_price from shop_products where id = any($1::uuid[])',
@@ -361,6 +365,11 @@ router.post('/checkout', placeLimit, async (req, res) => {
     const run = once(attemptKey, () => db.withRetry(async client => {
       await slipsUnused(client, slipUrls)
       const { lines, subtotal } = await priceCart(client, o.items, true)
+      // A sale can start or end while the checkout page is open. They are told,
+      // rather than charged something other than the total they were looking at.
+      if (o.seenSubtotal != null && Math.abs(o.seenSubtotal - subtotal) >= 0.01) {
+        throw new Refusal('A price in your basket has just changed because a sale started or ended. Your basket now shows the new prices, so please check the total and place the order again. If you have already sent a transfer, message us and we will sort it out.', 409, 'prices_changed')
+      }
       // The toys leave the shelf as the order is placed (the rows are locked, so
       // two shoppers cannot both take the last one). They go back if the order is
       // cancelled or deleted.
@@ -535,7 +544,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
     res.json({ data: out, error: null })
     if (run.fresh) notifyShopper(cash ? 'placed_cash' : 'placed_bank', out, conf.business || {}).catch(() => {})
   } catch (e) {
-    if (e instanceof Refusal || e instanceof loyalty.Refusal) return res.status(e.status).json({ data: null, error: { message: e.message } })
+    if (e instanceof Refusal || e instanceof loyalty.Refusal) return res.status(e.status).json({ data: null, error: { message: e.message, ...(e.code ? { code: e.code } : {}) } })
     console.error('[shop] checkout failed:', e.message)
     res.status(500).json({ data: null, error: { message: 'We could not place your order — please try again' } })
   }
