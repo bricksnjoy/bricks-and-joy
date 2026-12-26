@@ -87,8 +87,8 @@ export const DEFAULT_SETTINGS = {
   footer_tagline: 'Toys, building sets & gifts that spark joy — delivered across the Maldives.',
   // The homepage slide shown while there is a sale (saleSlide.js)
   sale_slide: { on: true, title: 'The sale is on', subtitle: '', button: 'Shop the sale', timer: 'sale', ends_at: '' },
-  // The box under Best sellers with Viber and Call buttons (ContactBox.js)
-  contact_box: { on: true, title: 'Need some help?', text: 'Questions about a toy, your order or delivery? Send us a message or give us a call.', viber: '', call: '' },
+  // The box under Best sellers with Instagram and Facebook buttons (FindUs.js)
+  find_us: { on: true, title: 'Find us on', text: 'See the newest sets first, or send us a message.' },
   // Registration number, address, email, hours — shown on the About & Contact
   // page and filled into the policy pages. The registered name and phone are
   // only filled into the policy pages.
@@ -117,14 +117,14 @@ const heroCarFix = c => {
   out.bg = OLD_BACKGROUNDS[out.bg] || out.bg
   return out
 }
-export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars.map(heroCarFix) : DEFAULT_SETTINGS.hero_cars), hero_slides: (Array.isArray(d?.hero_slides) && d.hero_slides.length ? d.hero_slides : DEFAULT_SETTINGS.hero_slides), home_text: { ...DEFAULT_SETTINGS.home_text, ...(d?.home_text || {}) }, sale_slide: { ...DEFAULT_SETTINGS.sale_slide, ...(d?.sale_slide || {}) }, contact_box: { ...DEFAULT_SETTINGS.contact_box, ...(d?.contact_box || {}) }, business: { phone: PHONE, ...(d?.business || {}) }, policies: { ...(d?.policies || {}) },
+export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars.map(heroCarFix) : DEFAULT_SETTINGS.hero_cars), hero_slides: (Array.isArray(d?.hero_slides) && d.hero_slides.length ? d.hero_slides : DEFAULT_SETTINGS.hero_slides), home_text: { ...DEFAULT_SETTINGS.home_text, ...(d?.home_text || {}) }, sale_slide: { ...DEFAULT_SETTINGS.sale_slide, ...(d?.sale_slide || {}) }, find_us: { ...DEFAULT_SETTINGS.find_us, ...(d?.find_us || {}) }, business: { phone: PHONE, ...(d?.business || {}) }, policies: { ...(d?.policies || {}) },
   // the address of instagram itself is an old placeholder, not a choice
   instagram: /^https?:\/\/(www\.)?instagram\.com\/?$/i.test(d?.instagram || '') ? INSTAGRAM : d?.instagram ?? INSTAGRAM })
 
 // What to store when the Website page is saved: only the parts changed on that
 // page since it was opened, laid over what is stored now. Saving the page's whole
 // copy put back old values for anything changed elsewhere in the meantime.
-const PARTS = ['business', 'policies', 'home_text', 'sale_slide', 'contact_box']
+const PARTS = ['business', 'policies', 'home_text', 'sale_slide', 'find_us']
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 export function settingsToStore(stored, opened, now) {
   const out = { ...(stored || {}) }
@@ -1083,15 +1083,14 @@ export function ShopStyles() {
     .na-price s{ margin-left:6px; color:#a59a8b; }
     .na-more{ margin-top:clamp(28px, 3vw, 40px); background:none; border:1px solid #1d1a16; color:#1d1a16; border-radius:980px; padding:12px 30px; font:inherit; font-size:14px; cursor:pointer; transition:background .2s, color .2s; }
     .na-more:hover{ background:#1d1a16; color:#FAF6EE; }
-    /* The contact box between the homepage shelves */
-    .cb{ padding:clamp(8px, 1.5vw, 20px) 16px; }
-    .cb-box{ max-width:740px; margin:0 auto; box-sizing:border-box; padding:clamp(36px, 5vw, 64px) clamp(20px, 6vw, 72px); background:#fff; border:1px solid #e6ddcf; border-radius:16px; text-align:center; }
-    .cb-box h2{ margin:0; font-size:clamp(24px, 2.2vw, 32px); font-weight:400; line-height:1.3; letter-spacing:-.2px; color:#1d1a16; }
-    .cb-box p{ margin:14px auto 0; max-width:400px; font-size:14px; line-height:1.6; color:#6d6458; }
-    .cb-btns{ display:grid; gap:12px; max-width:450px; margin:26px auto 0; }
-    .cb-btns a{ display:flex; align-items:center; justify-content:center; gap:10px; min-height:48px; box-sizing:border-box; border:1px solid #C64F2D; border-radius:980px; color:#B54424; font-size:14.5px; font-weight:500; text-decoration:none; transition:background .2s, color .2s; }
-    .cb-btns a:hover{ background:#C64F2D; color:#fff; }
-    .cb-hours{ margin-top:22px; font-size:12.5px; color:#6d6458; }
+    /* The Find us box between the homepage shelves */
+    .fu{ padding:clamp(8px, 1.5vw, 20px) 16px; }
+    .fu-box{ max-width:740px; margin:0 auto; box-sizing:border-box; padding:clamp(36px, 5vw, 64px) clamp(20px, 6vw, 72px); background:#fff; border:1px solid #e6ddcf; border-radius:16px; text-align:center; }
+    .fu-box h2{ margin:0; font-size:clamp(24px, 2.2vw, 32px); font-weight:400; line-height:1.3; letter-spacing:-.2px; color:#1d1a16; }
+    .fu-box p{ margin:14px auto 0; max-width:400px; font-size:14px; line-height:1.6; color:#6d6458; }
+    .fu-btns{ display:grid; gap:12px; max-width:450px; margin:26px auto 0; }
+    .fu-btns a{ display:flex; align-items:center; justify-content:center; gap:10px; min-height:48px; box-sizing:border-box; border:1px solid #C64F2D; border-radius:980px; color:#B54424; font-size:14.5px; font-weight:500; text-decoration:none; transition:background .2s, color .2s; }
+    .fu-btns a:hover{ background:#C64F2D; color:#fff; }
     .na-empty{ margin-top:24px; color:#6d6458; font-size:14px; }
 
     /* The car between the shelves (see DriveOff) */
