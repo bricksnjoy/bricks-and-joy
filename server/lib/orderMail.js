@@ -1,7 +1,8 @@
 // What a shopper is told about their order, by email and by SMS.
 //
 // Four moments:
-//   placed     the order went in (cash, or a bank transfer waiting for review)
+//   placed     the order went in (cash or transfer upon delivery, or a bank
+//              transfer waiting for review)
 //   resend     staff could not accept the slip; here is a link for a new one
 //   received   the new slip arrived
 //   confirmed  staff checked the transfer and the payment is confirmed
@@ -14,6 +15,9 @@ const { sendEmail } = require('./mail')
 const { sendSms } = require('./sms')
 
 const SITE = () => (process.env.PUBLIC_SITE_URL || 'https://bricksandjoy.com').replace(/\/+$/, '')
+
+// The account shoppers pay into: the same one the checkout shows (src/shop/core.js)
+const BANK = { name: 'BRICKS & JOY', account: '7770000257209' }
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const round2 = n => Math.round(n * 100) / 100
@@ -38,6 +42,13 @@ const COPY = {
     tone: '#1D9E75', toneBg: '#e6f6ef', status: 'Cash on delivery',
     lead: o => `Thank you, ${first(o.name)}! We've received your order. Please have ${money(o.total)} ready in cash for the delivery — we'll confirm the delivery time with you shortly.`,
     sms: o => `Brick's & Joy: thank you! Order ${o.invoice} is received. Please have ${money(o.total)} ready in cash for delivery. We'll confirm shortly.`,
+  },
+  placed_transfer_later: {
+    subject: o => `Order ${o.invoice} — received`,
+    title: 'Order received',
+    tone: '#1D9E75', toneBg: '#e6f6ef', status: 'Transfer upon delivery',
+    lead: o => `Thank you, ${first(o.name)}! We've received your order. There's nothing to pay now: please transfer ${money(o.total)} to our BML account ${BANK.account} (${BANK.name}) when your order arrives. We'll confirm the delivery time with you shortly.`,
+    sms: o => `Brick's & Joy: thank you! Order ${o.invoice} is received. Please transfer ${money(o.total)} to BML ${BANK.account} (${BANK.name}) when it arrives. We'll confirm shortly.`,
   },
   resend: {
     subject: o => `Order ${o.invoice} — please send your transfer slip again`,

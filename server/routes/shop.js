@@ -52,6 +52,9 @@ const couponLimit = rateLimit({
 })
 
 const GIFT_WRAP_FEE_DEFAULT = 30
+// Paid by transfer when the order arrives: no slip at checkout, unpaid until then.
+// The wording has no "cash" in it on purpose: that word puts a sale in the cash drawer.
+const TRANSFER_LATER = 'Transfer Upon Delivery'
 const REVIEW_HOURS = 24           // how long staff have to check a website order
 const MAX_SLIPS = 5
 const ISLANDS = ['Malé', 'Hulhumalé', 'Villimalé']
@@ -229,7 +232,7 @@ function readOrder(body) {
     coupon: text(b.coupon, 60),
     // Joy Club voucher codes the shopper ticked
     vouchers: (Array.isArray(b.vouchers) ? b.vouchers : []).slice(0, 5).map(v => text(v, 20)).filter(Boolean),
-    payMethod: b.payMethod === 'cash' ? 'cash' : b.payMethod === 'bank' ? 'bank' : '',
+    payMethod: ['cash', 'bank', 'transfer_later'].includes(b.payMethod) ? b.payMethod : '',
     slipUrls: readSlipUrls(b),
     // What the toys came to on the shopper's screen: only ever compared, never charged
     seenSubtotal: b.seenSubtotal == null ? null : num(b.seenSubtotal),
@@ -355,8 +358,10 @@ router.post('/checkout', placeLimit, async (req, res) => {
     // way past this.
     if (conf.live !== true && role !== 'staff') throw new Refusal('The shop is not open for orders yet', 403)
     const cash = o.payMethod === 'cash'
-    if (!cash && !o.slipUrls.length) throw new Refusal('Please attach your transfer slip first')
-    const slipUrls = cash ? [] : await Promise.all(o.slipUrls.map(checkSlip))
+    const transferLater = o.payMethod === 'transfer_later'
+    const payLater = cash || transferLater     // settled at the door, so no slip yet
+    if (!payLater && !o.slipUrls.length) throw new Refusal('Please attach your transfer slip first')
+    const slipUrls = payLater ? [] : await Promise.all(o.slipUrls.map(checkSlip))
     if (new Set(slipUrls).size !== slipUrls.length) throw new Refusal('The same slip was attached twice')
     const slipUrl = slipUrls[0] || null
     const reviewUntil = new Date(Date.now() + REVIEW_HOURS * 3600 * 1000)
@@ -392,11 +397,12 @@ router.post('/checkout', placeLimit, async (req, res) => {
       const boat = o.via === 'boat'
       const when = boat ? new Date(o.boatTime).toLocaleString('en-GB', { timeZone: 'Indian/Maldives', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''
       const addr = boat ? `${[o.address, o.island].filter(Boolean).join(', ')} (by boat: ${o.boatName} — ${o.boatSpot})` : [o.address, o.island].filter(Boolean).join(', ')
-      const payLabel = cash ? 'Cash' : 'Bank Transfer'
+      const payLabel = cash ? 'Cash' : transferLater ? TRANSFER_LATER : 'Bank Transfer'
 
       // What the shopper's own phone read off the slip is a hint, nothing more —
       // it is worded so nobody mistakes it for a check.
       const slipHint = cash ? 'Payment: Cash on delivery'
+        : transferLater ? 'Payment: Transfer upon delivery'
         : o.slipAmount != null
           ? `Slip attached — shopper's device read ${money(o.slipAmount)}${Math.abs(o.slipAmount - total) < 1 ? '' : ' (does not match the total)'}; check the slip`
           : 'Slip attached — check the amount'
@@ -487,7 +493,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
           channel: 'Website', status: 'review', order_date: orderDate,
           invoice_number: invoice, payment_status: 'unpaid', payment_method: payLabel,
           transfer_slip_url: i === 0 ? slipUrl : null,
-          slip_status: cash ? null : 'review',
+          slip_status: payLater ? null : 'review',
           review_until: reviewUntil, stock_deducted: true,
           fulfilment: 'delivery',
           delivery_fee: 0, delivery_fee_covered: false,
@@ -502,7 +508,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
           product_id: null, product_name: 'Gift wrapping', qty: 1, unit_price: wrapFee, discount: 0,
           channel: 'Website', status: 'review', order_date: orderDate,
           invoice_number: invoice, payment_status: 'unpaid', payment_method: payLabel,
-          slip_status: cash ? null : 'review', review_until: reviewUntil,
+          slip_status: payLater ? null : 'review', review_until: reviewUntil,
           fulfilment: 'delivery',
         })
       }
@@ -532,7 +538,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
       if (wrapFee > 0) shown.push({ name: 'Gift wrapping', qty: 1, price: wrapFee, line: wrapFee })
       return {
         invoice, total, subtotal, discount, wrapFee, name: o.name,
-        date: orderDate, method: cash ? 'Cash on delivery' : 'Bank transfer',
+        date: orderDate, method: cash ? 'Cash on delivery' : transferLater ? 'Transfer upon delivery' : 'Bank transfer',
         delivery: boat ? `Boat — ${o.boatName}` : `Within Malé area — ${o.island}`,
         lines: shown, email: o.email || null, phone: o.phone,
       }
@@ -542,7 +548,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
     // Tell the shopper — after the answer, so a slow mail server never holds
     // up their confirmation page. Only once, however many times it was sent.
     res.json({ data: out, error: null })
-    if (run.fresh) notifyShopper(cash ? 'placed_cash' : 'placed_bank', out, conf.business || {}).catch(() => {})
+    if (run.fresh) notifyShopper(cash ? 'placed_cash' : transferLater ? 'placed_transfer_later' : 'placed_bank', out, conf.business || {}).catch(() => {})
   } catch (e) {
     if (e instanceof Refusal || e instanceof loyalty.Refusal) return res.status(e.status).json({ data: null, error: { message: e.message, ...(e.code ? { code: e.code } : {}) } })
     console.error('[shop] checkout failed:', e.message)
@@ -585,7 +591,7 @@ async function invoiceFacts(client, invoice) {
       invoice, total, name: head.customer_name || head.c_name,
       email: noteEmail || head.c_email || null, phone: head.c_phone || null,
       date: head.order_date instanceof Date ? head.order_date.toISOString().slice(0, 10) : head.order_date,
-      method: head.payment_method === 'Cash' ? 'Cash on delivery' : (head.payment_method || 'Bank transfer'),
+      method: head.payment_method === 'Cash' ? 'Cash on delivery' : head.payment_method === TRANSFER_LATER ? 'Transfer upon delivery' : (head.payment_method || 'Bank transfer'),
       lines: live.map(r => ({ name: r.product_name, qty: r.qty, price: num(r.unit_price), line: round2(num(r.total_price) - num(r.discount)) })),
     },
   }

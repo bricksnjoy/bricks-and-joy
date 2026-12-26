@@ -36,8 +36,8 @@ This shop is run by {name}{reg_line}. You can reach us using the details on our 
 ## Prices and payment
 - All prices are in Maldivian Rufiyaa (MVR).
 - The price you pay is the price shown at checkout when you place your order.
-- We accept bank transfer to our BML account and cash on delivery. Card payments (Visa, Mastercard and American Express) will be added soon.
-- For bank transfers, your order is confirmed once we have checked your transfer slip against the amount received.
+- We accept bank transfer to our BML account (when you order, or upon delivery) and cash on delivery. Card payments (Visa, Mastercard and American Express) will be added soon.
+- For bank transfers made when you order, your order is confirmed once we have checked your transfer slip against the amount received.
 
 ## Your order
 - Every order is reviewed by our team before it is confirmed. We will contact you on the number you gave us.
@@ -86,7 +86,7 @@ The following cannot be returned or refunded unless they arrived damaged, faulty
 
 ## How refunds are paid
 - Bank transfer payments are refunded by bank transfer to the account you paid from, within 7 working days of approval.
-- Cash on delivery orders are refunded by bank transfer to an account in your name.
+- Transfer upon delivery payments are refunded by bank transfer to the account you paid from, and cash on delivery orders by bank transfer to an account in your name.
 - Card payments (once available) are refunded to the same card. Your bank may take 7–14 days to show it.
 
 ## Contact
@@ -147,6 +147,9 @@ You can ask to see, correct or delete the personal information we hold about you
 - Only transfer to our BML account in the name shown at checkout. Always check the account name before you send money.
 - Attach your transfer slip at checkout. We check every slip against the amount received before we confirm the order.
 - We will never ask you for your internet banking password, PIN or one-time code (OTP), by phone, message or email.
+
+## Transfer upon delivery
+Choose this at checkout to pay when your order arrives. Transfer the full amount to our BML account and show the slip to the delivery team.
 
 ## Cash on delivery
 Pay the delivery team when your order arrives. Please have the exact amount ready if you can.

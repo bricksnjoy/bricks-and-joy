@@ -823,6 +823,7 @@ export function CheckoutPage() {
   const { cart, cartSubtotal, giftWrap, setGiftWrap, giftNote, setGiftNote, user, signIn, navigate, clearCart, setLastOrder, settings, removeItem, reload } = useShop()
   const GIFT_WRAP_FEE = num(settings.gift_wrap_fee)
   const [payMethod, setPayMethod] = useState('')   // '' until the shopper picks one
+  const payLater = payMethod === 'cash' || payMethod === 'transfer_later'   // settled when the order arrives
   // Pickup is disabled for now — there's no store to collect from, so every
   // order is a delivery. Kept as a flag so pickup can be switched back on later.
   const pickup = false
@@ -1011,7 +1012,7 @@ export function CheckoutPage() {
     // One key per attempt: a retry of the same attempt cannot make a second order
     if (!attemptKey.current) attemptKey.current = (window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '')
     const cash = payMethod === 'cash'
-    if (!cash && !slips.length) { placingNow.current = false; setSlipError('Please attach your transfer slip first'); return }
+    if (!payLater && !slips.length) { placingNow.current = false; setSlipError('Please attach your transfer slip first'); return }
     setPlacing(true)
     try {
       const { data, error } = await supabase.shop('checkout', {
@@ -1024,8 +1025,8 @@ export function CheckoutPage() {
         giftWrap: !!giftWrap, giftNote: giftNote || '',
         coupon: applied?.code || '',
         vouchers: joyWorth > 0 ? picked : [],
-        payMethod, slipUrls: cash ? [] : slips.map(x => x.url),
-        slipAmount: cash || !slips.length || !slips.every(x => x.amount != null) ? null : slips.reduce((t, x) => t + num(x.amount), 0),
+        payMethod, slipUrls: payLater ? [] : slips.map(x => x.url),
+        slipAmount: payLater || !slips.length || !slips.every(x => x.amount != null) ? null : slips.reduce((t, x) => t + num(x.amount), 0),
       })
       if (error?.code === 'prices_changed') reload()   // a sale started or ended: show today's prices
       if (error || !data) throw new Error(error?.message || 'Please try again')
@@ -1036,7 +1037,7 @@ export function CheckoutPage() {
           ...(boat ? { kind: 'island', boat_name: form.boatName.trim(), boat_phone: form.boatPhone.trim(), boat_spot: form.boatSpot.trim() } : { kind: 'male' }),
         }).then(() => {}, () => {})
       }
-      setLastOrder({ ...data, cash })
+      setLastOrder({ ...data, cash, payLater })
       trackPurchase(data.invoice, data.total)
       attemptKey.current = null
       clearCart()
@@ -1080,8 +1081,9 @@ export function CheckoutPage() {
     setCopied(key); setTimeout(() => setCopied(c => (c === key ? '' : c)), 1500)
   }
 
-  // Bank transfer needs the slip attached; cash is settled in person, so it doesn't.
-  const canPlace = detailsComplete && cart.length && (payMethod === 'cash' || (payMethod === 'bank' && slips.length))
+  // Bank transfer needs the slip attached; cash and transfer upon delivery are
+  // settled when the order arrives, so they don't.
+  const canPlace = detailsComplete && cart.length && (payLater || (payMethod === 'bank' && slips.length))
   // The button always answers: it places the order, or shows what is missing
   // and takes them to the first gap.
   function tryPay() {
@@ -1312,6 +1314,18 @@ export function CheckoutPage() {
             </div>
             </>}
 
+            {/* Transfer upon delivery — no slip now; the money is sent when the order arrives. */}
+            <button type="button" onClick={() => setPayMethod('transfer_later')}
+              style={{ width: '100%', textAlign: 'left', border: `1.5px solid ${payMethod === 'transfer_later' ? '#111' : '#ddd'}`, borderRadius: 8, padding: '14px 15px', display: 'flex', alignItems: 'center', gap: 10, background: '#fff', cursor: 'pointer', fontFamily: 'inherit', marginTop: 8 }}>
+              <span style={{ width: 16, height: 16, borderRadius: '50%', border: payMethod === 'transfer_later' ? '5px solid #111' : '1.5px solid #bbb', flexShrink: 0 }} />
+              <div><div style={{ fontWeight: 700, fontSize: 14 }}>Transfer upon delivery</div><div style={{ fontSize: 12.5, color: '#888' }}>Pay by bank transfer when your order arrives.</div></div>
+            </button>
+            {payMethod === 'transfer_later' && (
+              <div style={{ border: '1px solid #cfe3d6', background: '#f0fbf5', borderRadius: 10, padding: '12px 14px', marginTop: 10, fontSize: 13, color: '#2c7a54' }}>
+                Nothing to pay now. When your order arrives, transfer <b>{money(total)}</b> to our BML account <b>{BANK.account}</b> ({BANK.name}) and show the slip to the delivery team.
+              </div>
+            )}
+
             {/* Cash — no slip; paid in person on delivery or at pickup. */}
             <button type="button" onClick={() => setPayMethod('cash')}
               style={{ width: '100%', textAlign: 'left', border: `1.5px solid ${payMethod === 'cash' ? '#111' : '#ddd'}`, borderRadius: 8, padding: '14px 15px', display: 'flex', alignItems: 'center', gap: 10, background: '#fff', cursor: 'pointer', fontFamily: 'inherit', marginTop: 8 }}>
@@ -1351,7 +1365,7 @@ export function CheckoutPage() {
             our <a href="/refund-policy" target="_blank" rel="noreferrer">Refund, Return &amp; Cancellation Policy</a>.
             Opened or built sets can only be returned if they arrived damaged, faulty or wrong.
           </p>
-          <button className={'co-pay' + (canPlace ? '' : ' wait')} disabled={placing} onClick={tryPay}>{placing ? 'Placing…' : `${payMethod === 'cash' ? 'Place order' : 'Pay now'} · ${money(total)}`}</button>
+          <button className={'co-pay' + (canPlace ? '' : ' wait')} disabled={placing} onClick={tryPay}>{placing ? 'Placing…' : `${payLater ? 'Place order' : 'Pay now'} · ${money(total)}`}</button>
           <div style={{ textAlign: 'center', marginTop: 14 }}>
             <button onClick={() => navigate('/cart')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#888', fontSize: 13, fontFamily: 'inherit', textDecoration: 'underline' }}>Return to cart</button>
           </div>
@@ -1466,7 +1480,7 @@ td{padding:7px 0;font-size:14px;border-bottom:1px solid #f0ebe3}.r{text-align:ri
 <h1>Receipt — ${e(o.invoice)}</h1><div class="m">${e(prettyDay(o.date))}</div>
 <table class="box"><tr><td class="m">Customer</td><td class="r">${e(o.name)}</td></tr>
 <tr><td class="m">Payment method</td><td class="r">${e(o.method || (o.cash ? 'Cash on delivery' : 'Bank transfer'))}</td></tr>
-<tr><td class="m">Payment status</td><td class="r">${o.cash ? 'To pay on delivery' : 'Under review'}</td></tr>
+<tr><td class="m">Payment status</td><td class="r">${o.payLater ? 'To pay on delivery' : 'Under review'}</td></tr>
 ${o.delivery ? `<tr><td class="m">Delivery</td><td class="r">${e(o.delivery)}</td></tr>` : ''}</table>
 <table>${lines}
 ${Number(o.discount) > 0 ? `<tr><td class="m">Discount</td><td class="r">−${e(money(o.discount))}</td></tr>` : ''}
@@ -1481,19 +1495,21 @@ export function OrderConfirmed() {
   useEffect(() => { if (!lastOrder) navigate('/') }, []) // eslint-disable-line
   if (!lastOrder) return null
   const o = lastOrder
-  const cash = o.cash
+  const { cash, payLater } = o
   const biz = { ...DEFAULT_BUSINESS, ...(settings?.business || {}) }
   const help = [biz.phone, biz.email].filter(Boolean).join(' · ')
   return (
     <div className="oc-page">
       <div className="oc-card">
-        <div className={'oc-icon' + (cash ? '' : ' wait')}>
-          {cash ? <CheckCircle2 size={34} strokeWidth={2.2} /> : <Clock size={34} strokeWidth={2.2} />}
+        <div className={'oc-icon' + (payLater ? '' : ' wait')}>
+          {payLater ? <CheckCircle2 size={34} strokeWidth={2.2} /> : <Clock size={34} strokeWidth={2.2} />}
         </div>
-        <h1 className={'oc-title' + (cash ? '' : ' wait')}>{cash ? 'Order placed!' : 'Payment under review'}</h1>
+        <h1 className={'oc-title' + (payLater ? '' : ' wait')}>{payLater ? 'Order placed!' : 'Payment under review'}</h1>
         <p className="oc-sub">
           {cash
             ? <>Thank you{o.name ? `, ${String(o.name).split(' ')[0]}` : ''}! Please have <b>{money(o.total)}</b> ready in cash for the delivery. We'll confirm your order shortly.</>
+            : payLater
+            ? <>Thank you{o.name ? `, ${String(o.name).split(' ')[0]}` : ''}! There's nothing to pay now. Please transfer <b>{money(o.total)}</b> when your order arrives. We'll confirm your order shortly.</>
             : <>Thank you{o.name ? `, ${String(o.name).split(' ')[0]}` : ''}! We've received your order and transfer slip. We'll check the payment and confirm your order within 24 hours.</>}
         </p>
 
@@ -1501,10 +1517,14 @@ export function OrderConfirmed() {
           <div className="oc-row oc-amt"><span>Amount</span><b>{money(o.total)}</b></div>
           <div className="oc-row"><span>Order number</span><span className="oc-pill">{o.invoice}</span></div>
           <div className="oc-row"><span>Payment method</span><b>{o.method || (cash ? 'Cash on delivery' : 'Bank transfer')}</b></div>
+          {payLater && !cash && <>
+            <div className="oc-row"><span>Account number</span><b>{BANK.account}</b></div>
+            <div className="oc-row"><span>Account name</span><b>{BANK.name}</b></div>
+          </>}
           <div className="oc-row"><span>Date</span><b>{prettyDay(o.date)}</b></div>
           {o.delivery && <div className="oc-row"><span>Delivery</span><b>{o.delivery}</b></div>}
           <div className="oc-row"><span>Status</span>
-            <span className={'oc-status' + (cash ? ' ok' : '')}>{cash ? 'Order received' : 'Payment under review'}</span>
+            <span className={'oc-status' + (payLater ? ' ok' : '')}>{payLater ? 'Order received' : 'Payment under review'}</span>
           </div>
         </div>
 

@@ -7,7 +7,7 @@ import { reconvertCatalogToRate, backfillCatalogUsd } from '../lib/usdRate'
 import { useToast, Toasts } from '../components/UI'
 
 const CHANNELS = ['Retail store', 'Online', 'Wholesale', 'Pop-up / Market', 'Instagram', 'Phone']
-const PAY_METHODS = ['Cash', 'BML Transfer', 'Bank Transfer', 'Card', 'Other']
+const PAY_METHODS = ['Cash', 'BML Transfer', 'Bank Transfer', 'Transfer Upon Delivery', 'Card', 'Other']
 const DATE_FORMATS = [
   { value: 'YYYY-MM-DD', label: '2026-06-19  (ISO)' },
   { value: 'DD/MM/YYYY', label: '19/06/2026  (Day first)' },

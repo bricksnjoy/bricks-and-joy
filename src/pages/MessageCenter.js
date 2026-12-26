@@ -252,7 +252,7 @@ export default function MessageCenter() {
   function deliveryNoteSMS(order) {
     const customer = customers.find(c => c.id === order.customer_id) || {}
     const place = orderAddress(linesOf(order), customer)
-    const pay = (order.payment_status || 'unpaid').toUpperCase()
+    const pay = (order.payment_status || 'unpaid').toUpperCase() + (order.payment_status !== 'paid' && order.payment_method === 'Transfer Upon Delivery' ? ' - TRANSFER UPON DELIVERY' : '')
     const phone = localPhone(customer.phone)
     const name = customer.name || order.customer_name || 'Walk-in'
     const when = deliveryWhen(order)
@@ -271,7 +271,7 @@ export default function MessageCenter() {
   function deliveryNoteEmail(order) {
     const customer = customers.find(c => c.id === order.customer_id) || {}
     const place = orderAddress(linesOf(order), customer)
-    const pay = (order.payment_status || 'unpaid').toUpperCase()
+    const pay = (order.payment_status || 'unpaid').toUpperCase() + (order.payment_status !== 'paid' && order.payment_method === 'Transfer Upon Delivery' ? ' - TRANSFER UPON DELIVERY' : '')
     const phone = localPhone(customer.phone)
     const info = [
       `Name:        ${customer.name || order.customer_name || 'Walk-in'}`,

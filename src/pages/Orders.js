@@ -42,7 +42,7 @@ const LargeTag = ({ style }) => (
 )
 
 const STATUSES = [{ value: 'review', label: 'Under review' },{ value: 'created', label: 'Order created' },{ value: 'transit', label: 'Dispatched' },{ value: 'delivered', label: 'Delivered' },{ value: 'cancelled', label: 'Cancelled' }]
-const PAY_METHODS = ['Cash','BML Transfer','Bank Transfer','Card','Other']
+const PAY_METHODS = ['Cash','BML Transfer','Bank Transfer','Transfer Upon Delivery','Card','Other']
 const EMPTY_FORM = { customer_id:'', customer_name:'', channel:'Instagram', status:'created', order_date:'', notes:'', payment_status:'unpaid', payment_method:'', transfer_reference:'', invoice_number:'', fulfilment:'delivery', delivery_person:'', delivery_date:'', delivery_time:'', discount_value:0, discount_type:'amount', special_request:'', charges: [], came_from:'', paid_currency:'MVR', usd_rate:'', paid_usd:'' }
 const today = localToday
 // Gift/special-request charges and customer-paid delivery fees live on their OWN
@@ -893,7 +893,7 @@ export default function Orders() {
   function deliveryMsg(o, cust) {
     // Same layout as the Message Center delivery note, with plain "x"/"-" so
     // the SMS stays GSM-7 encoded (160 chars per segment instead of 70).
-    const pay = (o.payment_status || 'unpaid').toUpperCase()
+    const pay = (o.payment_status || 'unpaid').toUpperCase() + (o.payment_status !== 'paid' && o.payment_method === 'Transfer Upon Delivery' ? ' - TRANSFER UPON DELIVERY' : '')
     let phone = String(cust?.phone || '').replace(/\D/g, '')
     if (phone.startsWith('960') && phone.length > 7) phone = phone.slice(3)
     const fmtTime = t => {
