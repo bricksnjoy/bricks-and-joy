@@ -57,7 +57,8 @@ const GIFT_WRAP_FEE_DEFAULT = 30
 const TRANSFER_LATER = 'Transfer Upon Delivery'
 const REVIEW_HOURS = 24           // how long staff have to check a website order
 const MAX_SLIPS = 5
-const ISLANDS = ['Malé', 'Hulhumalé', 'Villimalé']
+// Delivered to the door. Every other island, Villimalé included, goes by boat.
+const ISLANDS = ['Malé', 'Hulhumalé']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // web-<uuid> is what a shopper's upload is named; web-slip-<uuid> is the same
 // upload made by a signed-in staff member (who keeps the name the page asks for).
@@ -245,6 +246,8 @@ function readOrder(body) {
   if (o.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.email)) missing.push('a valid email')
   if (!o.via) missing.push('delivery option')
   if (o.via === 'male') {
+    // a checkout opened before Villimalé moved to boats can still offer it
+    if (o.island === 'Villimalé') throw new Refusal('We deliver to Villimalé by boat. Please refresh the page, choose Boats and add your boat details')
     if (!ISLANDS.includes(o.island)) missing.push('island')
     if (!o.address) missing.push('address')
   }

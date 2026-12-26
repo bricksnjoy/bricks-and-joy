@@ -616,7 +616,7 @@ export function ProductPage() {
     p.safety_warnings && { k: 'safety', t: 'Safety', body: <p>{p.safety_warnings}</p> },
     p.battery && { k: 'battery', t: 'Batteries', body: <p>{p.battery}</p> },
     p.video_url && { k: 'video', t: 'Demo video', body: <VideoEmbed url={p.video_url} /> },
-    { k: 'delivery', t: 'Delivery & gift wrapping', body: <p>Free delivery within the Malé area, or to your boat in Malé for the islands. Want it wrapped? Choose gift wrapping when you check out. <a href="/delivery-policy" onClick={e => { e.preventDefault(); navigate('/delivery-policy') }}>Delivery policy</a> · <a href="/refund-policy" onClick={e => { e.preventDefault(); navigate('/refund-policy') }}>Returns</a></p> },
+    { k: 'delivery', t: 'Delivery & gift wrapping', body: <p>Free delivery within Malé and Hulhumalé, or to your boat in Malé for Villimalé and all other islands. Want it wrapped? Choose gift wrapping when you check out. <a href="/delivery-policy" onClick={e => { e.preventDefault(); navigate('/delivery-policy') }}>Delivery policy</a> · <a href="/refund-policy" onClick={e => { e.preventDefault(); navigate('/refund-policy') }}>Returns</a></p> },
   ].filter(Boolean)
 
   return (
@@ -820,7 +820,8 @@ export function CartPage() {
 // ── Checkout ────────────────────────────────────────────────────────────────────
 // The order itself is placed by the server (server/routes/shop.js).
 
-const ISLANDS = ['Malé', 'Hulhumalé', 'Villimalé']
+// Delivered to the door. Every other island, Villimalé included, goes by boat.
+const ISLANDS = ['Malé', 'Hulhumalé']
 
 export function CheckoutPage() {
   const { cart, cartSubtotal, giftWrap, setGiftWrap, giftNote, setGiftNote, user, signIn, navigate, clearCart, setLastOrder, settings, removeItem, reload } = useShop()
@@ -905,7 +906,7 @@ export function CheckoutPage() {
     name: !fullName,
     phone: !form.phone.trim(),
     via: !via,
-    island: !!via && !form.island.trim(),
+    island: via === 'male' ? !ISLANDS.includes(form.island) : !!via && !form.island.trim(),
     address: via === 'male' && !form.address.trim(),
     boatPhone: boat && !form.boatPhone.trim(),
     boatName: boat && !form.boatName.trim(),
@@ -935,7 +936,7 @@ export function CheckoutPage() {
         name: data.full_name || f.name || '',
         phone: data.phone || f.phone || '',
         email: (data.email && !/@phone\./.test(data.email) ? data.email : '') || f.email,
-        island: f.island || (ISLANDS.includes(data.island) ? data.island : ''),
+        island: f.island || data.island || '',
         address: f.address || data.address || '',
         landmark: f.landmark || data.landmark || '',
         news: f.news || !!data.news_opt_in,
@@ -1149,7 +1150,7 @@ export function CheckoutPage() {
           <div className="co-sec">
             <div className="co-h">Delivery</div>
             <div className={'co-pick' + (need.via && tried ? ' bad' : '')} style={via ? undefined : { marginBottom: 0 }} role="radiogroup" aria-label="Delivery">
-              {[['male', 'Within Malé area', 'To your door'], ['boat', 'Boats', 'To your boat before it leaves']].map(([k, t, d]) => (
+              {[['male', 'Within Malé area', 'Malé and Hulhumalé, to your door'], ['boat', 'Boats', 'Villimalé and all other islands, to your boat before it leaves']].map(([k, t, d]) => (
                 <button key={k} type="button" role="radio" aria-checked={via === k} className={'co-opt' + (via === k ? ' on' : '')}
                   onClick={() => {
                     // a Malé address doesn't belong on a boat order, nor an island one at the door
@@ -1202,14 +1203,14 @@ export function CheckoutPage() {
                     return (
                       <button type="button" key={a.id} className={on ? 'on' : ''}
                         onClick={() => setForm(f => ({ ...f, island: a.island || '', address: a.address || '', boatName: a.boat_name || '', boatPhone: a.boat_phone || '', boatSpot: a.boat_spot || '' }))}>
-                        <b>{a.island || a.label || 'Saved'}</b><span>{a.address} · 🚤 {a.boat_name}</span>
+                        <b>{a.island || a.label || 'Saved'}</b><span>{a.address}{a.boat_name ? ` · 🚤 ${a.boat_name}` : ''}</span>
                       </button>
                     )
                   })}
                 </div>
               )}
               <div className="co-two" style={{ marginBottom: 12 }}>
-                <div className="co-field"><input className={req('island')} value={form.island} onChange={set('island')} placeholder="Island you live on (e.g. Th. Vilufushi) *" /></div>
+                <div className="co-field"><input className={req('island')} value={form.island} onChange={set('island')} placeholder="Island (e.g. Villimalé, Th. Vilufushi) *" /></div>
                 <div className="co-field"><input value={form.address} onChange={set('address')} autoComplete="street-address" placeholder="Address on the island" /></div>
               </div>
               <div className="co-sub">Boat details</div>
