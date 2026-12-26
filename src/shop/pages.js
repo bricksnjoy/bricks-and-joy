@@ -1360,8 +1360,7 @@ export function CheckoutPage() {
           {/* NOTE: straight after Payment, which sends cash shoppers here for change */}
           <div className="co-sec">
             <label className="co-h" htmlFor="co-order-note" style={{ display: 'block' }}>Note <span style={{ fontWeight: 400, fontSize: 12.5, color: '#888' }}>(optional)</span></label>
-            <textarea id="co-order-note" className="co-note" style={{ marginTop: 0 }} rows={3} maxLength={500} value={note} onChange={e => setNote(e.target.value)}
-              placeholder={payMethod === 'cash' ? "Any requests? If you need change, tell us what you'll pay with. For example: paying with MVR 1,000." : 'Any requests for your order?'} />
+            <textarea id="co-order-note" className="co-note" style={{ marginTop: 0 }} rows={3} maxLength={500} value={note} onChange={e => setNote(e.target.value)} />
           </div>
 
           {tried && !detailsComplete && (
