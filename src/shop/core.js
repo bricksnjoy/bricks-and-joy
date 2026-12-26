@@ -84,8 +84,9 @@ export const DEFAULT_SETTINGS = {
   },
   slogan: 'Creating joy, one brick at a time',
   footer_tagline: 'Toys, building sets & gifts that spark joy — delivered across the Maldives.',
-  // Registered name, registration number, address, phone, email, hours — shown
-  // on the About & Contact page and filled into the policy pages
+  // Registration number, address, email, hours — shown on the About & Contact
+  // page and filled into the policy pages. The registered name and phone are
+  // only filled into the policy pages.
   business: {},
   // Policy page texts; an empty one uses the default in policies.js
   policies: {},
@@ -607,14 +608,13 @@ export function Footer() {
           <a href="/about" onClick={go('/about')}>About & contact</a>
           {/* Help goes straight to a chat when WhatsApp is set, otherwise to the contact details. */}
           {wa ? <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">Need help?</a> : <a href="/about" onClick={go('/about')}>Need help?</a>}
-          {biz.phone && <a href={`tel:${String(biz.phone).replace(/[^\d+]/g, '')}`}>{biz.phone}</a>}
           {biz.email && <a href={`mailto:${biz.email}`}>{biz.email}</a>}
           {wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">WhatsApp</a>}
           {instagram && <a className="sh-soc" href={instagram} target="_blank" rel="noreferrer"><Instagram size={16} /> Instagram</a>}
           {facebook && <a className="sh-soc" href={facebook} target="_blank" rel="noreferrer"><Facebook size={16} /> Facebook</a>}
         </div>
       </div>
-      <div className="sh-copy">© {new Date().getFullYear()} {biz.name || BRAND}{biz.reg_no ? ` · Reg. no. ${biz.reg_no}` : ''} · Maldives</div>
+      <div className="sh-copy">© {new Date().getFullYear()} {BRAND}{biz.reg_no ? ` · Reg. no. ${biz.reg_no}` : ''} · Maldives</div>
     </footer>
   )
 }

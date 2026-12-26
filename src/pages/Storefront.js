@@ -250,7 +250,7 @@ export default function Storefront() {
       ) : tab === 'policies' ? (
         <Card>
           <Section title="Business details (About & Contact page, footer, policies)">
-            <div style={{ fontSize: 12.5, color: '#888', marginBottom: 10 }}>BML asks for these to be shown on the website. They are filled into the policy pages wherever they say {'{name}'}, {'{phone}'}, {'{email}'}.</div>
+            <div style={{ fontSize: 12.5, color: '#888', marginBottom: 10 }}>BML asks for these to be shown on the website. They are filled into the policy pages wherever they say {'{name}'}, {'{phone}'}, {'{email}'}. The registered name and phone number are not listed on the About & Contact page or in the footer.</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
               <Input label="Registered business name" value={settings.business?.name || ''} onChange={e => setIn('business', 'name', e.target.value)} placeholder="Brick's & Joy" />
               <Input label="Registration number" value={settings.business?.reg_no || ''} onChange={e => setIn('business', 'reg_no', e.target.value)} placeholder="e.g. SP12345/2024" />

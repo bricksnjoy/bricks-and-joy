@@ -2036,10 +2036,8 @@ export function PolicyPage() {
   const b = { ...DEFAULT_BUSINESS, ...(settings.business || {}) }
   const wa = String(settings.whatsapp || '').replace(/[^\d]/g, '')
   const contact = [
-    ['Registered name', b.name],
     ['Registration number', b.reg_no],
     ['Address', b.address],
-    ['Phone', b.phone && <a href={`tel:${b.phone.replace(/[^\d+]/g, '')}`}>{b.phone}</a>],
     ['WhatsApp', wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer">+{wa}</a>],
     ['Email', b.email && <a href={`mailto:${b.email}`}>{b.email}</a>],
     ['Opening hours', b.hours],

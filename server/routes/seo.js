@@ -231,7 +231,7 @@ function plainPage(url, query, s, products, desc) {
   if (url === '/sale') return page('Sale', desc, toyList(products.filter(onSale)))
   if (PAGES[url]) {
     const b = s.business || {}
-    const facts = url === '/about' ? [b.address, b.phone, b.email, b.hours].filter(Boolean) : []
+    const facts = url === '/about' ? [b.address, b.email, b.hours].filter(Boolean) : []
     return page(PAGES[url][0], desc, facts.length ? `<ul>${facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : '')
   }
   return ''

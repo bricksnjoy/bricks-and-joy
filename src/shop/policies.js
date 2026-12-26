@@ -178,7 +178,7 @@ export function fillPolicy(text, settings = {}) {
     reg_no: b.reg_no || '',
     reg_line: b.reg_no ? ` (registration number ${b.reg_no})` : '',
     address: b.address || '',
-    phone: b.phone || (settings.whatsapp ? `+${String(settings.whatsapp).replace(/^\+/, '')}` : 'the phone number on our About & Contact page'),
+    phone: b.phone || (settings.whatsapp ? `+${String(settings.whatsapp).replace(/^\+/, '')}` : 'Instagram or Facebook'),
     email: b.email || 'email',
     hours: b.hours || '',
     hours_or_default: b.hours || 'we will agree a time with you',
