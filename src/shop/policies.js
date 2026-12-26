@@ -152,7 +152,7 @@ You can ask to see, correct or delete the personal information we hold about you
 Choose this under Bank transfer at checkout to pay when your order arrives. Transfer the full amount to our BML account and show the slip to the delivery team.
 
 ## Cash on delivery
-Pay the delivery team when your order arrives. Please have the exact amount ready if you can.
+Pay the delivery team when your order arrives. Please have the exact amount ready. If you can't, ask us for change when we contact you to confirm your order, and tell us which note you will pay with so the delivery team can bring it.
 
 ## Card payments (coming soon)
 When card payments are switched on, Visa, Mastercard and American Express payments will be processed by Bank of Maldives' secure payment page. Your card number is entered on the bank's page, not ours, and we never see or store your card details.

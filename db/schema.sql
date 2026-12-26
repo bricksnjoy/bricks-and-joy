@@ -2050,6 +2050,15 @@ update site_settings set data = data
     || jsonb_build_object('business', '{"phone": "+960 999 8378"}'::jsonb || coalesce(data->'business', '{}'::jsonb))
   where id = 1;
 
+-- Cash on delivery: ask for change if you can't pay the exact amount. The
+-- standard wording is in src/shop/policies.js; this moves over a Payment
+-- Security page that was saved from the back office with the old sentence.
+update site_settings
+   set data = jsonb_set(data, '{policies,payment}', to_jsonb(replace(data #>> '{policies,payment}',
+         'Please have the exact amount ready if you can.',
+         'Please have the exact amount ready. If you can''t, ask us for change when we contact you to confirm your order, and tell us which note you will pay with so the delivery team can bring it.')))
+ where data #>> '{policies,payment}' like '%Please have the exact amount ready if you can.%';
+
 -- ── MY TASKS ────────────────────────────────────────────────────────────────
 -- Who holds each role, and who does its work for now (server/lib/roleTasks.js).
 -- Changed by the Admin login on the Security page. Not reachable through /api/db.
