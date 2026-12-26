@@ -439,7 +439,7 @@ Please confirm once delivered.
                 </div>
                 {bcEligible.length === 0 ? (
                   <p style={{ color: '#aaa', fontSize: 13, textAlign: 'center', padding: '24px 0' }}>
-                    No customers with {bcChannel === 'email' ? 'an email' : 'a phone'}. Add it in the Customers tab.
+                    No customers with {bcChannel === 'email' ? 'an email' : 'a phone'}. Add it in Customers & Invoices.
                   </p>
                 ) : (
                   <div style={{ border: '1px solid #eee', borderRadius: 10, maxHeight: 360, overflowY: 'auto' }}>

@@ -25,7 +25,7 @@ const STEPS = [
   }],
   ['batches', 'The real batch bills are entered', 'purchase-orders', null, ({ payments }) => ({ text: payments.length ? `${plural(payments.length, 'supplier payment', 'supplier payments')}, ${mvr(payments.reduce((s, p) => s + Number(p.amount || 0), 0))}` : 'No supplier payments this month' })],
   ['stock', 'The stock value is checked', 'inventory', null, ({ cash }) => ({ text: `On the shelf today, at cost: ${mvr(cash.now.assets.inventory)}` })],
-  ['owed', 'What is owed to us and by us is written down', 'invoices', 'unpaid', ({ cash }) => ({ text: `Today customers owe ${mvr(cash.now.assets.receivable)} and we owe suppliers ${mvr(cash.now.liabilities.payable)}` })],
+  ['owed', 'What is owed to us and by us is written down', 'customers', 'unpaid', ({ cash }) => ({ text: `Today customers owe ${mvr(cash.now.assets.receivable)} and we owe suppliers ${mvr(cash.now.liabilities.payable)}` })],
   ['actuals', 'The month’s real numbers are checked', 'budget', null, ({ real }) => ({ text: `Sales ${mvr(real.sales)}, profit ${mvr(real.profit)}` })],
   ['bank', 'The bank is reconciled, or the gap is explained', 'reconciliation', null, ({ reconciled, end }) => ({ ok: !!reconciled && reconciled >= end, text: reconciled ? `Reconciled up to ${dayName(reconciled)}` : 'No bank statement is reconciled yet' })],
   ['pots', 'The money pots are corrected and match the bank', 'money-pots', null, ({ pots, cash }) => (pots

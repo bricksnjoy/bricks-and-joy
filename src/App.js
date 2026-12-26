@@ -5,6 +5,7 @@ import Dashboard from './pages/Dashboard'
 import ErrorBoundary from './components/ErrorBoundary'
 import StockAlerts from './components/StockAlerts'
 import { Spinner } from './components/UI'
+import { pageNow } from './lib/openPage'
 import Orders from './pages/Orders'
 import Inventory from './pages/Inventory'
 import Customers from './pages/Customers'
@@ -26,7 +27,6 @@ import SupplierCatalog from './pages/SupplierCatalog'
 import OrderAnalysis from './pages/OrderAnalysis'
 import MessageCenter from './pages/MessageCenter'
 import Deliveries from './pages/Deliveries'
-import Invoices from './pages/Invoices'
 import PlanningEvents from './pages/PlanningEvents'
 import FuturePlans from './pages/FuturePlans'
 import Reconciliation from './pages/Reconciliation'
@@ -65,8 +65,7 @@ const ITEMS = {
   traffic:            { label: 'Website Traffic',   icon: Activity,        render: <WebsiteTraffic /> },
   'joy-club':         { label: 'Joy Club',          icon: Gift,            render: <JoyClub /> },
   orders:             { label: 'Orders',            icon: ShoppingCart,    render: <Orders /> },
-  invoices:           { label: 'Invoices',          icon: FileText,        render: <Invoices /> },
-  customers:          { label: 'Customers',         icon: Users,           render: <Customers /> },
+  customers:          { label: 'Customers & Invoices', icon: Users,           render: <Customers /> },
   deliveries:         { label: 'Deliveries',        icon: Truck,           render: <Deliveries /> },
   tasks:              { label: 'Tasks & Calendar',  icon: CalendarDays,    render: <TasksCalendar /> },
   messages:           { label: 'Message Center',    icon: MessageSquare,   render: <MessageCenter /> },
@@ -97,7 +96,7 @@ const ITEMS = {
 const DEFAULT_NAV = [
   { id: 'main',       section: null,             items: ['my-tasks', 'kpis', 'dashboard', 'website', 'traffic', 'joy-club'] },
   { id: 'plan',       section: 'Plan & Money',   items: ['money-requests', 'budget', 'money-pots', 'month-closing'] },
-  { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'invoices', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
+  { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
   { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'categories', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'restock-planner', 'sales-report', 'stock-report'] },
   { id: 'accounting', section: 'Accounting',     items: ['cash', 'dollars', 'loans', 'future-plans', 'profit-loss', 'audit-pack', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
 ]
@@ -237,7 +236,7 @@ export default function App() {
 
   // Lets any page request navigation (e.g. Dashboard action center) without prop drilling
   useEffect(() => {
-    const handler = e => { if (e.detail && ITEMS[e.detail]) { setPage(e.detail); setSidebarOpen(false) } }
+    const handler = e => { const to = pageNow(e.detail); if (to && ITEMS[to]) { setPage(to); setSidebarOpen(false) } }
     window.addEventListener('bnj-navigate', handler)
     return () => window.removeEventListener('bnj-navigate', handler)
   }, [])
