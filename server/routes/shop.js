@@ -230,6 +230,7 @@ function readOrder(body) {
     boatSpot: text(b.boatSpot, 200),
     giftWrap: b.giftWrap === true,
     giftNote: text(b.giftNote, 500),
+    note: text(b.note, 500),              // anything they asked for, change for cash included
     coupon: text(b.coupon, 60),
     // Joy Club voucher codes the shopper ticked
     vouchers: (Array.isArray(b.vouchers) ? b.vouchers : []).slice(0, 5).map(v => text(v, 20)).filter(Boolean),
@@ -421,6 +422,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
         o.email ? `Email: ${o.email}${o.news ? ' (wants news & offers)' : ''}` : '',
         o.giftWrap ? (wrapFee > 0 ? `Gift wrap +${money(wrapFee)}` : 'Gift wrap (free)') : '',
         o.giftWrap && o.giftNote ? `Wrapping: ${o.giftNote}` : '',
+        o.note ? `Customer note: ${o.note}` : '',
         `Delivery: ${boat ? 'Boat' : 'Within Malé area'} — free`,
         // The order keeps its own address. The customer's record only has the
         // latest one, so a second order (a gift, say) used to change where the
@@ -500,7 +502,11 @@ router.post('/checkout', placeLimit, async (req, res) => {
           review_until: reviewUntil, stock_deducted: true,
           fulfilment: 'delivery',
           delivery_fee: 0, delivery_fee_covered: false,
-          special_request: i === 0 && o.giftWrap ? (o.giftNote ? `Gift wrapping — ${o.giftNote}` : 'Gift wrapping') : '',
+          // The customer's note goes last: Orders reads it back from there for the driver
+          special_request: i > 0 ? '' : [
+            o.giftWrap ? (o.giftNote ? `Gift wrapping — ${o.giftNote}` : 'Gift wrapping') : '',
+            o.note ? `Customer note: ${o.note}` : '',
+          ].filter(Boolean).join(' · '),
           special_request_cost: 0, special_request_covered: false,
           notes: i === 0 ? extras : '',
         })

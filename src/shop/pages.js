@@ -827,6 +827,7 @@ export function CheckoutPage() {
   const { cart, cartSubtotal, giftWrap, setGiftWrap, giftNote, setGiftNote, user, signIn, navigate, clearCart, setLastOrder, settings, removeItem, reload } = useShop()
   const GIFT_WRAP_FEE = num(settings.gift_wrap_fee)
   const [payMethod, setPayMethod] = useState('')   // '' until the shopper picks one
+  const [note, setNote] = useState('')             // any request, change for cash included
   const payLater = payMethod === 'cash' || payMethod === 'transfer_later'   // settled when the order arrives
   const byTransfer = payMethod === 'bank' || payMethod === 'transfer_later'
   // Pickup is disabled for now — there's no store to collect from, so every
@@ -1027,7 +1028,7 @@ export function CheckoutPage() {
         via, island: form.island, address: form.address, landmark: form.landmark,
         boatName: form.boatName, boatPhone: form.boatPhone,
         boatTime: form.boatTime ? new Date(form.boatTime).toISOString() : '', boatSpot: form.boatSpot,
-        giftWrap: !!giftWrap, giftNote: giftNote || '',
+        giftWrap: !!giftWrap, giftNote: giftNote || '', note: note.trim(),
         coupon: applied?.code || '',
         vouchers: joyWorth > 0 ? picked : [],
         payMethod, slipUrls: payLater ? [] : slips.map(x => x.url),
@@ -1345,6 +1346,7 @@ export function CheckoutPage() {
             {payMethod === 'cash' && (
               <div style={{ border: '1px solid #cfe3d6', background: '#f0fbf5', borderRadius: 10, padding: '12px 14px', marginTop: 10, fontSize: 13, color: '#2c7a54' }}>
                 💵 Please have <b>{money(total)}</b> ready in cash {pickup ? 'when you collect your order.' : 'for the delivery team.'} We'll confirm your order on WhatsApp.
+                <div style={{ marginTop: 6 }}>Need change? Write what you'll pay with under <b>Note</b> below, and we'll bring your change.</div>
               </div>
             )}
 
@@ -1353,6 +1355,13 @@ export function CheckoutPage() {
               <div><div style={{ fontWeight: 700, fontSize: 14 }}>Card payment</div><div style={{ fontSize: 12.5, color: '#888' }}>Coming soon</div></div>
             </div>
             </div>
+          </div>
+
+          {/* NOTE: straight after Payment, which sends cash shoppers here for change */}
+          <div className="co-sec">
+            <label className="co-h" htmlFor="co-order-note" style={{ display: 'block' }}>Note <span style={{ fontWeight: 400, fontSize: 12.5, color: '#888' }}>(optional)</span></label>
+            <textarea id="co-order-note" className="co-note" style={{ marginTop: 0 }} rows={3} maxLength={500} value={note} onChange={e => setNote(e.target.value)}
+              placeholder={payMethod === 'cash' ? "Any requests? If you need change, tell us what you'll pay with. For example: paying with MVR 1,000." : 'Any requests for your order?'} />
           </div>
 
           {tried && !detailsComplete && (
@@ -1435,6 +1444,12 @@ export function CheckoutPage() {
             <div className="co-row" style={{ alignItems: 'flex-start' }}>
               <span style={{ flexShrink: 0 }}>Wrapping</span>
               <span style={{ textAlign: 'right', fontStyle: 'italic', lineHeight: 1.5, maxWidth: '65%' }}>“{giftNote.trim()}”</span>
+            </div>
+          )}
+          {note.trim() && (
+            <div className="co-row" style={{ alignItems: 'flex-start' }}>
+              <span style={{ flexShrink: 0 }}>Note</span>
+              <span style={{ textAlign: 'right', fontStyle: 'italic', lineHeight: 1.5, maxWidth: '65%', overflowWrap: 'anywhere' }}>“{note.trim()}”</span>
             </div>
           )}
           <div className="co-row"><span>Delivery{via ? ` · ${zoneLabel}` : ''}</span><span style={{ color: '#1D9E75', fontWeight: 700 }}>FREE</span></div>

@@ -909,6 +909,8 @@ export default function Orders() {
     // driver is delivering all of it and collects one total.
     const { items, list, total } = invoiceSummary(o)
     const place = orderAddress(items, cust)
+    // Written at checkout: change for cash, or anything else they asked for
+    const customerNote = (items.map(r => r.special_request || '').find(t => t.includes('Customer note: ')) || '').split('Customer note: ').slice(1).join('Customer note: ').trim()
     return [
       `Delivery - Brick's & Joy`,
       `${items.length > 1 ? 'Items' : 'Item'}: ${list}`,
@@ -917,6 +919,7 @@ export default function Orders() {
       when ? `When: ${when}` : null,
       `Total: MVR ${Number(total || 0).toFixed(2)} (${pay})`,
       cust?.notes ? `Drop: ${cust.notes}` : null,
+      customerNote ? `Customer note: ${customerNote}` : null,
     ].filter(Boolean).join('\n')
   }
   function openSms(order) {
