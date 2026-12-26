@@ -796,6 +796,21 @@ returns numeric language sql stable as $$
   ) r
 $$;
 
+-- When the price above goes back up: the end of the last day of the rule it came
+-- from, for the shop's countdown. Empty when the toy's own sale price is used.
+create or replace function sale_ends_now(p_sell numeric, p_sale numeric, p_category text)
+returns timestamptz language sql stable as $$
+  select (ends_on + 1)::timestamp at time zone 'Indian/Maldives'
+  from sale_rules
+  where active and p_sell > 0
+    and (now() at time zone 'Indian/Maldives')::date between starts_on and ends_on
+    and (min_price is null or p_sell >= min_price)
+    and (max_price is null or p_sell <= max_price)
+    and (category is null or category = p_category)
+    and not coalesce(p_sale > 0 and p_sale < round(p_sell * (1 - percent / 100), 2), false)
+  order by percent desc, ends_on desc limit 1
+$$;
+
 drop view if exists shop_products;
 create view shop_products as
   -- stock_qty is capped at 10: enough for the shop to show "only 3 left" and
@@ -804,6 +819,7 @@ create view shop_products as
   -- waiting for dispatch are taken off what is shown.
   select p.id, p.name, p.category, p.age_range, p.brand, p.sku, least(greatest(coalesce(p.stock_qty, 0) - coalesce(h.held, 0), 0), 10)::integer as stock_qty, p.sell_price,
          sale_price_now(p.sell_price, p.sale_price, p.category) as sale_price,
+         sale_ends_now(p.sell_price, p.sale_price, p.category) as sale_ends_at,
          p.description, p.photo_url, p.images, p.safety_warnings, p.battery, p.materials, p.video_url,
          p.featured, p.badge, p.created_at, p.variant_group, p.variant_label,
          p.pieces, p.dimensions,

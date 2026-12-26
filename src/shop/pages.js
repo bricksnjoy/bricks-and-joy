@@ -16,6 +16,7 @@ import { uploadImage, SLIP } from '../lib/uploadImage'
 import { readSlip } from '../lib/slipOcr'
 import CarReveal from './CarReveal'
 import Showcase, { Lineup } from './Showcase'
+import { SALE_CAR, SaleTimer, saleEnd, saleLine, useSaleReload } from './saleSlide'
 import { orderCategories } from '../lib/shopCategories'
 import { makeMatcher } from '../lib/shopSearch'
 import { track, trackCheckout, trackPurchase, reportError } from '../lib/visits'
@@ -56,10 +57,11 @@ const bestRank = p => (num(p.best_rank) > 0 ? num(p.best_rank) : Infinity)
 export const byBest = (a, b) => bestRank(a) - bestRank(b) || num(b.avg_rating) - num(a.avg_rating) || (b.featured ? 1 : 0) - (a.featured ? 1 : 0)
 
 export function Home() {
-  const { products, loading, navigate, settings } = useShop()
+  const { products, loading, navigate, settings, reload } = useShop()
   const fresh = useMemo(() => inStockFirst(products.filter(isNew).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))), [products])
   const best = useMemo(() => inStockFirst([...products].sort(byBest)), [products])
   const sections = useSections()
+  useSaleReload(products, reload)
   usePageMeta(null, null)
   if (loading) return <Loading />
   // The hero's New arrivals and Best sellers buttons scroll down to them
@@ -70,11 +72,25 @@ export function Home() {
     if (to) to.scrollIntoView({ behavior: 'smooth', block: 'start' }); else navigate(link)
   }
   const ht = settings.home_text || {}
+  let cars = (settings.hero_cars || []).filter(c => c?.real && c?.lego)
+  let slides = (settings.hero_slides || []).map(sl => ({ ...sl, onClick: sl?.link ? open(sl.link) : null }))
+  // While there is a sale, its slide and car go first. The banner deals cars and
+  // slides out in turn, so both are written out in full to keep their pairs.
+  const ss = settings.sale_slide || {}
+  if (ss.on !== false && products.some(onSale)) {
+    const own = slides.some(sl => sl.media?.url)
+    const turns = own ? Math.max(cars.length, slides.length) : cars.length
+    const deal = list => (list.length ? Array.from({ length: turns }, (_, i) => list[i % list.length]) : [])
+    slides = [{
+      title: ss.title, subtitle: ss.subtitle || saleLine(products), button: ss.button, onClick: () => navigate('/sale'),
+      extra: <SaleTimer end={saleEnd(ss, products)} />,
+    }, ...(slides.length ? deal(slides) : Array(turns).fill({}))]
+    cars = [SALE_CAR, ...deal(cars)]
+  }
   return (<>
     {/* Edge to edge, under the see-through header */}
     <div className="sh-home-hero">
-      <CarReveal cars={settings.hero_cars} onOpen={id => navigate(`/product/${id}`)}
-        slides={(settings.hero_slides || []).map(sl => ({ ...sl, onClick: sl?.link ? open(sl.link) : null }))} />
+      <CarReveal cars={cars} onOpen={id => navigate(`/product/${id}`)} slides={slides} />
     </div>
     {/* New arrivals, Best sellers, Sale and the campaigns, in the order set in
         the back office (Website → Shop sections); the drive-off band after the first */}
@@ -300,9 +316,10 @@ function RangeSlider({ label, min, max, step, lo, hi, fmt, onCommit }) {
 }
 
 export function Listing() {
-  const { products, loading, loc, navigate, settings } = useShop()
+  const { products, loading, loc, navigate, settings, reload } = useShop()
   const preset = LISTS[loc.path]
   const sections = useSections()
+  useSaleReload(products, reload)
   const base = preset ? loc.path : '/products'
   const params = new URLSearchParams(loc.search)
   const q = params.get('q') || ''
@@ -438,11 +455,14 @@ export function Listing() {
   )
   const title = theSale ? (theSale.name || 'Sale') : saleId ? 'Sale' : q ? `Results for “${q}”` : age ? `Toys for ages ${age}` : cat || preset?.title || 'All toys'
   // The row of other lists under the title, like a store's department tabs
-  const tabs = sections.map(sec => [sec.name, sec.to])
+  // Sale always sits right after Best sellers here, wherever its shelf is on the homepage
+  const saleTab = sections.find(sec => sec.key === 'sale')
+  const tabs = sections.filter(sec => sec !== saleTab).flatMap(sec => (sec.key === 'best' && saleTab ? [sec, saleTab] : [sec])).map(sec => [sec.name, sec.to])
   const here = saleId ? campaignLink({ id: saleId }) : preset ? loc.path : ''
   return (
     <div className="lp">
       <h1 className="lp-title">{title}</h1>
+      {preset?.sale && <SaleTimer className="lp-timer" end={saleEnd(settings.sale_slide, products)} />}
       {!q && tabs.length > 1 && (
         <nav className="lp-tabs" aria-label="Collections">
           {tabs.map(([label, to]) => (
@@ -451,7 +471,8 @@ export function Listing() {
         </nav>
       )}
       <ListGrid list={list} resetKey={loc.path + loc.search}
-        onFilter={() => setFilterOpen(true)} active={activeFilters} />
+        onFilter={() => setFilterOpen(true)} active={activeFilters}
+        empty={preset?.sale && !products.some(onSale) ? 'There’s no sale on right now. Check back soon.' : undefined} />
       {filterOpen && (
         <FilterDrawer onClose={() => setFilterOpen(false)} count={list.length}
           sort={sort} setSort={v => setParam('sort', v === (preset?.sort || 'new') ? '' : v)}
@@ -467,7 +488,7 @@ export function Listing() {
 const LIST_STEP = 24
 // The toys of a list in the homepage's own big-picture tiles, with the count
 // and the Filter button above them
-function ListGrid({ list, resetKey, onFilter, active }) {
+function ListGrid({ list, resetKey, onFilter, active, empty = 'Nothing matches these filters.' }) {
   const { count, left, end, more } = useMore(list.length, LIST_STEP, resetKey)
   return (<>
     <div className="lp-bar">
@@ -475,7 +496,7 @@ function ListGrid({ list, resetKey, onFilter, active }) {
       <button className="lp-filter" onClick={onFilter}>Filter{active ? ` (${active})` : ''} <SlidersHorizontal size={16} strokeWidth={1.8} /></button>
     </div>
     {list.length === 0 ? (
-      <div className="sh-empty"><Package size={40} color="#e5dcc9" /><div style={{ marginTop: 10, fontWeight: 600 }}>Nothing matches these filters.</div></div>
+      <div className="sh-empty"><Package size={40} color="#e5dcc9" /><div style={{ marginTop: 10, fontWeight: 600 }}>{empty}</div></div>
     ) : (
       <div className="na-grid lp-grid">
         {list.slice(0, count).map((p, i) => <Tile key={p.id} p={p} style={{ animationDelay: `${(i % LIST_STEP) * 30}ms` }} />)}

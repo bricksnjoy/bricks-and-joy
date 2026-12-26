@@ -21,6 +21,7 @@ export const HERO_BACKGROUNDS = [
   { v: 'silk', label: 'Papaya silk' },
   { v: 'waves', label: 'Red waves' },
   { v: 'aurora', label: 'Scarlet aurora' },
+  { v: 'sunset', label: 'Sunset drive' },
   { v: 'studio', label: 'Night studio' },
   { v: 'track', label: 'Race track photo' },
   { v: 'garage', label: 'Red-lit garage' },
@@ -263,6 +264,44 @@ function drawStudio(ctx, w, h, t) {
   }
 }
 
+// Sunset drive (Porsche, the sale): the sun going down behind the car, and the
+// lights of a road at dusk streaming past
+const STREAKS = Array.from({ length: 34 }, (_, i) => ({
+  y: Math.pow(rand(i + 7), 1.6), len: 0.12 + rand(i + 61) * 0.34, sp: 0.05 + rand(i + 29) * 0.13, off: rand(i + 13) * 1.6,
+  c: rand(i + 41) < 0.7 ? '255,170,80' : '255,236,205', a: 0.1 + rand(i + 83) * 0.3, lw: 0.8 + rand(i + 17) * 1.8,
+}))
+function drawSunset(ctx, w, h, t) {
+  ctx.clearRect(0, 0, w, h)
+  // measured off the page, since a slide with a timer has a smaller, lower car
+  const ref = ctx.canvas.parentNode.querySelector('.cr-ref')
+  const cx = w / 2, floor = ref.offsetTop, ch = ref.offsetWidth * 0.2667
+  const wide = w > h
+  const r = ch * (wide ? 0.75 : 0.95)
+  const sy = floor - ch * (wide ? 0.45 : 0.62)
+  ctx.save()
+  ctx.beginPath(); ctx.rect(0, 0, w, floor); ctx.clip()
+  const halo = ctx.createRadialGradient(cx, sy, r * 0.6, cx, sy, r * 3.2)
+  const k = 0.9 + 0.1 * Math.sin(t * 0.5)
+  halo.addColorStop(0, `rgba(255,140,30,${0.42 * k})`); halo.addColorStop(0.4, `rgba(255,96,20,${0.15 * k})`); halo.addColorStop(1, 'rgba(255,80,20,0)')
+  ctx.fillStyle = halo; ctx.fillRect(0, 0, w, floor)
+  const sun = ctx.createLinearGradient(0, sy - r, 0, floor)
+  sun.addColorStop(0, '#ffb12e'); sun.addColorStop(0.5, '#ff8412'); sun.addColorStop(1, '#d8420f')
+  ctx.fillStyle = sun; ctx.beginPath(); ctx.arc(cx, sy, r, 0, Math.PI * 2); ctx.fill()
+  ctx.restore()
+  // the lights, thinning out towards the top, running back past the car
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.lineCap = 'round'
+  for (const s of STREAKS) {
+    const y = floor - 6 - s.y * ch * 1.5
+    const x = (1.6 - ((s.off + t * s.sp) % 1.6)) * w - 0.3 * w, L = s.len * w
+    const g = ctx.createLinearGradient(x, 0, x + L, 0)
+    g.addColorStop(0, `rgba(${s.c},${s.a})`); g.addColorStop(1, `rgba(${s.c},0)`)
+    ctx.strokeStyle = g; ctx.lineWidth = s.lw
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + L, y); ctx.stroke()
+  }
+  ctx.globalCompositeOperation = 'source-over'
+}
+
 function Drawn({ on, draw, fps }) {
   const ref = useRef(null)
   useLoop(ref, on, draw, fps)
@@ -272,12 +311,13 @@ function Drawn({ on, draw, fps }) {
 // backdrops that were replaced, and what they became
 export const OLD_BACKGROUNDS = { speed: 'silk', tunnel: 'aurora' }
 
-function Backdrop({ bg, on }) {
-  const cls = 'cr-bg' + (on ? ' on' : '')
+function Backdrop({ bg, on, low }) {
+  const cls = 'cr-bg' + (on ? ' on' : '') + (low ? ' cr-low' : '')
   bg = OLD_BACKGROUNDS[bg] || bg
   if (bg === 'silk') return <div className={cls + ' cr-silk'}><i className="cr-glow" /><Drawn on={on} draw={drawSilk} fps={45} /><i className="cr-floor" /></div>
   if (bg === 'waves') return <div className={cls + ' cr-waves'}><i className="cr-glow" /><Drawn on={on} draw={drawWaves} /><i className="cr-floor" /></div>
   if (bg === 'aurora') return <div className={cls + ' cr-aurora'}><i className="cr-glow" /><Drawn on={on} draw={drawAurora} fps={45} /><i className="cr-floor" /></div>
+  if (bg === 'sunset') return <div className={cls + ' cr-sunset'}><i className="cr-ref" /><Drawn on={on} draw={drawSunset} /><i className="cr-floor" /></div>
   if (bg === 'studio') return <div className={cls + ' cr-studio'}><Drawn on={on} draw={drawStudio} fps={30} /><i className="cr-spot" /><i className="cr-floor" /></div>
   if (!bg || bg === 'garage') return <div className={cls + ' cr-garage'}><i className="cr-sweep" /><i className="cr-neon" /><i className="cr-floor" /><i className="cr-haze" /></div>
   const src = bg === 'track' ? '/hero/track.webp?v=3' : bg
@@ -296,7 +336,7 @@ const Chevron = ({ back }) => (
 // ── The hero ─────────────────────────────────────────────────────────────────
 // Our own car pictures also come half as wide, which is all a phone can show
 const small = typeof window !== 'undefined' && window.innerWidth * Math.min(2, window.devicePixelRatio || 1) <= 1000
-const fit = u => (small ? String(u).replace(/^(\/hero\/(?:mclaren|daytona|sf24)-(?:lego|real))\.webp/, '$1-m.webp') : u)
+const fit = u => (small ? String(u).replace(/^(\/hero\/(?:mclaren|daytona|sf24|p911)-(?:lego|real))\.webp/, '$1-m.webp') : u)
 
 export default function CarReveal({ cars, onOpen, slides = [] }) {
   const list = (cars || []).filter(c => c && c.real && c.lego).map(c => ({ ...c, real: fit(c.real), lego: fit(c.lego) }))
@@ -519,7 +559,7 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
 
   return (
     <section className={'cr-stage' + (car || media ? '' : ' cr-empty')} style={{ '--dir': dir }}>
-      {list.map((c, i) => <Backdrop key={i} bg={c.bg} on={!media && i === idx % count} />)}
+      {list.map((c, i) => <Backdrop key={i} bg={c.bg} low={c.low} on={!media && i === idx % count} />)}
 
       {media && (
         <div key={'m' + idx} className="cr-media" aria-hidden="true">
@@ -530,14 +570,14 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
       )}
 
       {prev?.car && (
-        <div key={'out' + prev.key} className="cr-car out" aria-hidden="true">
+        <div key={'out' + prev.key} className={'cr-car out' + (prev.car.low ? ' cr-low' : '')} aria-hidden="true">
           <i className="cr-shadow" />
           <img className="cr-img" src={prev.car.lego} alt="" draggable={false} style={{ transform: prev.car.flip_lego ? 'scaleX(-1)' : undefined }} />
         </div>
       )}
 
       {car && (
-        <div key={idx} className="cr-car in" ref={box}
+        <div key={idx} className={'cr-car in' + (car.low ? ' cr-low' : '')} ref={box}
           onPointerEnter={e => { if (e.pointerType === 'mouse') hover.current = true }}
           onPointerLeave={e => { hover.current = false; down.current = null; if (e.pointerType === 'mouse') target.current = null }}
           onPointerMove={onMove} onPointerDown={onDown} onPointerUp={onUp}
@@ -562,6 +602,7 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
         <div className="cr-caption" key={'c' + idx}>
           {slide.title && <h1>{slide.title}</h1>}
           {slide.subtitle && <p>{slide.subtitle}</p>}
+          {slide.extra}
           {slide.button && slide.onClick && <div className="cr-cta"><button onClick={slide.onClick}>{slide.button}</button></div>}
         </div>
       )}
@@ -573,6 +614,18 @@ export default function CarReveal({ cars, onOpen, slides = [] }) {
 export const CAR_REVEAL_CSS = `
   .cr-stage{ --car-w:min(1340px, 72vw); --floor:78%; position:relative; overflow:hidden; height:100vh; height:100svh; min-height:600px; max-height:max(1100px, 100vw); background:#07080b; color:#fff; isolation:isolate; }
   .cr-stage.cr-empty{ height:auto; min-height:420px; background:linear-gradient(135deg,#FFA500,#ff7a00); display:flex; align-items:flex-end; justify-content:center; }
+
+  /* a car under a slide with more to say (the sale's timer): lower on a wide
+     screen, and no bigger than the room left under the words */
+  .cr-ref{ left:0; top:var(--floor); width:var(--car-w); height:0; visibility:hidden; }
+  @media (orientation:landscape){
+    .cr-low{ --stage-h:max(600px, calc(100vh - clamp(44px, 5vh, 64px))); --floor:85%; --car-w:min(1340px, 72vw, calc((var(--stage-h) * .85 - 430px) / .2667)); }
+  }
+  @media (orientation:landscape) and (max-height:820px){
+    .cr-low{ --car-w:min(72vw, calc((var(--stage-h) * .85 - 310px) / .2667)); }
+  }
+
+  @media (orientation:portrait) and (max-height:720px){ .cr-low{ --floor:68%; } }
 
   /* backdrops: one per car, crossfading, each moving slowly */
   .cr-bg{ position:absolute; inset:0; z-index:-2; opacity:0; transition:opacity 1.6s ease; overflow:hidden; }
@@ -625,6 +678,10 @@ export const CAR_REVEAL_CSS = `
   .cr-waves{ background:radial-gradient(ellipse 80% 60% at 50% 40%, #22070b 0%, #10060a 55%, #060508 100%); }
   .cr-waves .cr-glow{ inset:-10%; background:radial-gradient(ellipse 40% 30% at 50% 45%, rgba(255,30,45,.16), transparent 70%); animation:crPulse 10s ease-in-out infinite; }
   .cr-waves .cr-floor{ border-top-color:rgba(255,60,74,.4); background:linear-gradient(180deg, rgba(255,40,55,.12) 0, transparent 30%, rgba(0,0,0,.45) 100%); animation:none; }
+
+  /* sunset drive: a dusk sky over a dark road */
+  .cr-sunset{ background:linear-gradient(180deg, #150c1c 0%, #2a1122 calc(var(--floor) * .5), #5a1f1c var(--floor), #0c070a var(--floor)); }
+  .cr-sunset .cr-floor{ height:calc(100% - var(--floor)); border-top-color:rgba(255,170,90,.5); background:linear-gradient(180deg, rgba(255,120,30,.34) 0, rgba(255,100,30,.08) 30%, rgba(0,0,0,.4) 100%); animation:none; }
 
   /* night studio: a soft spotlight and drifting lights */
   .cr-studio{ background:linear-gradient(180deg, #0b0d16 0%, #090a10 60%, #0c0c10 100%); }

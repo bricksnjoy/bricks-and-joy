@@ -10,6 +10,7 @@ import { localToday } from '../lib/dates'
 import HeroCarsEditor from '../components/HeroCarsEditor'
 import SalesEditor, { saleLink } from '../components/SalesEditor'
 import SaleRules from '../components/SaleRules'
+import SaleSlideEditor from '../components/SaleSlideEditor'
 import ReviewsTab from '../components/ReviewsTab'
 import { uploadImage } from '../lib/uploadImage'
 import { POLICY_PAGES, DEFAULT_POLICIES } from '../shop/policies'
@@ -300,7 +301,10 @@ export default function Storefront() {
           </div>
         </Card>
       ) : tab === 'rules' ? (
-        <SaleRules toast={toast} origin={origin} />
+        <>
+          <SaleRules toast={toast} origin={origin} />
+          <SaleSlideEditor slide={settings.sale_slide} onChange={v => set('sale_slide', v)} onSave={() => saveSettings()} saving={saving} />
+        </>
       ) : tab === 'coupons' ? (
         <>
           <Card style={{ marginBottom: 16 }}>
@@ -445,7 +449,7 @@ function SectionOrder({ order, sales, onChange }) {
   return (
     <div>
       <div style={{ fontSize: 12.5, color: '#888', marginBottom: 10 }}>
-        Which comes first on the homepage and in the tabs over the toy lists. Sale shows only while a toy has a discount; a campaign only while it is on.
+        Which comes first on the homepage and in the tabs over the toy lists, where Sale always sits next to Best sellers. Sale shows only while a toy has a discount; a campaign only while it is on.
       </div>
       <div style={{ border: '1px solid #f0ebe3', borderRadius: 10, overflow: 'hidden' }}>
         {keys.map((k, i) => (

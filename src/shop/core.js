@@ -3,6 +3,7 @@ import {
   ShoppingBag, ShoppingCart, Search, User, Menu, X, Star, Package, Plus, Minus, Trash2, Lock, Heart, Instagram, Facebook
 } from 'lucide-react'
 import { CAR_REVEAL_CSS, OLD_BACKGROUNDS } from './CarReveal'
+import { SALE_CSS } from './saleSlide'
 import { orderCategories } from '../lib/shopCategories'
 import { makeMatcher } from '../lib/shopSearch'
 
@@ -84,6 +85,8 @@ export const DEFAULT_SETTINGS = {
   },
   slogan: 'Creating joy, one brick at a time',
   footer_tagline: 'Toys, building sets & gifts that spark joy — delivered across the Maldives.',
+  // The homepage slide shown while there is a sale (saleSlide.js)
+  sale_slide: { on: true, title: 'The sale is on', subtitle: '', button: 'Shop the sale', timer: 'sale', ends_at: '' },
   // Registration number, address, email, hours — shown on the About & Contact
   // page and filled into the policy pages. The registered name and phone are
   // only filled into the policy pages.
@@ -112,14 +115,14 @@ const heroCarFix = c => {
   out.bg = OLD_BACKGROUNDS[out.bg] || out.bg
   return out
 }
-export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars.map(heroCarFix) : DEFAULT_SETTINGS.hero_cars), hero_slides: (Array.isArray(d?.hero_slides) && d.hero_slides.length ? d.hero_slides : DEFAULT_SETTINGS.hero_slides), home_text: { ...DEFAULT_SETTINGS.home_text, ...(d?.home_text || {}) }, business: { phone: PHONE, ...(d?.business || {}) }, policies: { ...(d?.policies || {}) },
+export const mergeSettings = d => ({ ...DEFAULT_SETTINGS, ...(d || {}), shipping: (d?.shipping?.length ? d.shipping : DEFAULT_SETTINGS.shipping), promos: (d?.promos?.length ? d.promos : DEFAULT_SETTINGS.promos), hero_cars: (Array.isArray(d?.hero_cars) ? d.hero_cars.map(heroCarFix) : DEFAULT_SETTINGS.hero_cars), hero_slides: (Array.isArray(d?.hero_slides) && d.hero_slides.length ? d.hero_slides : DEFAULT_SETTINGS.hero_slides), home_text: { ...DEFAULT_SETTINGS.home_text, ...(d?.home_text || {}) }, sale_slide: { ...DEFAULT_SETTINGS.sale_slide, ...(d?.sale_slide || {}) }, business: { phone: PHONE, ...(d?.business || {}) }, policies: { ...(d?.policies || {}) },
   // the address of instagram itself is an old placeholder, not a choice
   instagram: /^https?:\/\/(www\.)?instagram\.com\/?$/i.test(d?.instagram || '') ? INSTAGRAM : d?.instagram ?? INSTAGRAM })
 
 // What to store when the Website page is saved: only the parts changed on that
 // page since it was opened, laid over what is stored now. Saving the page's whole
 // copy put back old values for anything changed elsewhere in the meantime.
-const PARTS = ['business', 'policies', 'home_text']
+const PARTS = ['business', 'policies', 'home_text', 'sale_slide']
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 export function settingsToStore(stored, opened, now) {
   const out = { ...(stored || {}) }
@@ -721,7 +724,7 @@ export function CartDrawer() {
 
 // ── styles ─────────────────────────────────────────────────────────────────────
 export function ShopStyles() {
-  return <style>{CAR_REVEAL_CSS + `
+  return <style>{CAR_REVEAL_CSS + SALE_CSS + `
     .sh * { box-sizing:border-box; }
     .sh { font-family:'Poppins',sans-serif; background:#FAF6EE; min-height:100vh; color:#0d1b2a; display:flex; flex-direction:column; }
     .sh button { font-family:inherit; }
