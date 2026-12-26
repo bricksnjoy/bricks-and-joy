@@ -268,16 +268,25 @@ function PersonDetail({ p, pageName }) {
   )
 }
 
+// Customers with an account come first, then guests, and our own logins last.
+// Inside each group the newest visit is on top, as the server sorts them.
+const GROUPS = [
+  ['account', 'Customers with an account', 'Signed up, so you know who they are', 25],
+  ['guest', 'Guests', 'No account yet', 10],
+  ['staff', 'Staff', 'Our own logins, not customers', 10],
+]
+
 function PeopleCard({ people, error, pageName }) {
   const [tab, setTab] = useState('all')
   const [find, setFind] = useState('')
   const [open, setOpen] = useState(null)
-  const [max, setMax] = useState(25)
+  const [more, setMore] = useState({})   // how many extra rows each group shows
   const all = people || []
   const tabs = {
     all: ['Everybody', () => true],
     accounts: ['Accounts', p => p.kind === 'account'],
     guests: ['Guests', p => p.kind === 'guest'],
+    staff: ['Staff', p => p.kind === 'staff'],
     cart: ['Something in the cart', p => !!p.cart],
     wish: ['Something on the wishlist', p => p.wishlist.length > 0],
     never: ['Account, no order yet', p => p.kind === 'account' && !p.orders],
@@ -285,54 +294,80 @@ function PeopleCard({ people, error, pageName }) {
   const words = find.trim().toLowerCase()
   const shown = all.filter(tabs[tab][1]).filter(p => !words
     || [p.name, p.email, p.phone, ...names(p.added), ...names(p.wished)].join(' ').toLowerCase().includes(words))
+  // With no accounts yet the full list still says so, rather than starting at the guests
+  const groups = GROUPS.map(([kind, title, note, first]) => {
+    const list = shown.filter(p => p.kind === kind)
+    return { kind, title, note, list, max: first + (more[kind] || 0) }
+  }).filter(g => g.list.length || (g.kind === 'account' && tab === 'all' && !words))
   return (
     <Card style={{ marginBottom: 18 }}>
       <SectionHead icon={UserRound} title="Everybody who used the shop"
-        note="Every account ever made, and every guest who put a toy in a cart or wishlist, searched, or went to pay — whichever period is picked above. Press a row to see everything they did." />
+        note="Customers with an account come first, then every guest who put a toy in a cart or wishlist, searched, or went to pay — whichever period is picked above. Press a row to see everything they did." />
       {error ? <Empty>{error}</Empty> : !people ? <Spinner /> : (
         <>
           <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            {Object.entries(tabs).map(([k, [label, f]]) => <Chip key={k} on={tab === k} onClick={() => { setTab(k); setMax(25) }}>{label} · {all.filter(f).length}</Chip>)}
+            {Object.entries(tabs).map(([k, [label, f]]) => (
+              <React.Fragment key={k}>
+                {k === 'cart' && <span aria-hidden="true" style={{ width: 1, height: 20, background: '#e4e1dc', margin: '0 4px' }} />}
+                <Chip on={tab === k} onClick={() => { setTab(k); setMore({}) }}>{label} · {all.filter(f).length}</Chip>
+              </React.Fragment>
+            ))}
             <input value={find} onChange={e => setFind(e.target.value)} placeholder="Find a name, email, phone or toy" aria-label="Find a person"
               style={{ flex: '1 1 200px', maxWidth: 300, marginLeft: 'auto', border: '1px solid #e4e1dc', borderRadius: 8, padding: '7px 11px', fontSize: 13, fontFamily: 'inherit' }} />
           </div>
-          {shown.length === 0 ? <Empty>{words ? 'Nobody matches that.' : 'Nobody yet.'}</Empty> : (
+          {groups.length === 0 ? <Empty>{words ? 'Nobody matches that.' : 'Nobody yet.'}</Empty> : (
             <div className="x-scroll-wrap">
               <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead><tr style={HEAD}><TH>Who</TH><TH>In the cart</TH><TH>Wishlist</TH><TH right>Visits</TH><TH right>Orders</TH><TH>Last here</TH></tr></thead>
-                <tbody>
-                  {shown.slice(0, max).map(p => {
-                    const flip = () => setOpen(o => (o === p.key ? null : p.key))
-                    const gone = p.added.filter(i => !(p.cart?.items || []).some(x => x.id === i.id)).length
-                    const unsaved = p.wished.length - p.wishlist.length
-                    return (
-                      <React.Fragment key={p.key}>
-                        <tr onClick={flip} style={{ borderTop: '1px solid #f3f1ed', verticalAlign: 'top', cursor: 'pointer' }}>
-                          <td style={{ ...CELL, minWidth: 180 }}>
-                            <button onClick={e => { e.stopPropagation(); flip() }} aria-expanded={open === p.key}
-                              style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', textAlign: 'left', cursor: 'pointer', color: p.kind === 'guest' ? '#556' : INK, fontWeight: 700 }}>
-                              {p.name || p.email || p.phone || (p.kind === 'staff' ? 'Us' : 'Guest')}
-                            </button>
-                            {p.kind === 'staff' && <Tag>Staff</Tag>}{p.member && <Tag color="#b8740a">Joy Club</Tag>}
-                            <div style={{ fontSize: 11.5, color: MUTED }}>
-                              {[p.name && p.email, p.phone].filter(Boolean).join(' · ') || (p.kind === 'guest' ? [p.device && p.device[0].toUpperCase() + p.device.slice(1), p.source && `from ${p.source}`].filter(Boolean).join(' · ') : '')}
-                            </div>
-                          </td>
-                          <td style={CELL}><Toys list={p.cart?.items} note={[p.cart && money(p.cart.value), gone > 0 && `${gone} taken out or ordered`].filter(Boolean).join(' · ')} />{!p.cart && gone > 0 && <div style={{ fontSize: 11.5, color: MUTED }}>{gone} before</div>}</td>
-                          <td style={CELL}><Toys list={p.wishlist} />{unsaved > 0 && <div style={{ fontSize: 11.5, color: MUTED }}>{unsaved} before</div>}</td>
-                          <td style={{ ...CELL, textAlign: 'right' }}>{fmt(p.visits)}</td>
-                          <td style={{ ...CELL, textAlign: 'right', fontWeight: p.orders ? 700 : 500 }}>{fmt(p.orders)}</td>
-                          <td style={{ ...CELL, whiteSpace: 'nowrap', color: INK }}>{p.last_at ? ago(p.last_at) : '—'}</td>
-                        </tr>
-                        {open === p.key && <tr><td colSpan={6} style={{ padding: '0 10px 12px' }}><PersonDetail p={p} pageName={pageName} /></td></tr>}
-                      </React.Fragment>
-                    )
-                  })}
-                </tbody>
+                {groups.map(g => (
+                  <tbody key={g.kind}>
+                    <tr>
+                      <th colSpan={6} scope="rowgroup" style={{ padding: '14px 0 6px', textAlign: 'left', textTransform: 'none', letterSpacing: 0 }}>
+                        <div style={{ background: g.kind === 'account' ? '#fff4de' : '#f6f4f0', borderRadius: 8, padding: '8px 10px' }}>
+                          <span style={{ position: 'sticky', left: 10, fontSize: 13, fontWeight: 800, color: INK }}>
+                            {g.title} · {g.list.length} <span style={{ fontWeight: 500, fontSize: 12, color: '#6b7078', marginLeft: 4 }}>{g.note}</span>
+                          </span>
+                        </div>
+                      </th>
+                    </tr>
+                    {g.list.length === 0 && <tr><td colSpan={6} style={{ ...CELL, color: MUTED }}>Nobody has made an account yet.</td></tr>}
+                    {g.list.slice(0, g.max).map(p => {
+                      const flip = () => setOpen(o => (o === p.key ? null : p.key))
+                      const gone = p.added.filter(i => !(p.cart?.items || []).some(x => x.id === i.id)).length
+                      const unsaved = p.wished.length - p.wishlist.length
+                      return (
+                        <React.Fragment key={p.key}>
+                          <tr onClick={flip} style={{ borderTop: '1px solid #f3f1ed', verticalAlign: 'top', cursor: 'pointer' }}>
+                            <td style={{ ...CELL, minWidth: 180 }}>
+                              <button onClick={e => { e.stopPropagation(); flip() }} aria-expanded={open === p.key}
+                                style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', textAlign: 'left', cursor: 'pointer', color: p.kind === 'guest' ? '#556' : INK, fontWeight: 700 }}>
+                                {p.name || p.email || p.phone || (p.kind === 'staff' ? 'Us' : 'Guest')}
+                              </button>
+                              {p.kind === 'staff' && <Tag>Staff</Tag>}{p.member && <Tag color="#b8740a">Joy Club</Tag>}
+                              <div style={{ fontSize: 11.5, color: MUTED }}>
+                                {[p.name && p.email, p.phone].filter(Boolean).join(' · ') || (p.kind === 'guest' ? [p.device && p.device[0].toUpperCase() + p.device.slice(1), p.source && `from ${p.source}`].filter(Boolean).join(' · ') : '')}
+                              </div>
+                            </td>
+                            <td style={CELL}><Toys list={p.cart?.items} note={[p.cart && money(p.cart.value), gone > 0 && `${gone} taken out or ordered`].filter(Boolean).join(' · ')} />{!p.cart && gone > 0 && <div style={{ fontSize: 11.5, color: MUTED }}>{gone} before</div>}</td>
+                            <td style={CELL}><Toys list={p.wishlist} />{unsaved > 0 && <div style={{ fontSize: 11.5, color: MUTED }}>{unsaved} before</div>}</td>
+                            <td style={{ ...CELL, textAlign: 'right' }}>{fmt(p.visits)}</td>
+                            <td style={{ ...CELL, textAlign: 'right', fontWeight: p.orders ? 700 : 500 }}>{fmt(p.orders)}</td>
+                            <td style={{ ...CELL, whiteSpace: 'nowrap', color: INK }}>{p.last_at ? ago(p.last_at) : '—'}</td>
+                          </tr>
+                          {open === p.key && <tr><td colSpan={6} style={{ padding: '0 10px 12px' }}><PersonDetail p={p} pageName={pageName} /></td></tr>}
+                        </React.Fragment>
+                      )
+                    })}
+                    {g.list.length > g.max && (
+                      <tr><td colSpan={6} style={{ padding: '4px 10px 8px' }}>
+                        <Button size="sm" variant="ghost" onClick={() => setMore(m => ({ ...m, [g.kind]: (m[g.kind] || 0) + 50 }))}>Show more ({g.list.length - g.max} left)</Button>
+                      </td></tr>
+                    )}
+                  </tbody>
+                ))}
               </table>
             </div>
           )}
-          {shown.length > max && <div style={{ marginTop: 10 }}><Button size="sm" variant="ghost" onClick={() => setMax(m => m + 50)}>Show more ({shown.length - max} left)</Button></div>}
         </>
       )}
     </Card>
