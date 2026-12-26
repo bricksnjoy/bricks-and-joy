@@ -15,6 +15,7 @@ import { netOf, sumNet } from '../lib/money'
 import { uploadImage, SLIP } from '../lib/uploadImage'
 import { readSlip } from '../lib/slipOcr'
 import CarReveal from './CarReveal'
+import ContactBox from './ContactBox'
 import Showcase, { Lineup } from './Showcase'
 import { SALE_CAR, SaleTimer, saleEnd, saleLine, useSaleReload } from './saleSlide'
 import { orderCategories } from '../lib/shopCategories'
@@ -93,7 +94,8 @@ export function Home() {
       <CarReveal cars={cars} onOpen={id => navigate(`/product/${id}`)} slides={slides} />
     </div>
     {/* New arrivals, Best sellers, Sale and the campaigns, in the order set in
-        the back office (Website → Shop sections); the drive-off band after the first */}
+        the back office (Website → Shop sections); the drive-off band after the first
+        and the contact box after Best sellers */}
     {sections.map((sec, i) => (
       <React.Fragment key={sec.key}>
         {sec.key === 'new' ? <Shelf id="new-arrivals" to={sec.to} label={ht.new_label} title={ht.new_title} list={fresh}
@@ -102,6 +104,7 @@ export function Home() {
           : <Shelf id={sec.key === 'sale' ? 'sale' : 'c-' + sec.key} to={sec.to} label={sec.label} title={sec.title}
               list={inStockFirst(products.filter(sec.has))} />}
         {i === 0 && <DriveOff lines={[ht.drive_1, ht.drive_2]} />}
+        {sec.key === 'best' && <ContactBox />}
       </React.Fragment>
     ))}
     {/* The latest approved reviews, if there are any */}

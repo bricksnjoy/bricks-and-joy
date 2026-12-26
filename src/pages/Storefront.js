@@ -225,6 +225,20 @@ export default function Storefront() {
             </div>
           </Section>
 
+          <Section title="Contact box">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, cursor: 'pointer', marginBottom: 12 }}>
+              <input type="checkbox" checked={settings.contact_box?.on !== false} onChange={e => setIn('contact_box', 'on', e.target.checked)} style={{ width: 17, height: 17, accentColor: '#FFA500' }} />
+              Show the contact box on the homepage, under Best sellers
+            </label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+              <Input label="Heading" value={settings.contact_box?.title || ''} onChange={e => setIn('contact_box', 'title', e.target.value)} />
+              <Input label="Line under it" value={settings.contact_box?.text || ''} onChange={e => setIn('contact_box', 'text', e.target.value)} />
+              <Input label="Viber number" value={settings.contact_box?.viber || ''} onChange={e => setIn('contact_box', 'viber', e.target.value)} placeholder={settings.business?.phone || '+960 7xx xxxx'} />
+              <Input label="Call number" value={settings.contact_box?.call || ''} onChange={e => setIn('contact_box', 'call', e.target.value)} placeholder={settings.business?.phone || '+960 7xx xxxx'} />
+            </div>
+            <div style={{ fontSize: 12.5, color: '#888', marginTop: 6 }}>A number left blank uses the business phone. The phone and the opening hours in the box come from the Policies & business tab.</div>
+          </Section>
+
           <Section title="Footer">
             <Input label="Slogan" value={settings.slogan || ''} onChange={e => set('slogan', e.target.value)} style={{ marginBottom: 10 }} />
             <Input label="Line under the slogan" value={settings.footer_tagline || ''} onChange={e => set('footer_tagline', e.target.value)} />
