@@ -502,8 +502,10 @@ const auth = {
     return { data: { user: data.user, session: data.session }, error: null }
   },
 
-  async signInWithPassword({ email, password, code }) {
-    const { data, error } = await apiFetch('/auth/signin', { body: { email, password, code } })
+  // `shop`: signing in to shop only. Staff then need no secret code, and get a
+  // shopper's session that the back office does not accept.
+  async signInWithPassword({ email, password, code, shop }) {
+    const { data, error } = await apiFetch('/auth/signin', { body: { email, password, code, shop } })
     if (error) return { data: { user: null, session: null }, error }
     setSession(data.session, 'SIGNED_IN')
     return { data: { user: data.user, session: data.session }, error: null }

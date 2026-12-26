@@ -38,6 +38,7 @@ function publicUser(row) {
     created_at: row.created_at,
     last_sign_in_at: row.last_sign_in,
     is_admin: !!row.is_admin,
+    shop_only: !!row.shop_only,
     app_metadata: { provider: row.provider || 'password', role: row.role },
     user_metadata: {
       ...(row.metadata || {}),
@@ -50,9 +51,14 @@ function publicUser(row) {
   }
 }
 
+// A staff login used on the shop, where no secret code is asked for. For as long
+// as that session lasts the account is an ordinary shopper: every staff check in
+// the server reads the role, so none of them lets it through.
+const asShopper = user => ({ ...user, role: 'customer', is_admin: false, shop_only: true })
+
 function signAccessToken(user) {
   return jwt.sign(
-    { sub: user.id, email: user.email, role: user.role },
+    { sub: user.id, email: user.email, role: user.role, ...(user.shop_only ? { shop_only: true } : {}) },
     SECRET,
     { expiresIn: ACCESS_TTL_SECONDS, issuer: 'bricksandjoy' }
   )
@@ -62,8 +68,8 @@ async function createSession(user, userAgent) {
   const refresh = randomToken()
   const expires = new Date(Date.now() + REFRESH_TTL_DAYS * 86_400_000)
   await db.query(
-    'insert into auth_sessions (token, user_id, expires_at, user_agent) values ($1, $2, $3, $4)',
-    [refresh, user.id, expires, (userAgent || '').slice(0, 300)]
+    'insert into auth_sessions (token, user_id, expires_at, user_agent, shop_only) values ($1, $2, $3, $4, $5)',
+    [refresh, user.id, expires, (userAgent || '').slice(0, 300), !!user.shop_only]
   )
   await db.query('update app_users set last_sign_in = now() where id = $1', [user.id])
 
@@ -79,7 +85,7 @@ async function createSession(user, userAgent) {
 
 async function refreshSession(refreshToken, userAgent) {
   const { rows } = await db.query(
-    `select s.token, u.*
+    `select s.token, s.shop_only, u.*
        from auth_sessions s join app_users u on u.id = s.user_id
       where s.token = $1 and s.expires_at > now()`,
     [refreshToken]
@@ -89,7 +95,7 @@ async function refreshSession(refreshToken, userAgent) {
   // Rotate: the old refresh token dies with the request that used it, so a
   // stolen one is good for a single use at most.
   await db.query('delete from auth_sessions where token = $1', [refreshToken])
-  return createSession(rows[0], userAgent)
+  return createSession(rows[0].shop_only ? asShopper(rows[0]) : rows[0], userAgent)
 }
 
 const endSession = token => db.query('delete from auth_sessions where token = $1', [token])
@@ -237,7 +243,7 @@ async function whoIs(token) {
   const user = await findUserById(claims.sub)
   if (!user) return null
   const validFrom = user.tokens_valid_from ? new Date(user.tokens_valid_from).getTime() / 1000 : 0
-  return claims.iat && claims.iat < validFrom ? null : user
+  return claims.iat && claims.iat < validFrom ? null : claims.shop_only ? asShopper(user) : user
 }
 
 // ── "who is asking" ─────────────────────────────────────────────────────────
@@ -265,6 +271,7 @@ async function identify(req, _res, next) {
       userId: user.id,
       email: user.email || null,
       admin: user.role === 'staff' && !!user.is_admin,
+      shopOnly: !!user.shop_only,
     }
   } catch (e) {
     // The database is the thing that says who you are. If it cannot answer,
@@ -282,7 +289,7 @@ const requireUser = (req, res, next) =>
   req.auth?.userId ? next() : res.status(401).json({ error: { message: 'Sign in to do that' } })
 
 module.exports = {
-  publicUser, signAccessToken, createSession, refreshSession, endSession, endAllSessions,
+  publicUser, asShopper, signAccessToken, createSession, refreshSession, endSession, endAllSessions,
   findUserByEmail, findUserById, createUser, verifyPassword, setPassword, renewUnconfirmed,
   createResetToken, consumeResetToken,
   createVerificationToken, consumeVerificationToken, isConfirmed, VERIFY_TTL_HOURS,

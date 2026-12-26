@@ -99,7 +99,7 @@ router.post('/', noteLimit, parse, async (req, res) => {
   // sent as the tab closes, cannot — those stay unattributed).
   const userId = UUID.test(req.auth?.userId || '') ? req.auth.userId : null
 
-  const staff = req.auth?.role === 'staff' || b.staff === true
+  const staff = req.auth?.role === 'staff' || req.auth?.shopOnly || b.staff === true
 
   for (const e of events) {
     const type = TYPES.has(e?.t) ? e.t : null

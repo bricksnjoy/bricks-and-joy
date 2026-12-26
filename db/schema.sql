@@ -61,6 +61,9 @@ create table if not exists auth_sessions (
   created_at timestamptz default now()
 );
 create index if not exists auth_sessions_user_idx on auth_sessions(user_id);
+-- Staff who signed in on the shop, without the secret code: a shopper there, and
+-- nothing in the back office (server/auth.js, asShopper)
+alter table auth_sessions add column if not exists shop_only boolean not null default false;
 
 -- ── CUSTOMERS ───────────────────────────────────────────────────────────────
 create table if not exists customers (

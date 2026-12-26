@@ -1714,6 +1714,20 @@ const WISHLIST_CSS = `
 `
 
 // ── Account ─────────────────────────────────────────────────────────────────────
+// Why Google sign-in sent somebody back (?auth_error= in the address). Only
+// reasons the server gives are shown: anyone can write a link with other words in it.
+const GOOGLE_ERRORS = {
+  'Staff sign in to the back office with their email and password': 'Staff accounts can’t log in with Google. Use your email and password above.',
+  'That email has an account here that was never confirmed — finish that first, or reset its password': 'That email has an account here that was never confirmed. Log in with its password to finish it, or tap Forgot password.',
+  'That sign-in link expired — try again': 'That Google login expired. Please try again.',
+  'That Google account has an unverified email': 'That Google account’s email is not verified with Google yet.',
+}
+function readGoogleError() {
+  const why = new URLSearchParams(window.location.search).get('auth_error')
+  if (!why) return ''
+  return Object.entries(GOOGLE_ERRORS).find(([k]) => k === why)?.[1] || 'Google login did not work. Please try again.'
+}
+
 export function AccountPage() {
   // The Admin looking at a member's account page
   const { user } = useShop()
@@ -1732,8 +1746,15 @@ function Account() {
   const [auth, setAuth] = useState({ first: '', last: '', dob: '', phone: '', email: '', password: '', marketing: false })
   const [showPw, setShowPw] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
+  const [err, setErr] = useState(readGoogleError)
   const [info, setInfo] = useState('')
+  // Shown once: a reload or a shared link should not bring the message back
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    if (!url.searchParams.has('auth_error')) return
+    url.searchParams.delete('auth_error')
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+  }, [])
   const [needsConfirm, setNeedsConfirm] = useState(false)   // signed up but never confirmed
   // Signed up: waiting for the 6-digit code from the email (only this once)
   const [codeFor, setCodeFor] = useState('')
@@ -1834,7 +1855,7 @@ function Account() {
   async function doLogin() {
     if (!auth.email || !auth.password) { setErr('Enter your email and password'); return }
     setBusy(true); setErr(''); setInfo(''); setNeedsConfirm(false)
-    const { error } = await supabase.auth.signInWithPassword({ email: auth.email.trim(), password: auth.password })
+    const { error } = await supabase.auth.signInWithPassword({ email: auth.email.trim(), password: auth.password, shop: true })
     setBusy(false)
     if (!error) return
     // The password was right and the address was never confirmed. Saying so and

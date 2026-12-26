@@ -100,15 +100,20 @@ router.post('/signin', signinLimit, async (req, res) => {
     await new Promise(r => setTimeout(r, Math.max(0, 700 - (Date.now() - began))))
     return no(res, 400, 'Wrong email or password')
   }
+  const notCounted = () => { for (const k of [failKey(email), `${failKey(email)}|${place}`]) { const f = FAILS.get(k); if (f) f.n-- } }
+  // Signing in to shop needs no secret code, and gives no way into the back office.
+  // Earlier wrong tries stay counted, or this would be a way to keep guessing the code.
+  const shopOnly = staff && req.body?.shop === true
   // The back office asks for the secret code too. A wrong one counts like a wrong
   // password; being asked for it does not.
-  if (staff && !(await boardCode.right(req.body?.code))) {
+  if (staff && !shopOnly && !(await boardCode.right(req.body?.code))) {
     const asked = !boardCode.clean(req.body?.code)
-    if (asked) for (const k of [failKey(email), `${failKey(email)}|${place}`]) { const f = FAILS.get(k); if (f) f.n-- }
+    if (asked) notCounted()
     else if (lockedOut(email, place)) await alerts.save(user.email, place, FAILS.get(`${failKey(email)}|${place}`)?.n || 1)
     return res.status(403).json({ data: { user: null, session: null }, error: { message: asked ? 'Type the secret code' : 'That is not the secret code', status: 403, code: 'secret_code' } })
   }
-  FAILS.delete(failKey(email)); FAILS.delete(`${failKey(email)}|${place}`)
+  if (shopOnly) notCounted()
+  else { FAILS.delete(failKey(email)); FAILS.delete(`${failKey(email)}|${place}`) }
   if (staff) await alerts.gotIn(user.email, place)
 
   // An account whose address was never confirmed is not an account anybody has
@@ -121,7 +126,7 @@ router.post('/signin', signinLimit, async (req, res) => {
     })
   }
 
-  const session = await auth.createSession(user, req.get('user-agent'))
+  const session = await auth.createSession(shopOnly ? auth.asShopper(user) : user, req.get('user-agent'))
   return ok(res, { user: session.user, session })
 })
 
@@ -290,7 +295,7 @@ router.post('/signout', async (req, res) => {
 router.get('/user', async (req, res) => {
   if (!req.auth.userId) return res.json({ data: { user: null }, error: null })
   const row = await auth.findUserById(req.auth.userId)
-  return res.json({ data: { user: auth.publicUser(row) }, error: null })
+  return res.json({ data: { user: auth.publicUser(req.auth.shopOnly ? auth.asShopper(row) : row) }, error: null })
 })
 
 // ── forgot password ─────────────────────────────────────────────────────────
@@ -345,6 +350,8 @@ router.post('/reset', tight, async (req, res) => {
 
 // Changing your own password while signed in.
 router.post('/password', tight, auth.requireUser, async (req, res) => {
+  // It answers with a full session, which a staff login on the shop must not get
+  if (req.auth.shopOnly) return no(res, 403, 'Change this password in the back office')
   const { current_password, password } = req.body || {}
   const user = await auth.findUserById(req.auth.userId)
   if (user.password_hash && !(await auth.verifyPassword(user, current_password))) {

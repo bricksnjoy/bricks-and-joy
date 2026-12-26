@@ -319,6 +319,8 @@ export default function App() {
   // back-office table to a customer anyway, so without this check they would
   // get the whole sidebar and nothing but errors behind it.
   const role = session.user?.role || session.user?.user_metadata?.role
+  // Staff who logged in on the shop: the back office still wants the secret code
+  if (session.user?.shop_only) return <Login />
   if (role !== 'staff') return <Login notStaff email={session.user?.email} />
 
   function navigate(id) {
