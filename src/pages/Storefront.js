@@ -225,6 +225,18 @@ export default function Storefront() {
             </div>
           </Section>
 
+          <Section title="Find us box">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, cursor: 'pointer', marginBottom: 12 }}>
+              <input type="checkbox" checked={settings.find_us?.on !== false} onChange={e => setIn('find_us', 'on', e.target.checked)} style={{ width: 17, height: 17, accentColor: '#FFA500' }} />
+              Show the Find us box on the homepage, under Best sellers
+            </label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+              <Input label="Heading" value={settings.find_us?.title || ''} onChange={e => setIn('find_us', 'title', e.target.value)} />
+              <Input label="Line under it" value={settings.find_us?.text || ''} onChange={e => setIn('find_us', 'text', e.target.value)} />
+            </div>
+            <div style={{ fontSize: 12.5, color: '#888', marginTop: 6 }}>The buttons open the Instagram and Facebook pages set under Social links below.</div>
+          </Section>
+
           <Section title="Footer">
             <Input label="Slogan" value={settings.slogan || ''} onChange={e => set('slogan', e.target.value)} style={{ marginBottom: 10 }} />
             <Input label="Line under the slogan" value={settings.footer_tagline || ''} onChange={e => set('footer_tagline', e.target.value)} />
