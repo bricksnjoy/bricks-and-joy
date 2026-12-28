@@ -189,7 +189,16 @@ async function post(html) {
     r = await send(null)
     general = r.ok
   }
-  return r.ok ? { ok: true, general } : { ok: false, code: r.code, error: plain(r) }
+  return r.ok ? { ok: true, general, chatId: b.chat_id, messageId: r.result.message_id } : { ok: false, code: r.code, error: plain(r) }
 }
 
-module.exports = { status, connect, findGroup, chooseTopic, disconnect, post }
+/** Change a message the bot posted. Nobody is notified of an edit. */
+async function edit(chatId, messageId, html) {
+  const b = await load()
+  if (!b) return { ok: false, skipped: true }
+  const r = await call(b.token, 'editMessageText', { chat_id: chatId, message_id: messageId, text: html, parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
+  if (r.ok || /not modified/i.test(r.error)) return { ok: true }
+  return { ok: false, code: r.code, error: r.error, retryAfter: Number(r.parameters.retry_after) || 0 }
+}
+
+module.exports = { status, connect, findGroup, chooseTopic, disconnect, post, edit }

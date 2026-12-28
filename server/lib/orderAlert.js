@@ -1,7 +1,7 @@
 // "New order" messages for the people who run the shop: an email and a post in
 // their Telegram group the moment a website order goes in, however it is being
 // paid. The Telegram side is set up in Settings → New Order Telegram and kept in
-// lib/telegram.js.
+// lib/telegram.js; lib/orderPost.js then keeps the message up to date.
 //
 // Who gets them is kept in app_settings 'order_emails' (back office → Settings →
 // New Order Emails), which only staff can read. This code is public, so the
@@ -12,6 +12,7 @@
 const db = require('../db')
 const { sendEmail } = require('./mail')
 const telegram = require('./telegram')
+const orderPost = require('./orderPost')
 const { SITE, esc, money } = require('./orderMail')
 
 const KEY = 'order_emails'
@@ -80,17 +81,25 @@ ${out.discount > 0 ? `<tr><td style="padding:6px 0;font-size:14px">Discount</td>
   // A line break in a name must not end up in the subject
   const subject = `New order ${out.invoice} — ${money(out.total)} — ${o.name}`.replace(/\s+/g, ' ')
 
-  // Telegram takes 4,096 characters, so a very long order ends in "and more"
-  const short = v => { const s = String(v).replace(/\s+/g, ' '); return s.length > 250 ? s.slice(0, 249) + '…' : s }
-  const toys = out.lines.slice(0, 12)
+  // In the group: only what somebody needs to act on it, short enough to read on
+  // a phone. The email has the rest. Telegram takes 4,096 characters, so a very
+  // long order ends in "and more".
+  const say = (icon, ...v) => { const s = v.filter(Boolean).join(', ').replace(/\s+/g, ' '); return s && `${icon} ${esc(s.length > 400 ? s.slice(0, 399) + '…' : s)}` }
+  const toys = out.lines.filter(l => !(o.giftWrap && l.name === 'Gift wrapping'))
   const chat = [
-    `🛒 <b>New order: ${money(out.total)}</b>`, esc(out.invoice), '',
-    ...facts.map(([k, v]) => `<b>${k}:</b> ${esc(short(v))}`), '',
-    ...toys.map(l => `• ${esc(short(l.name).slice(0, 80))} × ${l.qty} — ${money(l.line)}`),
-    ...(out.lines.length > toys.length ? [`…and ${out.lines.length - toys.length} more`] : []),
-    ...(out.discount > 0 ? [`Discount: −${money(out.discount)}`] : []),
-    '', `<a href="${esc(link)}">Open the back office</a>`,
-  ].join('\n')
+    `🛒 <b>New order · ${orderPost.money(out.total)}</b>`,
+    orderPost.SLOT, '',
+    ...toys.slice(0, 12).map(l => `${l.qty} × ${esc(String(l.name).replace(/\s+/g, ' ').slice(0, 100))}`),
+    ...(toys.length > 12 ? [`…and ${toys.length - 12} more`] : []),
+    o.giftWrap && say('🎁', o.giftNote ? `Gift wrap: ${o.giftNote}` : 'Gift wrap'), '',
+    say('👤', o.name),
+    say('📞', o.phone),
+    say('📍', place, !boat && o.landmark && `near ${o.landmark}`),
+    boat && say('⛵', o.boatName, o.boatSpot, `leaves ${when}`),
+    boat && say('📞', `Boat: ${o.boatPhone}`),
+    say('📝', o.note), '',
+    `<a href="${esc(link)}">${esc(out.invoice)}</a>`,
+  ].filter(l => l || l === '').join('\n').replace(/\n{3,}/g, '\n\n')
   return { subject, html, text, chat }
 }
 
@@ -107,7 +116,7 @@ async function emailStaff(out, mail) {
 
 async function postToGroup(out, chat) {
   try {
-    const r = await telegram.post(chat)
+    const r = await orderPost.send(out.invoice, chat)
     if (!r.ok && !r.skipped) console.warn(`[orderAlert] ${out.invoice} not posted on Telegram:`, r.error)
   } catch (e) {
     console.warn(`[orderAlert] ${out.invoice} not posted on Telegram:`, e.message)
@@ -135,6 +144,6 @@ async function sendTest() {
   return sendEmail({ to, ...mail, subject: `[Test] ${mail.subject}` })
 }
 
-const postTest = () => telegram.post(`<b>[Test]</b>\n${example().chat}`)
+const postTest = () => telegram.post(`<b>[Test]</b>\n${orderPost.fill(example().chat, [{ status: 'review', payment_status: 'unpaid', payment_method: 'Cash' }])}`)
 
 module.exports = { notifyStaff, sendTest, postTest }

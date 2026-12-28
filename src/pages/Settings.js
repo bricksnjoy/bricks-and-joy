@@ -237,7 +237,7 @@ function OrderTelegramSettings({ toast }) {
         </>}
 
         {st.connected && !st.badToken && st.group && <>
-          <div style={note}><b>@{st.username}</b> posts every new website order in <b>{st.group}</b>{st.topics && <>, under the topic <b>{st.topic || 'General'}</b></>}, whether the customer pays now or at delivery. Everyone in the group sees the customer's name, number and address.</div>
+          <div style={note}><b>@{st.username}</b> posts every new website order in <b>{st.group}</b>{st.topics && <>, under the topic <b>{st.topic || 'General'}</b></>}, whether the customer pays now or at delivery, and changes the message when the order's status or payment changes. Everyone in the group sees the customer's name, number and address.</div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button onClick={() => run('test', d => d.general ? `The topic ${d.topic} is closed or gone, so the test went to General in ${d.group}. Choose the topic again.` : `Telegram took the test message. Look for it in ${d.group}${d.topics ? `, under ${d.topic || 'General'}` : ''}.`)} disabled={!!busy} style={btn(false, !!busy)}><Send size={13} /> {busy === 'test' ? 'Sending…' : 'Send test message'}</button>
             {st.topics && <button onClick={() => run('topic')} disabled={!!busy} style={btn(false, !!busy)}>{busy === 'topic' ? 'Looking…' : 'Choose topic'}</button>}

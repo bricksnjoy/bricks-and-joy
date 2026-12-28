@@ -49,6 +49,7 @@ function start() {
     const v = await db.query("delete from site_events where at < now() - interval '13 months' and user_id is null")
     const c = await db.query("delete from site_carts where updated_at < now() - interval '13 months' and user_id is null")
     await db.query("delete from site_wishlists where seen_at < now() - interval '13 months' and user_id is null")
+    await db.query(`delete from telegram_posts where posted_at < now() - interval '${require('./lib/orderPost').FOLLOW_DAYS} days'`)
     await db.query("delete from login_alerts where last_seen < now() - interval '90 days'")
     return { sessions: s.rowCount, resets: r.rowCount, events: v.rowCount, carts: c.rowCount }
   }), { timezone: TZ })

@@ -557,6 +557,19 @@ create table if not exists telegram_bot (
 alter table telegram_bot add column if not exists topic_id bigint;
 alter table telegram_bot add column if not exists topic_name text;
 
+-- The message about each order in the Telegram group, so that it can be edited
+-- as the order moves on (server/lib/orderPost.js). The server's own: it holds
+-- customers' details, and is emptied after 60 days.
+create table if not exists telegram_posts (
+  invoice text primary key,
+  chat_id text not null,
+  message_id bigint not null,
+  body text not null,
+  shown text not null,
+  posted_at timestamptz default now(),
+  done boolean not null default false
+);
+
 -- ── CASH AND CLOSING THE BOOKS ──────────────────────────────────────────────
 -- Cash never touches a bank statement, so without this the money in the drawer
 -- is invisible and can go missing with nothing noticing.

@@ -207,6 +207,7 @@ async function main() {
   await require('./lib/roleTasks').setup().catch(e => console.error('[tasks] could not set up the roles:', e.message))
   realtime.attach(server)
   cronJobs.start()
+  require('./lib/orderPost').start()
 
   server.listen(PORT, HOST, () => {
     require('./routes/storage').warm().catch(e => console.error('[storage] photos not warmed:', e.message))
