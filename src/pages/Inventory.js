@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react'
 import { supabase } from '../lib/supabase'
+import { hasNumber, NUMBER_NEEDED } from '../lib/contactNumber'
 import { printHtml } from '../lib/printWindow'
 import { uploadImage, PRODUCT } from '../lib/uploadImage'
 import { fetchImageBlob, measureEdges, enhancePhoto } from '../lib/imageCompress'
@@ -146,7 +147,7 @@ export default function Inventory() {
     const [p, s, c, o, po] = await Promise.all([
       supabase.from('products').select('*, suppliers(name)').order('created_at', { ascending: false }),
       supabase.from('suppliers').select('id, name, contact_name'),
-      supabase.from('customers').select('id, name').order('name'),
+      supabase.from('customers').select('id, name, phone').order('name'),
       supabase.from('orders').select('product_id, qty, status, order_date, stock_deducted'),
       supabase.from('purchase_orders').select('product_id, unit_cost, total_cost, qty, order_date, created_at'),
     ])
@@ -280,6 +281,7 @@ export default function Inventory() {
   // new customer for this order. Drops unknown columns and retries (matches Orders.js).
   async function saveNewCustomer() {
     if (!custForm.name.trim()) { toast.error('Customer name is required'); return }
+    if (!hasNumber(custForm.phone)) { toast.error(NUMBER_NEEDED); return }
     setCustSaving(true)
     const payload = { ...custForm }
     const run = () => supabase.from('customers').insert(payload).select().single()
@@ -293,7 +295,7 @@ export default function Inventory() {
     }
     setCustSaving(false)
     if (error || !data) { toast.error('Failed to add customer'); return }
-    setCustomers(prev => [...prev, { id: data.id, name: data.name }].sort((a, b) => (a.name || '').localeCompare(b.name || '')))
+    setCustomers(prev => [...prev, { id: data.id, name: data.name, phone: data.phone }].sort((a, b) => (a.name || '').localeCompare(b.name || '')))
     setOrderForm(p => ({ ...p, customer_id: data.id, customer_name: data.name || '' }))
     setCustModal(false)
     toast.success('Customer added & selected')
@@ -304,8 +306,16 @@ export default function Inventory() {
     const qty = parseInt(orderForm.qty) || 1
     const unit = parseFloat(orderForm.unit_price) || 0
     if (qty < 1) { toast.error('Quantity must be at least 1'); return }
-    setPlacingOrder(true)
+    // A walk-in sale over the counter has nobody to call; a named customer does
     const cust = customers.find(c => c.id === orderForm.customer_id)
+    const typedNumber = (orderForm.contact_number || '').trim()
+    const noNumber = !!cust && !hasNumber(cust.phone)
+    if (noNumber && !hasNumber(typedNumber)) { toast.error(NUMBER_NEEDED); return }
+    setPlacingOrder(true)
+    if (noNumber) {
+      const { error } = await supabase.from('customers').update({ phone: typedNumber }).eq('id', cust.id)
+      if (error) { setPlacingOrder(false); toast.error('Could not save the contact number: ' + error.message); return }
+    }
     const payload = {
       customer_id: orderForm.customer_id || null,
       customer_name: cust?.name || orderForm.customer_name || '',
@@ -1237,8 +1247,12 @@ export default function Inventory() {
               <label style={{ fontSize: 12, color: '#666', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.4px' }}>Customer</label>
               <button type="button" onClick={openNewCustomer} style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 10px', background: '#f0f0f0', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: 'inherit', color: '#555' }}><Plus size={12} /> New customer</button>
             </div>
-            <Select value={orderForm.customer_id} onChange={e => setOrderForm(p => ({ ...p, customer_id: e.target.value }))}
+            <Select value={orderForm.customer_id} onChange={e => setOrderForm(p => ({ ...p, customer_id: e.target.value, contact_number: '' }))}
               options={[{ value: '', label: '— Walk-in / No customer —' }, ...customers.map(c => ({ value: c.id, label: c.name }))]} />
+            {orderForm.customer_id && !hasNumber(customers.find(c => c.id === orderForm.customer_id)?.phone) && (
+              <Input label="Contact number *" value={orderForm.contact_number || ''} onChange={e => setOrderForm(p => ({ ...p, contact_number: e.target.value }))}
+                inputMode="tel" placeholder="No number saved for this customer yet" style={{ marginTop: 8 }} />
+            )}
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px', background: '#0d1b2a', borderRadius: 14, marginBottom: 18 }}>
@@ -1263,7 +1277,7 @@ export default function Inventory() {
           </FormRow>
           <FormRow>
             <Input label="Email" value={custForm.email} onChange={e => setCustForm(p => ({ ...p, email: e.target.value }))} placeholder="email@example.com" />
-            <Input label="Phone" value={custForm.phone} onChange={e => setCustForm(p => ({ ...p, phone: e.target.value }))} placeholder="7-digit (960 added automatically)" />
+            <Input label="Contact number *" inputMode="tel" value={custForm.phone} onChange={e => setCustForm(p => ({ ...p, phone: e.target.value }))} placeholder="7-digit (960 added automatically)" />
           </FormRow>
           <FormRow>
             <Input label="Instagram username" value={custForm.instagram} onChange={e => setCustForm(p => ({ ...p, instagram: e.target.value }))} placeholder="@username" />

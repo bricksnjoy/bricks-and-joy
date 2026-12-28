@@ -413,6 +413,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
 
       const extras = [
         boat ? 'Website order · 🚤 BOAT delivery' : `Website order · ${o.island}`,
+        `Phone: ${o.phone}`,
         boat ? `Going to: ${[o.address, o.island].filter(Boolean).join(', ')}` : '',
         boat ? `Boat: ${o.boatName}` : '',
         boat ? `Departs: ${when}` : '',

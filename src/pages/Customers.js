@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { hasNumber, NUMBER_NEEDED } from '../lib/contactNumber'
 import { logAudit } from '../lib/audit'
 import { startView } from '../lib/openPage'
 import { PageHeader, Button, Input, Modal, Spinner, FormRow, useToast, Toasts, StatusBadge } from '../components/UI'
@@ -127,6 +128,8 @@ export default function Customers() {
 
   async function save() {
     if (!form.name) return
+    // Older customers without a number can still be edited, but one cannot be removed
+    if ((modal === 'add' || customers.find(c => c.id === form.id)?.phone) && !hasNumber(form.phone)) { toast.error(NUMBER_NEEDED); return }
     setSaving(true)
     const payload = { ...form, dob: form.dob || null, news_opt_in: !!form.news_opt_in, admin_label: !!form.admin_label }
     const run = () => modal === 'add'
@@ -334,7 +337,7 @@ export default function Customers() {
           </FormRow>
           <FormRow>
             <Input label="Email" value={form.email} onChange={f('email')} placeholder="email@example.com" />
-            <Input label="Phone" value={form.phone} onChange={f('phone')} placeholder="7-digit (960 added automatically)" />
+            <Input label="Contact number *" inputMode="tel" value={form.phone} onChange={f('phone')} placeholder="7-digit (960 added automatically)" />
           </FormRow>
           <FormRow>
             <Input label="Instagram username" value={form.instagram} onChange={f('instagram')} placeholder="@username" />

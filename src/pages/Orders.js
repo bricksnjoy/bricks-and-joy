@@ -2,9 +2,10 @@ import React, { useEffect, useState, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { startView } from '../lib/openPage'
 import { orderAddress } from '../lib/orderAddress'
+import { hasNumber, orderPhone, NUMBER_NEEDED } from '../lib/contactNumber'
 import { uploadImage, SLIP, savingLabel } from '../lib/uploadImage'
 import { PageHeader, Card, Button, Input, Select, SearchSelect, Table, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
-import { Plus, Trash2, AlertTriangle, Package, Upload, Eye, CreditCard, X, Camera, Edit2, RotateCcw, MessageSquare, MoreVertical, LayoutGrid, List, Instagram, Printer } from 'lucide-react'
+import { Plus, Trash2, AlertTriangle, Package, Upload, Eye, CreditCard, X, Camera, Edit2, RotateCcw, MessageSquare, MoreVertical, LayoutGrid, List, Instagram, Printer, Phone, MapPin } from 'lucide-react'
 import BarcodeScanner from '../components/BarcodeScanner'
 import { SlipNote, RescanButton, useSlipScan } from '../components/SlipScan'
 import { sendSMS } from '../lib/sms'
@@ -272,7 +273,7 @@ export default function Orders() {
 
   function handleCustomerChange(id) {
     const cust = customers.find(c => c.id === id)
-    setForm(p => ({ ...p, customer_id: id, customer_name: cust?.name || '' }))
+    setForm(p => ({ ...p, customer_id: id, customer_name: cust?.name || '', contact_number: '' }))
   }
 
   // Orders arrive newest-first, so the first occurrence of a customer/product
@@ -299,6 +300,7 @@ export default function Orders() {
   // new customer in this order. Drops unknown columns and retries (matches Customers.js).
   async function saveNewCustomer() {
     if (!custForm.name.trim()) { toast.error('Customer name is required'); return }
+    if (!hasNumber(custForm.phone)) { toast.error(NUMBER_NEEDED); return }
     setCustSaving(true)
     const payload = { ...custForm }
     const run = () => supabase.from('customers').insert(payload).select().single()
@@ -503,6 +505,10 @@ export default function Orders() {
     if (!form.customer_id) { toast.error('Please select a customer'); return }
     const validItems = cartItems.filter(i => i.product_id && i.qty)
     if (validItems.length === 0) { toast.error('Add at least one product'); return }
+    // A new order needs a number. An older one without it can still be corrected.
+    const typedNumber = (form.contact_number || '').trim()
+    const noNumber = !hasNumber(customers.find(c => c.id === form.customer_id)?.phone)
+    if (noNumber && (!editOrder || typedNumber) && !hasNumber(typedNumber)) { toast.error(NUMBER_NEEDED); return }
     // Moving a sale out of or into a closed month changes figures already signed off
     if (!editOrder || editOrder.order_date !== form.order_date) {
       const from = editOrder?.order_date
@@ -514,6 +520,11 @@ export default function Orders() {
       || validItems.some((x, i) => x.product_id !== editOrderRows[i].product_id || Number(x.qty) !== Number(editOrderRows[i].qty) || Number(x.unit_price) !== Number(editOrderRows[i].unit_price)))
       && await blockedByLock(editOrder.order_date, { action: 'change what was sold' })) return
     setSaving(true)
+    if (noNumber && typedNumber) {
+      const { error } = await supabase.from('customers').update({ phone: typedNumber }).eq('id', form.customer_id)
+      if (error) { setSaving(false); toast.error('Could not save the contact number: ' + error.message); return }
+      setCustomers(prev => prev.map(c => c.id === form.customer_id ? { ...c, phone: typedNumber } : c))
+    }
 
     if (editOrder) {
       // Should the edited order be holding its stock out after this save?
@@ -1146,6 +1157,17 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
   const payColors = { paid: '#1D9E75', partial: '#FFA500', unpaid: '#E24B4A' }
 
   const productPhoto = o => products.find(p => p.id === o.product_id)?.photo_url || ''
+  // Who to call and where it is going, for every order in the list
+  const contactOf = o => {
+    const rows = [o, ...productSiblings(o)]
+    const cust = customers.find(c => c.id === o.customer_id)
+    const place = orderAddress(rows, cust)
+    const pickup = o.fulfilment === 'pickup'
+    return {
+      phone: orderPhone(rows, cust),
+      address: pickup ? 'Pickup from the shop' : [place.address, place.landmark].filter(Boolean).join(', '),
+    }
+  }
   const customerInsta = o => customers.find(c => c.id === o.customer_id)?.instagram || ''
 
   // Table columns (list view)
@@ -1159,12 +1181,17 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
     { key: 'customer_name', label: 'Customer', render: r => {
       const name = r.customer_name || 'Walk-in'
       const ci = name.charCodeAt(0) % AVATAR_COLORS.length
+      const contact = contactOf(r)
       return (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <div style={{ width: 30, height: 30, borderRadius: 8, background: AVATAR_COLORS[ci] + '18', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 800, color: AVATAR_COLORS[ci], flexShrink: 0 }}>
             {name[0].toUpperCase()}
           </div>
-          <span style={{ fontWeight: 600, color: '#0d1b2a', fontSize: 13 }}>{name}</span>
+          <div>
+            <span style={{ fontWeight: 600, color: '#0d1b2a', fontSize: 13 }}>{name}</span>
+            {contact.phone && <a href={`tel:${contact.phone}`} style={{ display: 'block', fontSize: 11.5, color: '#378ADD', textDecoration: 'none', marginTop: 1 }}>{contact.phone}</a>}
+            {contact.address && <div style={{ fontSize: 11.5, color: '#888', marginTop: 1, maxWidth: 220 }}>{contact.address}</div>}
+          </div>
         </div>
       )
     }},
@@ -1357,6 +1384,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
             {filteredOrders.map(o => {
               const photo = productPhoto(o)
               const insta = customerInsta(o)
+              const contact = contactOf(o)
               const payStatus = o.payment_status || 'unpaid'
               return (
                 <div key={o.id} className="ord-card">
@@ -1375,6 +1403,19 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                       <div>
                         <div className="ord-cust" style={{ fontSize: 22, fontWeight: 800, color: '#0d1b2a', letterSpacing: '-0.3px' }}>{o.customer_name || 'Walk-in'}</div>
+                        {contact.phone ? (
+                          <a href={`tel:${contact.phone}`} title="Call the customer"
+                            style={{ display: 'flex', width: 'fit-content', alignItems: 'center', gap: 5, color: '#378ADD', fontSize: 14, fontWeight: 600, textDecoration: 'none', padding: '4px 0' }}>
+                            <Phone size={13} /> {contact.phone}
+                          </a>
+                        ) : (
+                          <div style={{ fontSize: 12.5, color: '#c62828', padding: '3px 0' }}>No contact number saved</div>
+                        )}
+                        {contact.address && (
+                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 5, color: '#555', fontSize: 13, lineHeight: 1.4 }}>
+                            <MapPin size={13} style={{ flexShrink: 0, marginTop: 2 }} /> {contact.address}
+                          </div>
+                        )}
                         {isLarge(o) && <div style={{ marginTop: 4 }}><LargeTag /></div>}
                         {o.slip_status && SLIP_LABEL[o.slip_status] && (
                           <button onClick={() => setViewModal(o)} title="Open the payment review"
@@ -1521,6 +1562,8 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 16 }}>
             {[
               { label: 'Customer', value: viewModal.customer_name || 'Walk-in' },
+              { label: 'Contact number', value: contactOf(viewModal).phone ? <a href={`tel:${contactOf(viewModal).phone}`} style={{ color: '#378ADD', textDecoration: 'none' }}>{contactOf(viewModal).phone}</a> : '—' },
+              { label: 'Address', value: contactOf(viewModal).address || '—' },
               { label: 'Product', value: viewModal.product_name },
               { label: 'Quantity', value: viewModal.qty },
               { label: 'Unit price', value: `MVR ${Number(viewModal.unit_price || 0).toFixed(2)}` },
@@ -1803,6 +1846,10 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
             <SearchSelect value={form.customer_id} onChange={handleCustomerChange} options={customerOptions}
               placeholder="— Select a customer —" invalid={!form.customer_id} />
             {!form.customer_id && <div style={{ fontSize: 11, color: '#FFA500', marginTop: 3 }}>A customer must be selected to create an order.</div>}
+            {form.customer_id && !hasNumber(customers.find(c => c.id === form.customer_id)?.phone) && (
+              <Input label="Contact number *" value={form.contact_number || ''} onChange={e => setForm(p => ({ ...p, contact_number: e.target.value }))}
+                inputMode="tel" placeholder="No number saved for this customer yet" style={{ marginTop: 8 }} />
+            )}
           </div>
 
           {/* Cart items */}
@@ -2104,7 +2151,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
           </FormRow>
           <FormRow>
             <Input label="Email" value={custForm.email} onChange={e => setCustForm(p => ({ ...p, email: e.target.value }))} placeholder="email@example.com" />
-            <Input label="Phone" value={custForm.phone} onChange={e => setCustForm(p => ({ ...p, phone: e.target.value }))} placeholder="7-digit (960 added automatically)" />
+            <Input label="Contact number *" inputMode="tel" value={custForm.phone} onChange={e => setCustForm(p => ({ ...p, phone: e.target.value }))} placeholder="7-digit (960 added automatically)" />
           </FormRow>
           <FormRow>
             <Input label="Instagram username" value={custForm.instagram} onChange={e => setCustForm(p => ({ ...p, instagram: e.target.value }))} placeholder="@username" />
