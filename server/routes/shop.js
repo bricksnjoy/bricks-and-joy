@@ -588,7 +588,7 @@ router.post('/order-alert-test', async (req, res) => {
 const TELEGRAM = {
   status: async () => ({ ok: true }),
   connect: body => telegram.connect(body.token),
-  find: () => telegram.findGroup(),
+  find: body => telegram.findGroup(body.group),
   test: () => postTest(),
   disconnect: () => telegram.disconnect(),
 }
@@ -599,7 +599,7 @@ router.post('/telegram', async (req, res) => {
     if (!Object.hasOwn(TELEGRAM, action)) throw new Refusal('Unknown action')
     const r = await TELEGRAM[action](req.body)
     if (!r.ok) throw new Refusal(r.error)
-    res.json({ data: await telegram.status(), error: null })
+    res.json({ data: { ...await telegram.status(), ...r.extra }, error: null })
   } catch (e) { fail(res, e, 'telegram') }
 })
 

@@ -7,7 +7,7 @@
 // Anybody can add a bot to a group of their own, and the messages carry
 // customers' addresses. So a group only counts once the bot has seen, in that
 // group, the one-off code that the back office made (Settings → New Order
-// Telegram).
+// Telegram), or once staff have picked it there from the groups the bot is in.
 
 const crypto = require('crypto')
 const db = require('../db')
@@ -31,11 +31,21 @@ async function call(token, method, body = {}) {
 
 const load = async () => (await db.query('select * from telegram_bot where id = 1')).rows[0] || null
 
-/** What the Settings page may know: everything except the token. */
+const DEAD = 'Telegram no longer accepts this token, most likely because a new one was made. Paste the newest token from BotFather.'
+const plain = r => r.code === 401 || r.code === 404 ? DEAD
+  : r.code === 403 || /chat not found/i.test(r.error) ? 'The bot is not allowed to post in the group. Add it to the group again, then send a test message.'
+  : r.error
+
+/** What the Settings page may know: everything except the token. `problem` is
+ *  asked of Telegram there and then, so a dead token shows without a test. */
 async function status() {
   const b = await load()
   if (!b) return { connected: false }
-  return { connected: true, username: b.username, group: b.chat_id ? b.chat_title || 'your group' : null, code: b.chat_id ? null : b.link_code }
+  const me = await call(b.token, 'getMe')
+  return {
+    connected: true, username: b.username, group: b.chat_id ? b.chat_title || 'your group' : null, code: b.chat_id ? null : b.link_code,
+    problem: me.ok ? null : plain(me), badToken: !me.ok && plain(me) === DEAD,
+  }
 }
 
 const newCode = () => crypto.randomBytes(12).toString('hex')
@@ -47,31 +57,66 @@ async function connect(token) {
   if (!me.ok) return { ok: false, error: me.code === 401 || me.code === 404 ? 'Telegram does not know this token. Copy it again from BotFather.' : me.error }
   // getUpdates is refused while a webhook is set, as it may be on a bot used elsewhere
   await call(t, 'deleteWebhook')
+  // Ask for the "added to a group" notes from now on, or Telegram may not keep them
+  await updates(t)
+  // A new token for the same bot (the number in front stays) keeps its group
   await db.query(
-    `insert into telegram_bot (id, token, username, link_code) values (1, $1, $2, $3)
-     on conflict (id) do update set token = excluded.token, username = excluded.username,
-       link_code = excluded.link_code, chat_id = null, chat_title = null, updated_at = now()`,
+    `insert into telegram_bot as b (id, token, username, link_code) values (1, $1, $2, $3)
+     on conflict (id) do update set token = excluded.token, username = excluded.username, link_code = excluded.link_code,
+       chat_id = case when split_part(b.token, ':', 1) = split_part(excluded.token, ':', 1) then b.chat_id end,
+       chat_title = case when split_part(b.token, ':', 1) = split_part(excluded.token, ':', 1) then b.chat_title end,
+       updated_at = now()`,
     [t, me.result.username, newCode()])
   return { ok: true }
 }
 
-/** Look for the group where the code was posted. */
-async function findGroup() {
+/** What the bot has seen in the last day. Telegram keeps it until it is told
+ *  otherwise, so only a full page is let go, to reach what comes after it. */
+async function updates(token) {
+  const all = []
+  let offset
+  for (let page = 0; page < 20; page++) {
+    const r = await call(token, 'getUpdates', { offset, limit: 100, timeout: 0, allowed_updates: ['message', 'my_chat_member'] })
+    if (!r.ok) return r
+    all.push(...r.result)
+    if (r.result.length < 100) break
+    offset = r.result[99].update_id + 1
+  }
+  return { ok: true, result: all }
+}
+
+/** The groups the bot is in, as far as it has seen: newest first. */
+function groupsIn(list) {
+  const found = new Map()
+  for (const u of list) {
+    const m = u.my_chat_member || u.message
+    if (!m || !/group$|^channel$/.test(m.chat?.type || '')) continue
+    const id = String(m.chat.id)
+    found.delete(id)
+    if (u.message?.migrate_to_chat_id) continue      // it has a new id now
+    if (u.my_chat_member && !['member', 'administrator', 'restricted'].includes(m.new_chat_member?.status)) continue
+    found.set(id, { id, title: m.chat.title || 'Unnamed group', by: [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') })
+  }
+  return [...found.values()].reverse().slice(0, 10)
+}
+
+const link = (b, id, title) => db.query(
+  'update telegram_bot set chat_id = $1, chat_title = $2, updated_at = now() where id = 1 and link_code = $3', [id, title || null, b.link_code])
+
+/** Look for the group where the code was posted. Without one, say which groups
+ *  the bot is in, for staff to pick from; `pick` is the one they chose. */
+async function findGroup(pick) {
   const b = await load()
   if (!b) return { ok: false, error: 'Connect the bot first' }
   if (b.chat_id) return { ok: true }
-  let offset, chat = null
-  for (let page = 0; page < 20 && !chat; page++) {
-    const r = await call(b.token, 'getUpdates', { offset, limit: 100, timeout: 0, allowed_updates: ['message'] })
-    if (!r.ok) return { ok: false, error: r.error }
-    if (!r.result.length) break
-    const hit = r.result.find(u => /group$/.test(u.message?.chat?.type || '') && String(u.message.text || '').split(/\s+/).includes(b.link_code))
-    chat = hit?.message.chat
-    offset = r.result[r.result.length - 1].update_id + 1
-  }
-  if (!chat) return { ok: false, error: 'The bot is not in your group yet. Add it with the button, then try again.' }
-  await db.query('update telegram_bot set chat_id = $1, chat_title = $2, updated_at = now() where id = 1 and link_code = $3', [String(chat.id), chat.title || null, b.link_code])
-  return { ok: true }
+  const r = await updates(b.token)
+  if (!r.ok) return { ok: false, error: plain(r) }
+  const groups = groupsIn(r.result)
+  const hit = pick ? groups.find(g => g.id === String(pick))
+    : r.result.find(u => /group$/.test(u.message?.chat?.type || '') && String(u.message.text || '').split(/\s+/).includes(b.link_code))?.message.chat
+  if (hit) { await link(b, String(hit.id), hit.title); return { ok: true } }
+  if (groups.length) return { ok: true, extra: { groups } }
+  return { ok: false, error: `Telegram has not told us about any group yet. Send the /start@${b.username} line below in the group, then press "I've added it" again.` }
 }
 
 async function disconnect() {
@@ -94,7 +139,7 @@ async function post(html) {
     await new Promise(done => setTimeout(done, Math.min(Number(r.parameters.retry_after) || 5, 60) * 1000))
     r = await send(b.chat_id)
   }
-  return r.ok ? { ok: true } : { ok: false, code: r.code, error: r.error }
+  return r.ok ? { ok: true } : { ok: false, code: r.code, error: plain(r) }
 }
 
 module.exports = { status, connect, findGroup, disconnect, post }

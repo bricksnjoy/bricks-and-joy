@@ -155,6 +155,7 @@ function OrderTelegramSettings({ toast }) {
   const [st, setSt] = useState(null)
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState('')
+  const [said, setSaid] = useState(null)   // how the last button went; stays until the next one
 
   useEffect(() => {
     supabase.shop('telegram', { action: 'status' }).then(({ data, error }) => {
@@ -164,12 +165,18 @@ function OrderTelegramSettings({ toast }) {
   }, [])
 
   async function run(action, done, extra) {
-    setBusy(action)
+    setBusy(action); setSaid(null)
     const { data, error } = await supabase.shop('telegram', { action, ...extra })
     setBusy('')
-    if (error) return toast.error(error.message)
+    if (error) {
+      // The token may have died meanwhile: then the box asks for the new one
+      const now = action === 'test' ? (await supabase.shop('telegram', { action: 'status' })).data : null
+      if (now) setSt(now)
+      return now?.problem ? undefined : setSaid({ bad: true, text: error.message })
+    }
     setSt(data); setToken('')
-    toast.success(typeof done === 'function' ? done(data) : done)
+    const text = typeof done === 'function' ? done(data) : done
+    if (text) setSaid({ text })
   }
 
   if (!st) return null
@@ -181,43 +188,62 @@ function OrderTelegramSettings({ toast }) {
       <X size={13} /> Disconnect
     </button>
   )
+  const box = bad => ({ fontSize: 13, lineHeight: 1.5, borderRadius: 10, padding: '10px 14px', background: bad ? '#fef2f2' : '#f0fdf8', border: `1px solid ${bad ? '#fecaca' : '#a7f3d8'}`, color: bad ? '#8e1c1c' : '#0f5c43' })
+  const tokenField = (
+    <Field label="Bot token">
+      <TInput type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} placeholder="Paste the token from BotFather" aria-label="Bot token" />
+    </Field>
+  )
+  const connectBtn = (
+    <button onClick={() => run('connect', d => d.group ? `Bot connected. It posts in ${d.group}.` : 'Bot connected. Now add it to your group.', { token })} disabled={!!busy || !token.trim()} style={btn(true, !!busy || !token.trim())}>
+      <Save size={13} /> {busy === 'connect' ? 'Connecting…' : 'Connect bot'}
+    </button>
+  )
   return (
     <div style={{ background: '#fafafa', borderRadius: 14, padding: 18, border: '1px solid #f0f0f0' }}>
       <SectionHead icon={Send} title="New Order Telegram" />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 14 }}>
+        {st.problem && <div role="alert" style={box(true)}>{st.problem}</div>}
+        {st.badToken && <>
+          {tokenField}
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>{connectBtn}{remove}</div>
+        </>}
         {!st.connected && <>
           <ol style={{ ...note, margin: 0, paddingLeft: 18 }}>
             <li>Open <a href="https://t.me/BotFather" target="_blank" rel="noreferrer" style={link}>BotFather</a> in Telegram and send <b>/newbot</b>.</li>
             <li>Give it a name, then a username that ends in <b>bot</b>.</li>
             <li>Copy the token it gives you and paste it here. Don't share it with anyone.</li>
           </ol>
-          <Field label="Bot token">
-            <TInput type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} placeholder="Paste the token from BotFather" aria-label="Bot token" />
-          </Field>
-          <div>
-            <button onClick={() => run('connect', 'Bot connected. Now add it to your group.', { token })} disabled={!!busy || !token.trim()} style={btn(true, !!busy || !token.trim())}>
-              <Save size={13} /> {busy === 'connect' ? 'Connecting…' : 'Connect bot'}
-            </button>
-          </div>
+          {tokenField}
+          <div>{connectBtn}</div>
         </>}
 
-        {st.connected && !st.group && <>
+        {st.connected && !st.badToken && !st.group && <>
           <div style={note}><b>@{st.username}</b> is connected. Now add it to your group: press <b>Add to group</b>, pick the group in Telegram, then come back and press <b>I've added it</b>.</div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <a href={`https://t.me/${st.username}?startgroup=${st.code}`} target="_blank" rel="noreferrer" style={btn(true, false)}><Send size={13} /> Add to group</a>
-            <button onClick={() => run('find', d => `Connected to ${d.group}.`)} disabled={!!busy} style={btn(false, !!busy)}>{busy === 'find' ? 'Looking…' : "I've added it"}</button>
+            <button onClick={() => run('find', d => d.group && `Connected to ${d.group}. Now send a test message.`)} disabled={!!busy} style={btn(false, !!busy)}>{busy === 'find' ? 'Looking…' : "I've added it"}</button>
             {remove}
           </div>
+          {st.groups && <div style={{ display: 'grid', gap: 8 }}>
+            <div style={note}><b>Which group is yours?</b> Pick only one you know: it will get every customer's name, number and address.</div>
+            {st.groups.map(g => (
+              <button key={g.id} onClick={() => run('find', d => `Connected to ${d.group}. Now send a test message.`, { group: g.id })} disabled={!!busy} style={{ ...btn(false, !!busy), justifyContent: 'space-between', textAlign: 'left' }}>
+                <span>{g.title}</span>{g.by && <span style={{ fontWeight: 400, color: '#767676' }}>from {g.by}</span>}
+              </button>
+            ))}
+          </div>}
           <div style={{ fontSize: 11.5, color: '#767676', lineHeight: 1.6 }}>Not found? Send this in the group, then press "I've added it" again:<br /><code style={{ wordBreak: 'break-all', userSelect: 'all' }}>/start@{st.username} {st.code}</code></div>
         </>}
 
-        {st.connected && st.group && <>
+        {st.connected && !st.badToken && st.group && <>
           <div style={note}><b>@{st.username}</b> posts every new website order in <b>{st.group}</b>, whether the customer pays now or at delivery. Everyone in the group sees the customer's name, number and address.</div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button onClick={() => run('test', d => `Test message sent to ${d.group}.`)} disabled={!!busy} style={btn(false, !!busy)}><Send size={13} /> {busy === 'test' ? 'Sending…' : 'Send test message'}</button>
+            <button onClick={() => run('test', d => `Telegram took the test message. Look for it in ${d.group}.`)} disabled={!!busy} style={btn(false, !!busy)}><Send size={13} /> {busy === 'test' ? 'Sending…' : 'Send test message'}</button>
             {remove}
           </div>
         </>}
+        {said && <div role="status" style={box(said.bad)}>{said.text}</div>}
       </div>
     </div>
   )
