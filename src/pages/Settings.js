@@ -237,11 +237,19 @@ function OrderTelegramSettings({ toast }) {
         </>}
 
         {st.connected && !st.badToken && st.group && <>
-          <div style={note}><b>@{st.username}</b> posts every new website order in <b>{st.group}</b>, whether the customer pays now or at delivery. Everyone in the group sees the customer's name, number and address.</div>
+          <div style={note}><b>@{st.username}</b> posts every new website order in <b>{st.group}</b>{st.topics && <>, under the topic <b>{st.topic || 'General'}</b></>}, whether the customer pays now or at delivery. Everyone in the group sees the customer's name, number and address.</div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button onClick={() => run('test', d => `Telegram took the test message. Look for it in ${d.group}.`)} disabled={!!busy} style={btn(false, !!busy)}><Send size={13} /> {busy === 'test' ? 'Sending…' : 'Send test message'}</button>
+            <button onClick={() => run('test', d => d.general ? `The topic ${d.topic} is closed or gone, so the test went to General in ${d.group}. Choose the topic again.` : `Telegram took the test message. Look for it in ${d.group}${d.topics ? `, under ${d.topic || 'General'}` : ''}.`)} disabled={!!busy} style={btn(false, !!busy)}><Send size={13} /> {busy === 'test' ? 'Sending…' : 'Send test message'}</button>
+            {st.topics && <button onClick={() => run('topic')} disabled={!!busy} style={btn(false, !!busy)}>{busy === 'topic' ? 'Looking…' : 'Choose topic'}</button>}
             {remove}
           </div>
+          {st.choose && <div style={{ display: 'grid', gap: 8 }}>
+            <div style={note}><b>Which topic should orders go in?</b></div>
+            {[...st.choose, { id: 0, name: 'General' }].map(t => (
+              <button key={t.id} onClick={() => run('topic', d => `Orders now go in ${d.topic || 'General'}. Send a test message to check.`, { topic: t.id })} disabled={!!busy} style={{ ...btn(false, !!busy), textAlign: 'left' }}>{t.name}</button>
+            ))}
+            <div style={{ fontSize: 11.5, color: '#767676', lineHeight: 1.6 }}>Not in the list? Send this in that topic, then press "Choose topic" again:<br /><code style={{ wordBreak: 'break-all', userSelect: 'all' }}>/start@{st.username}</code></div>
+          </div>}
         </>}
         {said && <div role="status" style={box(said.bad)}>{said.text}</div>}
       </div>

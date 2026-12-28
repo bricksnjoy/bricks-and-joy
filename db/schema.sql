@@ -553,6 +553,9 @@ create table if not exists telegram_bot (
   chat_title text,
   updated_at timestamptz default now()
 );
+-- The topic of the group the orders go in; none means General
+alter table telegram_bot add column if not exists topic_id bigint;
+alter table telegram_bot add column if not exists topic_name text;
 
 -- ── CASH AND CLOSING THE BOOKS ──────────────────────────────────────────────
 -- Cash never touches a bank statement, so without this the money in the drawer

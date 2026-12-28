@@ -589,7 +589,8 @@ const TELEGRAM = {
   status: async () => ({ ok: true }),
   connect: body => telegram.connect(body.token),
   find: body => telegram.findGroup(body.group),
-  test: () => postTest(),
+  topic: body => telegram.chooseTopic(Number.isInteger(body.topic) ? body.topic : undefined),
+  test: async () => { const r = await postTest(); return { ...r, extra: { general: r.general } } },
   disconnect: () => telegram.disconnect(),
 }
 router.post('/telegram', async (req, res) => {

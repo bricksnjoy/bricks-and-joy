@@ -42,10 +42,23 @@ async function status() {
   const b = await load()
   if (!b) return { connected: false }
   const me = await call(b.token, 'getMe')
+  const chat = me.ok && b.chat_id ? await inGroup(b, 'getChat') : me
   return {
     connected: true, username: b.username, group: b.chat_id ? b.chat_title || 'your group' : null, code: b.chat_id ? null : b.link_code,
-    problem: me.ok ? null : plain(me), badToken: !me.ok && plain(me) === DEAD,
+    topics: !!(b.chat_id && chat.result?.is_forum), topic: b.topic_id ? b.topic_name : null,
+    problem: chat.ok ? null : plain(chat), badToken: !chat.ok && plain(chat) === DEAD,
   }
+}
+
+/** A call about the shop's group. Telegram gives a group a new id when it grows
+ *  into a "supergroup", as switching on Topics can do: then the new one is kept. */
+async function inGroup(b, method, body = {}) {
+  const r = await call(b.token, method, { ...body, chat_id: b.chat_id })
+  const moved = r.parameters?.migrate_to_chat_id
+  if (r.ok || !moved) return r
+  await db.query('update telegram_bot set chat_id = $1 where id = 1 and chat_id = $2', [String(moved), b.chat_id])
+  b.chat_id = String(moved)
+  return call(b.token, method, { ...body, chat_id: b.chat_id })
 }
 
 const newCode = () => crypto.randomBytes(12).toString('hex')
@@ -65,6 +78,8 @@ async function connect(token) {
      on conflict (id) do update set token = excluded.token, username = excluded.username, link_code = excluded.link_code,
        chat_id = case when split_part(b.token, ':', 1) = split_part(excluded.token, ':', 1) then b.chat_id end,
        chat_title = case when split_part(b.token, ':', 1) = split_part(excluded.token, ':', 1) then b.chat_title end,
+       topic_id = case when split_part(b.token, ':', 1) = split_part(excluded.token, ':', 1) then b.topic_id end,
+       topic_name = case when split_part(b.token, ':', 1) = split_part(excluded.token, ':', 1) then b.topic_name end,
        updated_at = now()`,
     [t, me.result.username, newCode()])
   return { ok: true }
@@ -101,7 +116,7 @@ function groupsIn(list) {
 }
 
 const link = (b, id, title) => db.query(
-  'update telegram_bot set chat_id = $1, chat_title = $2, updated_at = now() where id = 1 and link_code = $3', [id, title || null, b.link_code])
+  'update telegram_bot set chat_id = $1, chat_title = $2, topic_id = null, topic_name = null, updated_at = now() where id = 1 and link_code = $3', [id, title || null, b.link_code])
 
 /** Look for the group where the code was posted. Without one, say which groups
  *  the bot is in, for staff to pick from; `pick` is the one they chose. */
@@ -119,27 +134,62 @@ async function findGroup(pick) {
   return { ok: false, error: `Telegram has not told us about any group yet. Send the /start@${b.username} line below in the group, then press "I've added it" again.` }
 }
 
+/** The topics of the group, as far as the bot has seen: it is told when one is
+ *  made or renamed, and sees the topic of a line sent to it. */
+function topicsIn(list, chatId) {
+  const found = new Map()
+  for (const { message: m } of list) {
+    if (!m?.message_thread_id || String(m.chat?.id) !== chatId) continue
+    if (!m.is_topic_message && !m.forum_topic_created) continue     // a thread of replies, not a topic
+    const name = (m.forum_topic_created || m.forum_topic_edited || {}).name || m.reply_to_message?.forum_topic_created?.name
+    const id = m.message_thread_id
+    // The name in a reply is the first one the topic had
+    if (m.forum_topic_created || m.forum_topic_edited?.name || !found.has(id)) found.set(id, { id, name: name || found.get(id)?.name || `Topic ${id}` })
+  }
+  return [...found.values()].reverse().slice(0, 20)
+}
+
+/** List the topics to pick from, or post in the one picked (0 is General). */
+async function chooseTopic(pick) {
+  const b = await load()
+  if (!b?.chat_id) return { ok: false, error: 'Connect the bot to your group first' }
+  if (pick !== 0) {
+    await inGroup(b, 'getChat')         // the topics are filed under the id the group has now
+    const r = await updates(b.token)
+    if (!r.ok) return { ok: false, error: plain(r) }
+    const topics = topicsIn(r.result, b.chat_id)
+    const hit = pick && topics.find(t => t.id === pick)
+    if (!hit) return { ok: true, extra: { choose: topics } }
+    await db.query('update telegram_bot set topic_id = $1, topic_name = $2, updated_at = now() where id = 1 and chat_id = $3', [hit.id, hit.name, b.chat_id])
+  } else await db.query('update telegram_bot set topic_id = null, topic_name = null, updated_at = now() where id = 1')
+  return { ok: true }
+}
+
 async function disconnect() {
   await db.query('delete from telegram_bot where id = 1')
   return { ok: true }
 }
 
-/** Post in the group. `skipped` when no group is set up. */
+/** Post in the group, in its topic if one is chosen. `skipped` when no group is
+ *  set up, `general` when the topic is gone or closed and it went there instead. */
 async function post(html) {
   const b = await load()
   if (!b?.chat_id) return { ok: false, skipped: true, error: 'No group is connected yet' }
-  const send = chatId => call(b.token, 'sendMessage', { chat_id: chatId, text: html, parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
-  let r = await send(b.chat_id)
-  // Telegram gives a group a new id when it grows into a "supergroup"
-  const moved = r.parameters?.migrate_to_chat_id
-  if (!r.ok && moved) {
-    await db.query('update telegram_bot set chat_id = $1 where id = 1 and chat_id = $2', [String(moved), b.chat_id])
-    r = await send(String(moved))
-  } else if (!r.ok && r.code === 429) {
+  const send = topic => inGroup(b, 'sendMessage', {
+    text: html, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...(topic ? { message_thread_id: topic } : {}),
+  })
+  let r = await send(b.topic_id)
+  if (!r.ok && r.code === 429) {
     await new Promise(done => setTimeout(done, Math.min(Number(r.parameters.retry_after) || 5, 60) * 1000))
-    r = await send(b.chat_id)
+    r = await send(b.topic_id)
   }
-  return r.ok ? { ok: true } : { ok: false, code: r.code, error: plain(r) }
+  // An order must never go missing because somebody deleted a topic
+  let general = false
+  if (!r.ok && b.topic_id && /thread not found|topic/i.test(r.error)) {
+    r = await send(null)
+    general = r.ok
+  }
+  return r.ok ? { ok: true, general } : { ok: false, code: r.code, error: plain(r) }
 }
 
-module.exports = { status, connect, findGroup, disconnect, post }
+module.exports = { status, connect, findGroup, chooseTopic, disconnect, post }
