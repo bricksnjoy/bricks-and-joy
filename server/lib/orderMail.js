@@ -161,4 +161,4 @@ async function notifyShopper(kind, o, business = {}) {
   return { email, sms }
 }
 
-module.exports = { notifyShopper, SITE, _test: { html, text, COPY } }
+module.exports = { notifyShopper, SITE, esc, money, _test: { html, text, COPY } }

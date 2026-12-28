@@ -89,6 +89,66 @@ function PillGroup({ value, onChange, options }) {
   )
 }
 
+// ── New order emails (kept in the database, where the server reads them) ──────
+function OrderEmailSettings({ toast }) {
+  const [to, setTo] = useState(null)
+  const [saved, setSaved] = useState('')
+  const [busy, setBusy] = useState('')
+
+  useEffect(() => {
+    supabase.from('app_settings').select('value').eq('key', 'order_emails').maybeSingle().then(({ data, error }) => {
+      if (error) return toast.error('Could not load who gets new order emails')
+      setTo(data?.value?.to || ''); setSaved(data?.value?.to || '')
+    })
+  }, [])
+
+  async function save() {
+    const list = to.split(/[,;\s]+/).filter(Boolean)
+    const bad = list.find(x => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x))
+    if (bad) return toast.error(`"${bad}" is not an email address`)
+    if (list.length > 10) return toast.error('Up to 10 addresses')
+    const clean = list.join(', ')
+    setBusy('save')
+    const { error } = await supabase.from('app_settings').upsert({ key: 'order_emails', value: { to: clean }, updated_at: new Date().toISOString() })
+    setBusy('')
+    if (error) return toast.error('Could not save. Please try again.')
+    setTo(clean); setSaved(clean)
+    toast.success(clean ? 'Saved. New website orders will be emailed to them.' : 'Saved. Nobody will get new order emails.')
+  }
+
+  async function test() {
+    setBusy('test')
+    const { data, error } = await supabase.shop('order-alert-test', {})
+    setBusy('')
+    if (error) toast.error(error.message)
+    else toast.success('Test email sent to ' + data.to.join(', '))
+  }
+
+  if (to === null) return null
+  const changed = to.trim() !== saved
+  return (
+    <div style={{ background: '#fafafa', borderRadius: 14, padding: 18, border: '1px solid #f0f0f0' }}>
+      <SectionHead icon={ShoppingCart} title="New Order Emails" />
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 14 }}>
+        <Field label="Email every new website order to">
+          <TInput value={to} onChange={e => setTo(e.target.value)} placeholder="you@gmail.com, partner@gmail.com" aria-label="Email every new website order to" />
+          <div style={{ fontSize: 11.5, color: '#767676', marginTop: 5, lineHeight: 1.5 }}>Separate addresses with a comma. Sent as soon as a customer places an order, whether they pay now or at delivery.</div>
+        </Field>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <button onClick={save} disabled={!!busy || !changed}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, background: changed ? '#FFA500' : '#f0f0f0', color: changed ? '#fff' : '#999', border: 'none', borderRadius: 9, padding: '9px 16px', cursor: changed ? 'pointer' : 'default', fontWeight: 700, fontSize: 13, fontFamily: 'inherit' }}>
+            <Save size={13} /> {busy === 'save' ? 'Saving…' : 'Save'}
+          </button>
+          <button onClick={test} disabled={!!busy || changed || !saved}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#fff', color: changed || !saved ? '#999' : '#0d1b2a', border: '1px solid #ddd', borderRadius: 9, padding: '9px 16px', cursor: changed || !saved ? 'default' : 'pointer', fontWeight: 700, fontSize: 13, fontFamily: 'inherit' }}>
+            <Send size={13} /> {busy === 'test' ? 'Sending…' : 'Send test email'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ── Monthly email report (server-side; config stored in Supabase so the
 // scheduled Edge Function can read it) ───────────────────────────────────────
 function MonthlyReportSettings({ toast }) {
@@ -419,6 +479,9 @@ export default function Settings({ onClose }) {
             </div>
 
           </div>
+
+          {/* ── New Order Emails ── */}
+          <OrderEmailSettings toast={toast} />
 
           {/* ── Monthly Email Report ── */}
           <MonthlyReportSettings toast={toast} />
