@@ -113,6 +113,12 @@ const exitToysSql = from => `
 const phoneOf = u => u.phone || (/@phone\./.test(u.email || '') ? u.email.split('@')[0] : null)
 const mailOf = u => (/@phone\./.test(u.email || '') ? null : u.email)
 
+// How far an order has got with its money. A slip waiting to be looked at is not
+// money yet: the back office confirms it on Orders.
+const payState = b => (b.cancelled ? 'cancelled' : b.paid ? 'paid' : b.part_paid ? 'partial'
+  : b.resend ? 'resend' : b.slip ? 'slip'
+  : !b.delivered && /^(cash|transfer upon delivery)$/i.test(b.method || '') ? 'delivery' : 'unpaid')
+
 async function people() {
   const q = (sql, p) => db.query(sql, p).then(r => r.rows)
   const [accounts, seen, touched, carts, wishes, bought] = await Promise.all([
@@ -128,8 +134,7 @@ async function people() {
               count(distinct session)::int as visits,
               count(distinct path) filter (where type = 'product')::int as toys,
               count(*) filter (where type = 'checkout')::int as checkouts,
-              count(*) filter (where type = 'purchase')::int as orders,
-              (array_agg(term order by at desc) filter (where type = 'purchase' and term is not null))[1] as invoice,
+              array_agg(distinct term) filter (where type = 'purchase' and term is not null) as invoices,
               (array_agg(path order by at desc, id desc) filter (where type = 'view'))[1] as page,
               (array_agg(device order by at desc))[1] as device,
               (array_agg(source order by at) filter (where source is not null))[1] as source,
@@ -149,16 +154,30 @@ async function people() {
                                                  'sold_out', coalesce(p.stock_qty, 0) <= 0) order by i.n desc)
                  from jsonb_array_elements_text(w.items) with ordinality i(id, n) join products p on p.id::text = i.id) as items
          from site_wishlists w where w.visitor not in ${staffVisitors}`),
-    // Orders the shop has on its books for an account's email or phone number
-    q(`select c.id, lower(c.email) as email, right(regexp_replace(coalesce(c.phone, ''), '\\D', '', 'g'), 7) as phone,
-              c.name, array_agg(distinct o.invoice_number) as invoices, sum(o.total_price)::float as spent
-         from customers c join orders o on o.customer_id = c.id
-        where o.status <> 'cancelled' and o.invoice_number is not null group by c.id`),
+    // Every order on the shop's books, one row per invoice. What was bought and
+    // whether it is paid is read off the toys, not the gift wrapping or a fee.
+    q(`select o.customer_id, o.invoice_number as invoice, lower(c.email) as email,
+              right(regexp_replace(coalesce(c.phone, ''), '\\D', '', 'g'), 7) as phone,
+              coalesce(nullif(c.name, ''), max(o.customer_name)) as name, min(o.created_at) as at,
+              max(o.channel) as channel, max(o.payment_method) as method,
+              coalesce(sum(o.total_price - coalesce(o.discount, 0)) filter (where o.status <> 'cancelled'), 0)::float as total,
+              bool_and(o.status = 'cancelled') as cancelled,
+              coalesce(bool_or(o.status = 'delivered'), false) as delivered,
+              coalesce(bool_and(o.payment_status = 'paid') filter (where o.product_id is not null and o.status <> 'cancelled'),
+                       bool_and(o.payment_status = 'paid')) as paid,
+              coalesce(bool_or(o.payment_status in ('paid', 'partial')), false) as part_paid,
+              coalesce(bool_or(o.slip_status = 'resend'), false) as resend,
+              coalesce(bool_or(o.slip_status = 'review' or (o.slip_status is null and o.transfer_slip_url <> '')), false) as slip,
+              coalesce(json_agg(json_build_object('id', o.product_id, 'name', coalesce(o.product_name, p.name), 'photo', p.photo_url, 'qty', o.qty)
+                                order by o.created_at, o.id) filter (where o.product_id is not null), '[]') as items
+         from orders o left join customers c on c.id = o.customer_id left join products p on p.id = o.product_id
+        where o.invoice_number is not null
+        group by o.customer_id, o.invoice_number, c.id`),
   ])
 
   const rows = new Map()   // one per account, and one per guest's browser
   const byVisitor = new Map()
-  const blank = o => ({ visits: 0, toys: 0, checkouts: 0, orders: 0, first_at: null, last_at: null, cart: null, wishlist: [], added: [], wished: [], searches: [], ...o })
+  const blank = o => ({ visits: 0, toys: 0, checkouts: 0, orders: 0, first_at: null, last_at: null, cart: null, wishlist: [], added: [], wished: [], bought: [], searches: [], invoices: new Set(), ...o })
   for (const u of accounts) {
     rows.set(u.id, blank({
       key: u.id, kind: 'account', name: u.name, email: mailOf(u), phone: phoneOf(u),
@@ -181,8 +200,8 @@ async function people() {
   for (const s of seen) {
     const r = rowFor(s.visitor, s.user_id)
     if (!r.device || new Date(s.last_at) >= new Date(r.last_seen || 0)) { r.device = s.device; r.page = s.page; r.source = s.source || r.source; r.last_seen = s.last_at }
-    r.visits += s.visits; r.toys += s.toys; r.checkouts += s.checkouts; r.orders += s.orders
-    r.invoice = r.invoice || s.invoice
+    r.visits += s.visits; r.toys += s.toys; r.checkouts += s.checkouts
+    for (const i of s.invoices || []) r.invoices.add(i)
     r.first_at = sooner(r.first_at, s.first_at); r.last_at = later(r.last_at, s.last_at)
     for (const t of s.searches || []) if (!r.searches.includes(t)) r.searches.push(t)
   }
@@ -209,14 +228,16 @@ async function people() {
   }
   for (const r of rows.values()) {
     const phone = String(r.phone || '').replace(/\D/g, '').slice(-7)
+    // Orders placed on their own phone or computer, and any other order of the
+    // customer those belong to
+    const customers = new Set(bought.filter(b => b.customer_id && r.invoices.has(b.invoice)).map(b => b.customer_id))
     const theirs = bought.filter(b => (r.email && b.email === r.email.toLowerCase()) || (phone.length === 7 && b.phone === phone)
-      || (r.invoice && b.invoices.includes(r.invoice)))
-    if (theirs.length) {
-      r.orders = Math.max(r.orders, new Set(theirs.flatMap(b => b.invoices)).size)
-      r.spent = theirs.reduce((s, b) => s + (b.spent || 0), 0)
-      if (!r.name) r.name = theirs[0].name
-    }
-    delete r.last_seen; delete r.invoice
+      || r.invoices.has(b.invoice) || customers.has(b.customer_id))
+      .sort((a, b) => new Date(b.at) - new Date(a.at))
+    if (theirs.length && !r.name) r.name = theirs[0].name
+    r.bought = theirs.map(b => ({ invoice: b.invoice, at: b.at, total: b.total, items: b.items, channel: b.channel, method: b.method, state: payState(b) }))
+    r.orders = r.bought.filter(b => b.state !== 'cancelled').length
+    delete r.last_seen; delete r.invoices
   }
   return [...rows.values()].sort((a, b) => new Date(b.last_at || 0) - new Date(a.last_at || 0))
 }

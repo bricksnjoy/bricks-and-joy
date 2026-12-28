@@ -237,7 +237,41 @@ function Toys({ list, note }) {
   )
 }
 
+// What somebody bought, and whether the money is in (server/lib/traffic.js)
+const PAID = {
+  paid: ['Paid', '#167a58', '#e3f5ee'],
+  partial: ['Part paid', '#8a5a00', '#fff0d1'],
+  slip: ['Slip to check', '#8a5a00', '#fff0d1'],
+  resend: ['New slip needed', '#b3261e', '#fdeaea'],
+  delivery: ['Pays on delivery', '#8a5a00', '#fff0d1'],
+  unpaid: ['Not paid yet', '#b3261e', '#fdeaea'],
+  cancelled: ['Cancelled', '#6b7078', '#f1eee8'],
+}
+// The toys in their orders, leaving out cancelled ones
+const boughtIds = p => new Set(p.bought.filter(b => b.state !== 'cancelled').flatMap(b => b.items.map(i => i.id)))
+const PaidTag = ({ state }) => {
+  const [label, color, background] = PAID[state] || PAID.unpaid
+  return <span style={{ display: 'inline-block', padding: '1px 8px', borderRadius: 99, background, color, fontSize: 11, fontWeight: 800, whiteSpace: 'nowrap' }}>{label}</span>
+}
+const toysOf = b => b.items.map(i => (i.qty > 1 ? `${i.qty}× ${i.name}` : i.name)).join(', ') || 'Order'
+
+// The newest order that still stands, with a count of the others
+function Bought({ list }) {
+  if (!list.length) return <span style={{ color: MUTED }}>—</span>
+  const live = list.filter(b => b.state !== 'cancelled'), b = live[0] || list[0]
+  return (
+    <div title={list.map(x => `${x.invoice}: ${toysOf(x)}`).join('\n')} style={{ lineHeight: 1.45, maxWidth: 300 }}>
+      <div style={{ color: INK, fontWeight: 700 }}>{toysOf(b)}</div>
+      <div style={{ fontSize: 11.5, color: MUTED, marginTop: 2 }}>
+        <PaidTag state={b.state} />{live.length > 0 && <span style={{ marginLeft: 6 }}>{money(b.total)}</span>}
+        {live.length > 1 && ` · +${many(live.length - 1, 'more order')}`}
+      </div>
+    </div>
+  )
+}
+
 function PersonDetail({ p, pageName }) {
+  const got = boughtIds(p)
   const inCart = new Set((p.cart?.items || []).map(i => i.id)), saved = new Set(p.wishlist.map(i => i.id))
   const List = ({ title, list, here, label }) => !list.length ? null : (
     <div style={{ minWidth: 0 }}>
@@ -246,7 +280,7 @@ function PersonDetail({ p, pageName }) {
         <div key={i.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '3px 0', fontSize: 12.5 }}>
           {i.photo ? <img src={i.photo} alt="" style={{ width: 28, height: 28, objectFit: 'contain', background: '#fff', borderRadius: 6 }} /> : <span style={{ width: 28 }} />}
           <span style={{ color: INK, minWidth: 0 }}>{i.name}</span>
-          <span style={{ color: here.has(i.id) ? '#167a58' : MUTED, fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap' }}>{here.has(i.id) ? label : 'taken out or ordered'}</span>
+          <span style={{ color: here.has(i.id) || got.has(i.id) ? '#167a58' : MUTED, fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap' }}>{here.has(i.id) ? label : got.has(i.id) ? 'bought' : 'taken out'}</span>
         </div>
       ))}
     </div>
@@ -262,6 +296,18 @@ function PersonDetail({ p, pageName }) {
         {p.searches.length > 0 && <div><span style={{ color: MUTED }}>Searched for</span> {p.searches.map(s => `“${s}”`).join(', ')}</div>}
         {!p.visits && <div style={{ color: MUTED }}>No visits noted yet while signed in.</div>}
       </div>
+      {p.bought.length > 0 && (
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 12, fontWeight: 800, color: INK, marginBottom: 6 }}>Orders</div>
+          {p.bought.map(b => (
+            <div key={b.invoice} style={{ padding: '3px 0 7px', fontSize: 12.5, color: INK, lineHeight: 1.5 }}>
+              <div>{toysOf(b)}</div>
+              <div style={{ fontSize: 11.5, color: MUTED }}>{[b.invoice, new Date(b.at).toLocaleDateString('en-GB'), b.state !== 'cancelled' && money(b.total), b.method, b.channel !== 'Website' && b.channel].filter(Boolean).join(' · ')}</div>
+              <PaidTag state={b.state} />
+            </div>
+          ))}
+        </div>
+      )}
       <List title="Ever put in the cart" list={p.added} here={inCart} label="in the cart now" />
       <List title="Ever saved to the wishlist" list={p.wished} here={saved} label="saved now" />
     </div>
@@ -285,13 +331,14 @@ function PeopleCard({ people, error, pageName }) {
     all: ['Everybody', () => true],
     accounts: ['Accounts', p => p.kind === 'account'],
     guests: ['Guests', p => p.kind === 'guest'],
+    bought: ['Bought', p => p.orders > 0],
     cart: ['Something in the cart', p => !!p.cart],
     wish: ['Something on the wishlist', p => p.wishlist.length > 0],
     never: ['Account, no order yet', p => p.kind === 'account' && !p.orders],
   }
   const words = find.trim().toLowerCase()
   const shown = all.filter(tabs[tab][1]).filter(p => !words
-    || [p.name, p.email, p.phone, ...names(p.added), ...names(p.wished)].join(' ').toLowerCase().includes(words))
+    || [p.name, p.email, p.phone, ...names(p.added), ...names(p.wished), ...p.bought.flatMap(b => [b.invoice, ...names(b.items)])].join(' ').toLowerCase().includes(words))
   // With no accounts yet the full list still says so, rather than starting at the guests
   const groups = GROUPS.map(([kind, title, note, first]) => {
     const list = shown.filter(p => p.kind === kind)
@@ -306,7 +353,7 @@ function PeopleCard({ people, error, pageName }) {
           <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             {Object.entries(tabs).map(([k, [label, f]]) => (
               <React.Fragment key={k}>
-                {k === 'cart' && <span aria-hidden="true" style={{ width: 1, height: 20, background: '#e4e1dc', margin: '0 4px' }} />}
+                {k === 'bought' && <span aria-hidden="true" style={{ width: 1, height: 20, background: '#e4e1dc', margin: '0 4px' }} />}
                 <Chip on={tab === k} onClick={() => { setTab(k); setMore({}) }}>{label} · {all.filter(f).length}</Chip>
               </React.Fragment>
             ))}
@@ -316,7 +363,7 @@ function PeopleCard({ people, error, pageName }) {
           {groups.length === 0 ? <Empty>{words ? 'Nobody matches that.' : 'Nobody yet.'}</Empty> : (
             <div className="x-scroll-wrap">
               <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                <thead><tr style={HEAD}><TH>Who</TH><TH>In the cart</TH><TH>Wishlist</TH><TH right>Visits</TH><TH right>Orders</TH><TH>Last here</TH></tr></thead>
+                <thead><tr style={HEAD}><TH>Who</TH><TH>Bought</TH><TH>In the cart</TH><TH>Wishlist</TH><TH right>Visits</TH><TH>Last here</TH></tr></thead>
                 {groups.map(g => (
                   <tbody key={g.kind}>
                     <tr>
@@ -331,7 +378,8 @@ function PeopleCard({ people, error, pageName }) {
                     {g.list.length === 0 && <tr><td colSpan={6} style={{ ...CELL, color: MUTED }}>Nobody has made an account yet.</td></tr>}
                     {g.list.slice(0, g.max).map(p => {
                       const flip = () => setOpen(o => (o === p.key ? null : p.key))
-                      const gone = p.added.filter(i => !(p.cart?.items || []).some(x => x.id === i.id)).length
+                      const got = boughtIds(p)
+                      const gone = p.added.filter(i => !got.has(i.id) && !(p.cart?.items || []).some(x => x.id === i.id)).length
                       const unsaved = p.wished.length - p.wishlist.length
                       return (
                         <React.Fragment key={p.key}>
@@ -346,10 +394,10 @@ function PeopleCard({ people, error, pageName }) {
                                 {[p.name && p.email, p.phone].filter(Boolean).join(' · ') || (p.kind === 'guest' ? [p.device && p.device[0].toUpperCase() + p.device.slice(1), p.source && `from ${p.source}`].filter(Boolean).join(' · ') : '')}
                               </div>
                             </td>
-                            <td style={CELL}><Toys list={p.cart?.items} note={[p.cart && money(p.cart.value), gone > 0 && `${gone} taken out or ordered`].filter(Boolean).join(' · ')} />{!p.cart && gone > 0 && <div style={{ fontSize: 11.5, color: MUTED }}>{gone} before</div>}</td>
+                            <td style={CELL}><Bought list={p.bought} /></td>
+                            <td style={CELL}><Toys list={p.cart?.items} note={[p.cart && money(p.cart.value), gone > 0 && `${gone} taken out`].filter(Boolean).join(' · ')} />{!p.cart && gone > 0 && <div style={{ fontSize: 11.5, color: MUTED }}>{gone} taken out</div>}</td>
                             <td style={CELL}><Toys list={p.wishlist} />{unsaved > 0 && <div style={{ fontSize: 11.5, color: MUTED }}>{unsaved} before</div>}</td>
                             <td style={{ ...CELL, textAlign: 'right' }}>{fmt(p.visits)}</td>
-                            <td style={{ ...CELL, textAlign: 'right', fontWeight: p.orders ? 700 : 500 }}>{fmt(p.orders)}</td>
                             <td style={{ ...CELL, whiteSpace: 'nowrap', color: INK }}>{p.last_at ? ago(p.last_at) : '—'}</td>
                           </tr>
                           {open === p.key && <tr><td colSpan={6} style={{ padding: '0 10px 12px' }}><PersonDetail p={p} pageName={pageName} /></td></tr>}
