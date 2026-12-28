@@ -81,25 +81,19 @@ ${out.discount > 0 ? `<tr><td style="padding:6px 0;font-size:14px">Discount</td>
   // A line break in a name must not end up in the subject
   const subject = `New order ${out.invoice} — ${money(out.total)} — ${o.name}`.replace(/\s+/g, ' ')
 
-  // In the group: only what somebody needs to act on it, short enough to read on
-  // a phone. The email has the rest. Telegram takes 4,096 characters, so a very
-  // long order ends in "and more".
-  const say = (icon, ...v) => { const s = v.filter(Boolean).join(', ').replace(/\s+/g, ' '); return s && `${icon} ${esc(s.length > 400 ? s.slice(0, 399) + '…' : s)}` }
-  const toys = out.lines.filter(l => !(o.giftWrap && l.name === 'Gift wrapping'))
+  // For the group. Telegram takes 4,096 characters, so a very long order ends in
+  // "and more". The status and payment lines are filled in by lib/orderPost.js.
+  const short = v => { const s = String(v).replace(/\s+/g, ' '); return s.length > 250 ? s.slice(0, 249) + '…' : s }
+  const toys = out.lines.slice(0, 12)
   const chat = [
-    `🛒 <b>New order · ${orderPost.money(out.total)}</b>`,
-    orderPost.SLOT, '',
-    ...toys.slice(0, 12).map(l => `${l.qty} × ${esc(String(l.name).replace(/\s+/g, ' ').slice(0, 100))}`),
-    ...(toys.length > 12 ? [`…and ${toys.length - 12} more`] : []),
-    o.giftWrap && say('🎁', o.giftNote ? `Gift wrap: ${o.giftNote}` : 'Gift wrap'), '',
-    say('👤', o.name),
-    say('📞', o.phone),
-    say('📍', place, !boat && o.landmark && `near ${o.landmark}`),
-    boat && say('⛵', o.boatName, o.boatSpot, `leaves ${when}`),
-    boat && say('📞', `Boat: ${o.boatPhone}`),
-    say('📝', o.note), '',
-    `<a href="${esc(link)}">${esc(out.invoice)}</a>`,
-  ].filter(l => l || l === '').join('\n').replace(/\n{3,}/g, '\n\n')
+    `🛒 <b>New order: ${money(out.total)}</b>`, esc(out.invoice), '',
+    orderPost.SLOT,
+    ...facts.filter(([k]) => k !== 'Payment').map(([k, v]) => `<b>${k}:</b> ${esc(short(v))}`), '',
+    ...toys.map(l => `• ${esc(short(l.name).slice(0, 80))} × ${l.qty} — ${money(l.line)}`),
+    ...(out.lines.length > toys.length ? [`…and ${out.lines.length - toys.length} more`] : []),
+    ...(out.discount > 0 ? [`Discount: −${money(out.discount)}`] : []),
+    '', `<a href="${esc(link)}">Open the back office</a>`,
+  ].join('\n')
   return { subject, html, text, chat }
 }
 

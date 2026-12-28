@@ -17,10 +17,10 @@ const STATUS = {
   review: '🟡 Under review', created: '🟣 Order created', transit: '🚚 Dispatched',
   delivered: '✅ Delivered', cancelled: '❌ Cancelled',
 }
-const UNPAID = { Cash: '💵 Cash on delivery, not paid yet', 'Transfer Upon Delivery': '🏦 Transfer on delivery, not paid yet' }
+const UNPAID = { Cash: 'Cash on delivery, not paid yet', 'Transfer Upon Delivery': 'Transfer upon delivery, not paid yet' }
 const statusOf = r => (!r.status || r.status === 'pending' ? 'created' : r.status)
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
-const money = n => `MVR ${(Number(n) || 0).toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2 })}`
+const money = n => `MVR ${(Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 function payment(rows) {
   const live = rows.filter(r => statusOf(r) !== 'cancelled')
@@ -28,22 +28,22 @@ function payment(rows) {
   const how = all.find(r => r.payment_method)?.payment_method
   const by = how ? ` (${esc(how)})` : ''
   const paid = all.filter(r => r.payment_status === 'paid').length
-  if (paid === all.length) return `💰 Paid${by}`
+  if (paid === all.length) return `✅ Paid${by}`
   if (paid || all.some(r => r.payment_status === 'partial')) return `🟠 Partly paid${by}`
-  if (!live.length) return '💰 Not paid'
+  if (!live.length) return 'Not paid'
   if (all.some(r => r.slip_status === 'resend')) return '⏳ Waiting for a new slip'
-  if (all.some(r => r.slip_status === 'review')) return '🧾 Bank transfer, slip to check'
-  return UNPAID[how] || `💰 Not paid yet${by}`
+  if (all.some(r => r.slip_status === 'review')) return '💳 Bank transfer, slip to check'
+  return UNPAID[how] || `Not paid yet${by}`
 }
 
 /** The lines about where an order stands, from its rows (one for each toy). */
 function state(rows) {
-  if (!rows.length) return '🗑 No longer in the back office'
+  if (!rows.length) return '<b>Status:</b> 🗑 No longer in the back office'
   const count = new Map()
   for (const r of rows) count.set(statusOf(r), (count.get(statusOf(r)) || 0) + 1)
   const status = [...count].map(([s, n]) => (STATUS[s] || esc(s)) + (count.size > 1 ? ` (${n} of ${rows.length})` : '')).join(', ')
   const back = rows.reduce((sum, r) => sum + (Number(r.refund_amount) || 0), 0)
-  return [`<b>${status}</b>`, payment(rows), ...(back > 0 ? [`↩️ Refunded ${money(back)}`] : [])].join('\n')
+  return [`<b>Status:</b> ${status}`, `<b>Payment:</b> ${payment(rows)}`, ...(back > 0 ? [`<b>Refunded:</b> ${money(back)}`] : [])].join('\n')
 }
 
 const isNew = rows => rows.length > 0 && rows.every(r => statusOf(r) === 'review')
@@ -108,4 +108,4 @@ function start() {
   }, EVERY_MS).unref()
 }
 
-module.exports = { SLOT, money, FOLLOW_DAYS, fill, send, start }
+module.exports = { SLOT, FOLLOW_DAYS, fill, send, start }
