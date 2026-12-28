@@ -542,6 +542,18 @@ create table if not exists app_settings (
   updated_at timestamptz default now()
 );
 
+-- The Telegram bot that posts new orders in the owners' group. One row. It holds
+-- the bot's token, so only the server reads it: never add it to policies.js.
+create table if not exists telegram_bot (
+  id int primary key default 1 check (id = 1),
+  token text not null,
+  username text not null,
+  link_code text not null,
+  chat_id text,
+  chat_title text,
+  updated_at timestamptz default now()
+);
+
 -- ── CASH AND CLOSING THE BOOKS ──────────────────────────────────────────────
 -- Cash never touches a bank statement, so without this the money in the drawer
 -- is invisible and can go missing with nothing noticing.

@@ -1,5 +1,7 @@
-// "New order" emails for the people who run the shop: one the moment a website
-// order goes in, however it is being paid.
+// "New order" messages for the people who run the shop: an email and a post in
+// their Telegram group the moment a website order goes in, however it is being
+// paid. The Telegram side is set up in Settings → New Order Telegram and kept in
+// lib/telegram.js.
 //
 // Who gets them is kept in app_settings 'order_emails' (back office → Settings →
 // New Order Emails), which only staff can read. This code is public, so the
@@ -9,6 +11,7 @@
 
 const db = require('../db')
 const { sendEmail } = require('./mail')
+const telegram = require('./telegram')
 const { SITE, esc, money } = require('./orderMail')
 
 const KEY = 'order_emails'
@@ -76,28 +79,62 @@ ${out.discount > 0 ? `<tr><td style="padding:6px 0;font-size:14px">Discount</td>
 
   // A line break in a name must not end up in the subject
   const subject = `New order ${out.invoice} — ${money(out.total)} — ${o.name}`.replace(/\s+/g, ' ')
-  return { subject, html, text }
+
+  // Telegram takes 4,096 characters, so a very long order ends in "and more"
+  const short = v => { const s = String(v).replace(/\s+/g, ' '); return s.length > 250 ? s.slice(0, 249) + '…' : s }
+  const toys = out.lines.slice(0, 12)
+  const chat = [
+    `🛒 <b>New order: ${money(out.total)}</b>`, esc(out.invoice), '',
+    ...facts.map(([k, v]) => `<b>${k}:</b> ${esc(short(v))}`), '',
+    ...toys.map(l => `• ${esc(short(l.name).slice(0, 80))} × ${l.qty} — ${money(l.line)}`),
+    ...(out.lines.length > toys.length ? [`…and ${out.lines.length - toys.length} more`] : []),
+    ...(out.discount > 0 ? [`Discount: −${money(out.discount)}`] : []),
+    '', `<a href="${esc(link)}">Open the back office</a>`,
+  ].join('\n')
+  return { subject, html, text, chat }
 }
 
-async function notifyStaff(out, o) {
+async function emailStaff(out, mail) {
   try {
     const to = await recipients()
     if (!to.length) return console.warn(`[orderAlert] ${out.invoice}: nobody is set to get new order emails (Settings → New Order Emails)`)
-    const r = await sendEmail({ to, ...build(out, o), idempotencyKey: `new-order-${out.invoice}` })
+    const r = await sendEmail({ to, ...mail, idempotencyKey: `new-order-${out.invoice}` })
     if (!r.ok) console.warn(`[orderAlert] ${out.invoice} not sent:`, r.error, r.detail)
   } catch (e) {
     console.warn(`[orderAlert] ${out.invoice} not sent:`, e.message)
   }
 }
 
-// The same email with a made-up order, to check it arrives.
+async function postToGroup(out, chat) {
+  try {
+    const r = await telegram.post(chat)
+    if (!r.ok && !r.skipped) console.warn(`[orderAlert] ${out.invoice} not posted on Telegram:`, r.error)
+  } catch (e) {
+    console.warn(`[orderAlert] ${out.invoice} not posted on Telegram:`, e.message)
+  }
+}
+
+async function notifyStaff(out, o) {
+  try {
+    const { chat, ...mail } = build(out, o)
+    await Promise.all([emailStaff(out, mail), postToGroup(out, chat)])
+  } catch (e) {
+    console.warn(`[orderAlert] ${out.invoice} not sent:`, e.message)
+  }
+}
+
+// The same messages with a made-up order, to check they arrive.
+const example = () => build(
+  { invoice: 'INV-000000', total: 1250, discount: 0, lines: [{ name: 'Example toy', qty: 1, line: 1250 }] },
+  { payMethod: 'cash', name: 'Example customer', phone: '0000000', via: 'male', address: 'Example address', island: 'Malé', note: 'This is a test, not a real order' })
+
 async function sendTest() {
   const to = await recipients()
   if (!to.length) return { ok: false, error: 'no_recipients' }
-  const mail = build(
-    { invoice: 'INV-000000', total: 1250, discount: 0, lines: [{ name: 'Example toy', qty: 1, line: 1250 }] },
-    { payMethod: 'cash', name: 'Example customer', phone: '0000000', via: 'male', address: 'Example address', island: 'Malé', note: 'This is a test, not a real order' })
+  const { chat, ...mail } = example()
   return sendEmail({ to, ...mail, subject: `[Test] ${mail.subject}` })
 }
 
-module.exports = { notifyStaff, sendTest }
+const postTest = () => telegram.post(`<b>[Test]</b>\n${example().chat}`)
+
+module.exports = { notifyStaff, sendTest, postTest }

@@ -27,7 +27,8 @@ const rateLimit = require('express-rate-limit')
 const db = require('../db')
 const r2 = require('../lib/r2')
 const { notifyShopper, SITE } = require('../lib/orderMail')
-const { notifyStaff, sendTest } = require('../lib/orderAlert')
+const { notifyStaff, sendTest, postTest } = require('../lib/orderAlert')
+const telegram = require('../lib/telegram')
 const loyalty = require('../lib/loyalty')
 const { visitor } = require('../lib/flood')
 
@@ -580,6 +581,26 @@ router.post('/order-alert-test', async (req, res) => {
     if (!r.ok) throw new Refusal(`The email could not be sent (${r.error})`, 502)
     res.json({ data: { to: r.to }, error: null })
   } catch (e) { fail(res, e, 'order alert test') }
+})
+
+// Staff: the Telegram bot that posts new orders in the group. The answer is
+// always how things stand now, never the token.
+const TELEGRAM = {
+  status: async () => ({ ok: true }),
+  connect: body => telegram.connect(body.token),
+  find: () => telegram.findGroup(),
+  test: () => postTest(),
+  disconnect: () => telegram.disconnect(),
+}
+router.post('/telegram', async (req, res) => {
+  try {
+    if (req.auth.role !== 'staff') throw new Refusal('Not allowed', 403)
+    const action = String(req.body?.action || '')
+    if (!Object.hasOwn(TELEGRAM, action)) throw new Refusal('Unknown action')
+    const r = await TELEGRAM[action](req.body)
+    if (!r.ok) throw new Refusal(r.error)
+    res.json({ data: await telegram.status(), error: null })
+  } catch (e) { fail(res, e, 'telegram') }
 })
 
 // ── bank-transfer slip review ───────────────────────────────────────────────
