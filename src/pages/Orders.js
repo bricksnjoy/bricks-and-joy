@@ -19,6 +19,7 @@ import { logAudit } from '../lib/audit'
 import { blockedByLock, getLock, isLocked } from '../lib/periodLock'
 import { adjustStock, announceStock } from '../lib/stock'
 import { CAME_FROM, campaignOf } from '../lib/adLedger'
+import { ORDERS_CHANGED, NEW_ORDER } from '../lib/newOrders'
 
 // Bank account shown in the "Payment" SMS template
 const BANK_ACCOUNT_NO = '7770000257209'
@@ -141,6 +142,15 @@ export default function Orders() {
 
   useEffect(() => { load() }, [])
 
+  // A website order that arrives while this page is open joins the list by itself.
+  // Only the orders are read again, so nothing being typed is disturbed.
+  useEffect(() => {
+    const arrived = () => supabase.from('orders').select('*').order('created_at', { ascending: false })
+      .then(({ data, error }) => { if (!error && data) setOrders(data) }, () => {})
+    window.addEventListener(NEW_ORDER, arrived)
+    return () => window.removeEventListener(NEW_ORDER, arrived)
+  }, [])
+
   // The dashboard's "New order" shortcut asks for this form to be open on arrival.
   useEffect(() => {
     try {
@@ -182,6 +192,7 @@ export default function Orders() {
     const probe = await supabase.from('orders').select('stock_deducted').limit(1)
     setStockAtDispatch(!probe.error)
     setLoading(false)
+    window.dispatchEvent(new Event(ORDERS_CHANGED))
   }
 
   // Whether an order row is currently holding stock out of inventory. With the

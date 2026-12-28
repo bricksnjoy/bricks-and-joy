@@ -7,6 +7,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 import StockAlerts from './components/StockAlerts'
 import { Spinner } from './components/UI'
 import { pageNow } from './lib/openPage'
+import { fetchNewOrders, ORDERS_CHANGED, NEW_ORDER } from './lib/newOrders'
 import Orders from './pages/Orders'
 import Inventory from './pages/Inventory'
 import Customers from './pages/Customers'
@@ -212,6 +213,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [alerts, setAlerts] = useState(0)   // unreviewed security reports
   const [guesses, setGuesses] = useState(0)   // password guessing nobody has looked at yet
+  const [newOrders, setNewOrders] = useState(0)   // website orders nobody has attended to
   const [shopProblems, setShopProblems] = useState(0)   // new errors visitors hit on the shop
 
   useEffect(() => {
@@ -299,6 +301,36 @@ export default function App() {
     check()
     const t = setInterval(check, 5 * 60 * 1000)
     return () => { live = false; clearInterval(t) }
+  }, [session, page])
+
+  // New website orders, asked for every minute, on coming back to the tab, on every
+  // page change, and as soon as the Orders page saves something. Quiet about
+  // failure, like the checks above: the last number simply stays.
+  const lastNewOrders = useRef(0)
+  useEffect(() => {
+    if (!session) return
+    let live = true
+    let asked = 0
+    const check = async () => {
+      const mine = ++asked
+      const n = await fetchNewOrders().catch(() => null)
+      if (!live || n === null || mine !== asked) return   // a later check answers instead
+      const more = n > lastNewOrders.current
+      lastNewOrders.current = n
+      setNewOrders(n)
+      if (more) window.dispatchEvent(new Event(NEW_ORDER))
+    }
+    const onShow = () => { if (!document.hidden) check() }
+    check()
+    const t = setInterval(onShow, 60 * 1000)
+    window.addEventListener(ORDERS_CHANGED, check)
+    document.addEventListener('visibilitychange', onShow)
+    return () => {
+      live = false
+      clearInterval(t)
+      window.removeEventListener(ORDERS_CHANGED, check)
+      document.removeEventListener('visibilitychange', onShow)
+    }
   }, [session, page])
 
   function persist(next) {
@@ -524,6 +556,11 @@ export default function App() {
                     {editMode && <GripVertical size={13} color="#d8cdbb" style={{ flexShrink: 0 }} />}
                     <item.icon size={15} color={page === id && !editMode ? '#fff' : '#aaa'} style={{ flexShrink: 0 }} />
                     {item.label}
+                    {id === 'orders' && newOrders > 0 && !editMode && (
+                      <span title={`${newOrders} new website ${newOrders === 1 ? 'order' : 'orders'} to attend to`} style={{ marginLeft: 'auto', minWidth: 20, height: 20, padding: '0 5px', borderRadius: 99, background: page === id ? '#fff' : '#e74c3c', color: page === id ? '#c0392b' : '#fff', fontSize: 11, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        {newOrders >= 100 ? '99+' : newOrders}
+                      </span>
+                    )}
                     {id === 'security' && alerts + guesses > 0 && !editMode && (
                       <span style={{ marginLeft: 'auto', minWidth: 18, height: 18, padding: '0 5px', borderRadius: 99, background: '#e74c3c', color: '#fff', fontSize: 10.5, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                         {alerts + guesses >= 100 ? '99+' : alerts + guesses}
