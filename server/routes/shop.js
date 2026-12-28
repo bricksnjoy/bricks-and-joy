@@ -27,6 +27,7 @@ const rateLimit = require('express-rate-limit')
 const db = require('../db')
 const r2 = require('../lib/r2')
 const { notifyShopper, SITE } = require('../lib/orderMail')
+const { notifyStaff, sendTest } = require('../lib/orderAlert')
 const loyalty = require('../lib/loyalty')
 const { visitor } = require('../lib/flood')
 
@@ -555,15 +556,30 @@ router.post('/checkout', placeLimit, async (req, res) => {
     }))
     const out = await run.promise
 
-    // Tell the shopper — after the answer, so a slow mail server never holds
-    // up their confirmation page. Only once, however many times it was sent.
+    // Tell the shopper and the owners — after the answer, so a slow mail server
+    // never holds up their confirmation page. Only once, however many times it
+    // was sent.
     res.json({ data: out, error: null })
-    if (run.fresh) notifyShopper(cash ? 'placed_cash' : transferLater ? 'placed_transfer_later' : 'placed_bank', out, conf.business || {}).catch(() => {})
+    if (run.fresh) {
+      notifyShopper(cash ? 'placed_cash' : transferLater ? 'placed_transfer_later' : 'placed_bank', out, conf.business || {}).catch(() => {})
+      notifyStaff(out, o)
+    }
   } catch (e) {
     if (e instanceof Refusal || e instanceof loyalty.Refusal) return res.status(e.status).json({ data: null, error: { message: e.message, ...(e.code ? { code: e.code } : {}) } })
     console.error('[shop] checkout failed:', e.message)
     res.status(500).json({ data: null, error: { message: 'We could not place your order — please try again' } })
   }
+})
+
+// Staff: send a made-up "new order" email to whoever is set to get them.
+router.post('/order-alert-test', async (req, res) => {
+  try {
+    if (req.auth.role !== 'staff') throw new Refusal('Not allowed', 403)
+    const r = await sendTest()
+    if (r.error === 'no_recipients') throw new Refusal('Add an email address and save first')
+    if (!r.ok) throw new Refusal(`The email could not be sent (${r.error})`, 502)
+    res.json({ data: { to: r.to }, error: null })
+  } catch (e) { fail(res, e, 'order alert test') }
 })
 
 // ── bank-transfer slip review ───────────────────────────────────────────────
