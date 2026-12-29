@@ -29,6 +29,7 @@ const r2 = require('../lib/r2')
 const { notifyShopper, SITE } = require('../lib/orderMail')
 const { notifyStaff, sendTest, postTest } = require('../lib/orderAlert')
 const telegram = require('../lib/telegram')
+const orderPost = require('../lib/orderPost')
 const loyalty = require('../lib/loyalty')
 const { visitor } = require('../lib/flood')
 
@@ -600,7 +601,8 @@ router.post('/telegram', async (req, res) => {
     if (!Object.hasOwn(TELEGRAM, action)) throw new Refusal('Unknown action')
     const r = await TELEGRAM[action](req.body)
     if (!r.ok) throw new Refusal(r.error)
-    res.json({ data: { ...await telegram.status(), ...r.extra }, error: null })
+    if (action !== 'status') await orderPost.hurry()
+    res.json({ data: { ...await telegram.status(), waiting: await orderPost.waiting(), late: await orderPost.late(), ...r.extra }, error: null })
   } catch (e) { fail(res, e, 'telegram') }
 })
 

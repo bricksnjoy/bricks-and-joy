@@ -110,8 +110,7 @@ async function emailStaff(out, mail) {
 
 async function postToGroup(out, chat) {
   try {
-    const r = await orderPost.send(out.invoice, chat)
-    if (!r.ok && !r.skipped) console.warn(`[orderAlert] ${out.invoice} not posted on Telegram:`, r.error)
+    await orderPost.send(out.invoice, chat)
   } catch (e) {
     console.warn(`[orderAlert] ${out.invoice} not posted on Telegram:`, e.message)
   }

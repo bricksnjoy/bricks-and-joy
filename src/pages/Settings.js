@@ -204,6 +204,8 @@ function OrderTelegramSettings({ toast }) {
       <SectionHead icon={Send} title="New Order Telegram" />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 14 }}>
         {st.problem && <div role="alert" style={box(true)}>{st.problem}</div>}
+        {st.connected && st.waiting && <div role="alert" style={box(true)}><b>{st.waiting.count} {st.waiting.count === 1 ? 'order is' : 'orders are'} waiting to be posted.</b> It keeps trying for 24 hours.{st.waiting.error !== st.problem && ` Last reason: ${st.waiting.error}`}</div>}
+        {st.connected && !st.waiting && st.late && <div style={box(false)}>{st.late.invoice} needed more than one try to get through. Reason: {st.late.error}</div>}
         {st.badToken && <>
           {tokenField}
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>{connectBtn}{remove}</div>

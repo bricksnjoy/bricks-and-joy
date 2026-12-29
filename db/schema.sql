@@ -569,6 +569,13 @@ create table if not exists telegram_posts (
   posted_at timestamptz default now(),
   done boolean not null default false
 );
+-- An order is written here before it is posted, and tried again until it gets through
+alter table telegram_posts alter column chat_id drop not null;
+alter table telegram_posts alter column message_id drop not null;
+alter table telegram_posts alter column shown drop not null;
+alter table telegram_posts add column if not exists tries int not null default 0;
+alter table telegram_posts add column if not exists next_try timestamptz;
+alter table telegram_posts add column if not exists error text;
 
 -- ── CASH AND CLOSING THE BOOKS ──────────────────────────────────────────────
 -- Cash never touches a bank statement, so without this the money in the drawer

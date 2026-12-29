@@ -10,12 +10,20 @@
 // Telegram), or once staff have picked it there from the groups the bot is in.
 
 const crypto = require('crypto')
+const net = require('net')
 const db = require('../db')
 
 const TOKEN = /^\d{5,20}:[A-Za-z0-9_-]{30,100}$/
 
+// Node gives each of a site's addresses a quarter of a second to answer before
+// it gives up on it. Telegram is far from here and can need longer than that.
+net.setDefaultAutoSelectFamilyAttemptTimeout?.(3000)
+
+// Failures before anything was sent, so trying again cannot post twice
+const NEVER_SENT = new Set(['ETIMEDOUT', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'EAI_AGAIN', 'ENOTFOUND', 'UND_ERR_CONNECT_TIMEOUT'])
+
 /** One call to Telegram. Never throws; the token never reaches a log. */
-async function call(token, method, body = {}) {
+async function call(token, method, body = {}, again = true) {
   try {
     const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -25,7 +33,9 @@ async function call(token, method, body = {}) {
     if (r.ok) return { ok: true, result: r.result }
     return { ok: false, code: r.error_code || res.status, error: r.description || 'Telegram gave no answer', parameters: r.parameters || {} }
   } catch (e) {
-    return { ok: false, code: 0, error: e.name === 'TimeoutError' ? 'Telegram took too long to answer' : 'Telegram could not be reached', parameters: {} }
+    const why = e.cause?.code || e.cause?.errors?.[0]?.code || ''
+    if (again && NEVER_SENT.has(why)) return call(token, method, body, false)
+    return { ok: false, code: 0, error: e.name === 'TimeoutError' ? 'Telegram took too long to answer' : `Telegram could not be reached${why ? ` (${why})` : ''}`, parameters: {} }
   }
 }
 
@@ -170,17 +180,27 @@ async function disconnect() {
   return { ok: true }
 }
 
+const unreadable = r => !r.ok && r.code === 400 && /entit|parse|utf-?8|too long/i.test(r.error)
+const bare = html => html.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+  .toWellFormed().slice(0, 4000).toWellFormed()
+
 /** Post in the group, in its topic if one is chosen. `skipped` when no group is
  *  set up, `general` when the topic is gone or closed and it went there instead. */
 async function post(html) {
   const b = await load()
   if (!b?.chat_id) return { ok: false, skipped: true, error: 'No group is connected yet' }
-  const send = topic => inGroup(b, 'sendMessage', {
-    text: html, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...(topic ? { message_thread_id: topic } : {}),
-  })
+  let look = { text: html, parse_mode: 'HTML' }
+  const send = topic => inGroup(b, 'sendMessage', { ...look, link_preview_options: { is_disabled: true }, ...(topic ? { message_thread_id: topic } : {}) })
   let r = await send(b.topic_id)
   if (!r.ok && r.code === 429) {
     await new Promise(done => setTimeout(done, Math.min(Number(r.parameters.retry_after) || 5, 60) * 1000))
+    r = await send(b.topic_id)
+  }
+  // Nor because of something a customer typed: then it goes without the bold
+  let refused = null
+  if (unreadable(r)) {
+    refused = r.error
+    look = { text: bare(html) }
     r = await send(b.topic_id)
   }
   // An order must never go missing because somebody deleted a topic
@@ -189,14 +209,16 @@ async function post(html) {
     r = await send(null)
     general = r.ok
   }
-  return r.ok ? { ok: true, general, chatId: b.chat_id, messageId: r.result.message_id } : { ok: false, code: r.code, error: plain(r) }
+  return r.ok ? { ok: true, general, refused, chatId: b.chat_id, messageId: r.result.message_id } : { ok: false, code: r.code, error: plain(r) }
 }
 
 /** Change a message the bot posted. Nobody is notified of an edit. */
 async function edit(chatId, messageId, html) {
   const b = await load()
   if (!b) return { ok: false, skipped: true }
-  const r = await call(b.token, 'editMessageText', { chat_id: chatId, message_id: messageId, text: html, parse_mode: 'HTML', link_preview_options: { is_disabled: true } })
+  const change = look => call(b.token, 'editMessageText', { chat_id: chatId, message_id: messageId, ...look, link_preview_options: { is_disabled: true } })
+  let r = await change({ text: html, parse_mode: 'HTML' })
+  if (unreadable(r)) r = await change({ text: bare(html) })
   if (r.ok || /not modified/i.test(r.error)) return { ok: true }
   return { ok: false, code: r.code, error: r.error, retryAfter: Number(r.parameters.retry_after) || 0 }
 }
