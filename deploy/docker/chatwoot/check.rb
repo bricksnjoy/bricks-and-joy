@@ -37,39 +37,9 @@ Channel::Instagram.find_each do |c|
   v, err = ask("#{c.instagram_id}/conversations", t, platform: 'instagram', fields: 'updated_time', limit: 10)
   say "chats Meta lets it read: #{err || "#{v['data'].size} on the first page, newest #{v['data'].map { |x| x['updated_time'] }.max || '-'}"}"
 end
-say 'no Instagram inbox yet' if Channel::Instagram.none?
-
-# What Meta says about the messages Chatwoot could not show: field names and
-# kinds only, every value is left out.
-def shape(v)
-  case v
-  when Hash then "{#{v.map { |k, x| "#{k.to_s.gsub(/\d{3,}/, '#')}:#{shape(x)}" }.join(' ')}}"
-  when Array then "[#{v.map { |x| shape(x) }.uniq.join('|')}]x#{v.size}"
-  when String then v.start_with?('http') ? "url(#{URI.parse(v).host.to_s[/[^.]+\.[^.]+\z/]})" : (v.empty? ? "''" : 'text')
-  else v.class.name.downcase
-  end
-rescue StandardError
-  'text'
-end
-begin
 Channel::Instagram.find_each do |c|
-  bad = c.inbox.messages.reorder(id: :desc).limit(2000).select { |m| m.content_attributes['is_unsupported'] }
-  say "unsupported: #{bad.size} (#{bad.group_by(&:message_type).transform_values(&:size)}), with text #{bad.count { |m| m.content.present? }}"
-  ['id,message,is_unsupported,story,attachments,shares{id,name,type,url,link}', 'id,message,shares,attachments{id,mime_type,name,file_url,image_data,video_data,generic_template}'].each do |f|
-    b, err = ask("#{c.instagram_id}/conversations", c.access_token, platform: 'instagram', limit: 8, fields: "messages.limit(20){#{f}}")
-    next say("  #{err}") if err
-
-    all = b['data'].flat_map { |x| Array(x.dig('messages', 'data')) }
-    all.reject { |m| m['message'].present? }.map { |m| shape(m.except('id', 'message')) }.tally.first(12).each { |t, n| say "  no text, #{n}x #{t[0, 500]}" }
-    say "  #{all.count { |m| m['message'].present? && m.keys.size > 2 }} with text and more: #{all.select { |m| m['message'].present? }.map { |m| shape(m.except('id', 'message')) }.reject { |t| t == '{}' }.tally.first(6)}"[0, 900]
-  end
-  rows = c.inbox.conversations.map do |v|
-    chat = v.messages.chat.reorder(:created_at)
-    l = chat.last
-    "#{v.display_id}:#{v.status} last=#{((Time.current - l.created_at) / 86_400).round(1)}d #{l.message_type} shown=#{((Time.current - v.last_activity_at) / 86_400).round(1)}d notes=#{v.messages.reorder(nil).activity.count} assigned=#{v.assignee_id.present?}" if l
-  end
-  rows.compact.each_slice(4) { |s| say "  #{s.join(' | ')}" }
+  all = c.inbox.messages.reorder(nil)
+  open = c.inbox.conversations.open.reorder(nil)
+  say "chats: #{c.inbox.conversations.reorder(nil).group(:status).count}, unsupported messages=#{all.where("content_attributes::text LIKE '%is_unsupported%'").count}, newest message #{all.maximum(:created_at)&.iso8601}, longest wait among open chats #{((Time.current - (open.minimum(:last_activity_at) || Time.current)) / 86_400).round(1)} days"
 end
-rescue StandardError => e
-  say "check stopped: #{e.class}, #{e.backtrace.first(3).map { |l| l.split('/').last }.join(' < ')}"
-end
+say 'no Instagram inbox yet' if Channel::Instagram.none?
