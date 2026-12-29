@@ -169,7 +169,7 @@ You already have one, so nothing has changed. If that was you, sign in as usual 
 
 If it wasn't you, you can ignore this. Nobody can get into your account from that form.`,
         html: light.page({
-          title: 'You already have an account.',
+          title: 'You already have an account.', face: 'surprised',
           preheader: 'Nothing has changed. Sign in as usual.',
           body: light.para('Somebody just tried to create an account with this email address. You already have one, so nothing has changed.')
             + light.para('If that was you, sign in as usual. If you have forgotten your password, press <b>Forgot password</b> on the sign-in page.')
@@ -237,7 +237,7 @@ ${link}
 
 If you didn't sign up, you can ignore this email — the account cannot be used until somebody enters that code.`,
     html: light.page({
-      title: 'Welcome! Here is your code.',
+      title: 'Welcome! Here is your code.', face: 'laughing',
       preheader: `${code} finishes creating your account. It works for ${CODE_MINUTES} minutes.`,
       body: light.para('Type it into the sign-up page to finish creating your account.')
         + light.codeCard('Your code', code, `Works for ${CODE_MINUTES} minutes`)
@@ -334,7 +334,7 @@ router.post('/recover', tight, async (req, res) => {
       subject: "Reset your Brick's & Joy password",
       text: `Someone asked to reset the password for this account.\n\nOpen this link to choose a new one:\n${link}\n\nThe link works for ${auth.RESET_TTL_MINUTES} minutes. If this wasn't you, nothing has changed — you can ignore this email.`,
       html: light.page({
-        title: 'Choose a new password.',
+        title: 'Choose a new password.', face: 'wink',
         preheader: `The link works for ${auth.RESET_TTL_MINUTES} minutes.`,
         body: light.para('Someone asked to reset the password for your account. Press the button to choose a new one.')
           + light.button(link, 'Choose a new password')

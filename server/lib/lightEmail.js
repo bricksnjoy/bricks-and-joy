@@ -30,8 +30,9 @@ function contacts(biz) {
   ].filter(Boolean).join(' or ')
 }
 
-// title and preheader are plain text; body and after are rows of HTML
-function page({ title, preheader = '', body = '', after = '', help = 'Need help?', biz = {} }) {
+// title and preheader are plain text; body and after are rows of HTML. face is
+// one of public/faces: the heart, with the look that fits the message.
+function page({ title, face = 'happy', preheader = '', body = '', after = '', help = 'Need help?', biz = {} }) {
   const name = biz.name || "Brick's & Joy"
   const contact = contacts(biz)
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(title)}</title>
@@ -40,7 +41,7 @@ function page({ title, preheader = '', body = '', after = '', help = 'Need help?
 <div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(preheader)}</div>
 <table ${TABLE} bgcolor="#FAF6EE" style="background:#FAF6EE;font-family:${FONT}"><tr><td align="center">
 <table ${TABLE} style="max-width:560px">
-<tr><td class="px" style="padding:32px 28px 26px"><a href="${SITE()}"><img src="${SITE()}/logo-full.png?v=2" alt="${esc(name)}" width="116" style="display:block;width:116px;height:auto;border:0"></a></td></tr>
+<tr><td class="px" style="padding:32px 28px 26px"><table ${TABLE}><tr><td valign="middle"><a href="${SITE()}"><img src="${SITE()}/logo-full.png?v=2" alt="${esc(name)}" width="116" style="display:block;width:116px;height:auto;border:0"></a></td><td valign="middle" align="right"><img src="${SITE()}/faces/${face}.png" alt="" width="68" style="display:block;width:68px;height:auto;border:0"></td></tr></table></td></tr>
 <tr><td class="px" style="padding:0 28px"><table ${TABLE}>
 <tr><td class="hx" style="font-size:34px;line-height:1.15;font-weight:800;letter-spacing:-.8px;color:${C.DEEP}">${esc(title)}</td></tr>
 ${body}

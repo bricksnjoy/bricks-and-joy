@@ -1642,7 +1642,7 @@ export function ShopStyles() {
     .od-page{ flex:1; background:#FAF6EE; color:#3D1414; padding:64px 24px 80px; }
     .od-wrap{ max-width:1080px; margin:0 auto; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,440px); column-gap:72px; align-items:start; }
     .od-main, .od-card{ animation:ocIn .35s ease-out both; }
-    .od-heart{ display:block; width:72px; height:auto; margin:0 0 22px -3px; }
+    .od-heart{ display:block; width:96px; height:auto; margin:0 0 22px -3px; }
     .od-title{ margin:0; font-size:clamp(34px, 4.4vw, 52px); font-weight:800; line-height:1.08; letter-spacing:-0.03em; color:#7E3434; text-wrap:balance; }
     .od-sub{ margin:16px 0 0; max-width:46ch; font-size:16px; line-height:1.65; color:#5f4540; overflow-wrap:anywhere; }
     .od-sub b, .od-steps b{ color:#3D1414; font-weight:600; }
@@ -1695,7 +1695,7 @@ export function ShopStyles() {
     @media(max-width:900px){
       .od-page{ padding:32px 18px 56px; }
       .od-wrap{ grid-template-columns:minmax(0,1fr); row-gap:32px; }
-      .od-heart{ width:58px; margin-bottom:16px; }
+      .od-heart{ width:76px; margin-bottom:16px; }
       .od-card{ padding:22px 20px; border-radius:20px; }
       .od-help{ margin-top:0; }
       .od-btn{ flex:1 1 100%; }

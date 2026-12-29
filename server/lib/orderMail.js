@@ -32,6 +32,7 @@ const first = name => String(name || '').trim().split(/\s+/)[0] || 'there'
 
 const COPY = {
   placed_bank: {
+    face: 'wink',
     subject: o => `Order ${o.invoice} — payment under review`,
     title: "We're checking your payment.",
     tone: '#3D1414', toneBg: '#FFE16B', status: 'Payment under review',
@@ -39,6 +40,7 @@ const COPY = {
     sms: o => `Brick's & Joy: thank you! Order ${o.invoice} (${money(o.total)}) is received. We're checking your transfer slip and will confirm shortly.`,
   },
   placed_cash: {
+    face: 'laughing',
     subject: o => `Order ${o.invoice} — received`,
     title: 'Your order is in.',
     tone: '#1c6b3a', toneBg: '#e6f4ea', status: 'Order received',
@@ -46,6 +48,7 @@ const COPY = {
     sms: o => `Brick's & Joy: thank you! Order ${o.invoice} is received. Please have ${money(o.total)} ready in cash for delivery. We'll confirm shortly.`,
   },
   placed_transfer_later: {
+    face: 'laughing',
     subject: o => `Order ${o.invoice} — received`,
     title: 'Your order is in.',
     tone: '#1c6b3a', toneBg: '#e6f4ea', status: 'Order received',
@@ -54,6 +57,7 @@ const COPY = {
     sms: o => `Brick's & Joy: thank you! Order ${o.invoice} is received. Please transfer ${money(o.total)} to BML ${BANK.account} (${BANK.name}) when it arrives. We'll confirm shortly.`,
   },
   resend: {
+    face: 'surprised',
     subject: o => `Order ${o.invoice} — please send your transfer slip again`,
     title: 'We need a new transfer slip.',
     tone: '#8a1f1f', toneBg: '#fbdcd8', status: 'New slip needed',
@@ -61,6 +65,7 @@ const COPY = {
     sms: o => `Brick's & Joy: we couldn't confirm the transfer for order ${o.invoice}${o.reason ? ` (${o.reason})` : ''}. Please upload your slip again: ${o.link}`,
   },
   more: {
+    face: 'surprised',
     subject: o => `Order ${o.invoice} — one more transfer slip needed`,
     title: 'We need one more slip.',
     tone: '#8a1f1f', toneBg: '#fbdcd8', status: 'Another slip needed',
@@ -68,6 +73,7 @@ const COPY = {
     sms: o => `Brick's & Joy: the transfer for order ${o.invoice}${o.reason ? ` (${o.reason})` : ''} doesn't cover the full amount. Please upload one more slip: ${o.link}`,
   },
   cancelled: {
+    face: 'surprised',
     subject: o => `Order ${o.invoice} — cancelled`,
     title: 'Your order was cancelled.',
     tone: '#5f4540', toneBg: '#f0e6da', status: 'Cancelled',
@@ -75,6 +81,7 @@ const COPY = {
     sms: o => `Brick's & Joy: order ${o.invoice} was cancelled because we couldn't confirm the payment within 24 hours. Already paid? Message us on WhatsApp with your slip and we'll fix it.`,
   },
   received: {
+    face: 'happy',
     subject: o => `Order ${o.invoice} — new slip received`,
     title: 'We got your new slip.',
     tone: '#3D1414', toneBg: '#FFE16B', status: 'Payment under review',
@@ -82,6 +89,7 @@ const COPY = {
     sms: o => `Brick's & Joy: thanks, we've got your new slip for order ${o.invoice} and will check it shortly.`,
   },
   confirmed: {
+    face: 'star-eyes',
     subject: o => `Order ${o.invoice} — payment confirmed`,
     title: 'Your payment is confirmed.',
     tone: '#1c6b3a', toneBg: '#e6f4ea', status: 'Paid',
@@ -127,6 +135,7 @@ function html(kind, o, biz) {
     : ''
   return light.page({
     title: c.title,
+    face: c.face,
     preheader: `${o.invoice} · ${money(o.total)}`,
     help: 'Need help with this order?',
     biz,

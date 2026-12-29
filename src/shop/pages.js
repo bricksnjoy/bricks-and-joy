@@ -1467,8 +1467,8 @@ export function CheckoutPage() {
                 ['Name', fullName],
                 ['Contact number', form.phone],
                 ...(boat
-                  ? [['Going to', [form.address, form.island].filter(Boolean).join(', ')], ['Boat', form.boatName], ['Departs', form.boatTime ? new Date(form.boatTime).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''], ['Location', form.boatSpot], ['Boat phone', form.boatPhone]]
-                  : [['Address', [form.address, form.island].filter(Boolean).join(', ')], ['Landmark', form.landmark]]),
+                  ? [['Going to', [form.address.replace(/[\s,]+$/, ''), form.island].filter(Boolean).join(', ')], ['Boat', form.boatName], ['Departs', form.boatTime ? new Date(form.boatTime).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''], ['Location', form.boatSpot], ['Boat phone', form.boatPhone]]
+                  : [['Address', [form.address.replace(/[\s,]+$/, ''), form.island].filter(Boolean).join(', ')], ['Landmark', form.landmark]]),
               ].map(([k, v]) => (
                 <div key={k} style={{ display: 'flex', gap: 12, justifyContent: 'space-between', padding: '3px 0', fontSize: 13 }}>
                   <span style={{ color: '#8a8278', flexShrink: 0 }}>{k}</span>
@@ -1489,28 +1489,35 @@ const prettyDay = d => {
   return t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-// A receipt the shopper can print or save as PDF. Everything in it is escaped,
-// and the print window runs no scripts.
+// A receipt the shopper can print or save as PDF, in the look of the order page.
+// It is made before anybody has checked a payment, so it says what is still
+// owed. Everything in it is escaped, and the print window runs no scripts.
 function receiptHtml(o, biz) {
   const e = escapeHtml
-  const lines = (o.lines || []).map(l =>
-    `<tr><td>${e(l.name)} <span class="m">× ${Number(l.qty) || 1}</span></td><td class="r">${e(money(l.line))}</td></tr>`).join('')
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Receipt ${e(o.invoice)}</title>
-<style>body{font-family:-apple-system,'Segoe UI',Arial,sans-serif;color:#1a1206;max-width:560px;margin:30px auto;padding:0 20px}
-h1{font-size:20px;margin:18px 0 4px}.m{color:#8a8278}table{width:100%;border-collapse:collapse;margin-top:14px}
-td{padding:7px 0;font-size:14px;border-bottom:1px solid #f0ebe3}.r{text-align:right}.t td{font-weight:800;border:0;padding-top:12px;font-size:15px}
-.box{background:#faf7f2;border-radius:10px;padding:6px 14px;margin-top:16px}.box td{border:0}.f{margin-top:28px;font-size:12px;color:#8a8278;text-align:center}</style></head>
-<body><img src="${window.location.origin}/logo-full.png?v=2" alt="" style="width:140px">
-<h1>Receipt — ${e(o.invoice)}</h1><div class="m">${e(prettyDay(o.date))}</div>
-<table class="box"><tr><td class="m">Customer</td><td class="r">${e(o.name)}</td></tr>
-<tr><td class="m">Payment method</td><td class="r">${e(o.method || (o.cash ? 'Cash on delivery' : 'Bank transfer'))}</td></tr>
-<tr><td class="m">Payment status</td><td class="r">${o.payLater ? 'To pay on delivery' : 'Under review'}</td></tr>
-${o.delivery ? `<tr><td class="m">Delivery</td><td class="r">${e(o.delivery)}</td></tr>` : ''}</table>
-<table>${lines}
-${Number(o.discount) > 0 ? `<tr><td class="m">Discount</td><td class="r">−${e(money(o.discount))}</td></tr>` : ''}
-<tr><td class="m">Delivery</td><td class="r">Free</td></tr>
-<tr class="t"><td>Total</td><td class="r">${e(money(o.total))}</td></tr></table>
-<div class="f">${e(biz.name || "Brick's & Joy")}${biz.reg_no ? ` · Reg. ${e(biz.reg_no)}` : ''}${biz.phone ? ` · ${e(biz.phone)}` : ''}${biz.email ? ` · ${e(biz.email)}` : ''}</div>
+  const at = window.location.origin
+  const goods = (o.lines || []).reduce((t, l) => t + num(l.line), 0)
+  const row = (k, v) => `<tr><td>${k}</td><td class="r">${v}</td></tr>`
+  const fact = (k, ...v) => v.some(Boolean) ? `<div><span>${k}</span>${v.filter(Boolean).map(x => `<b>${e(x)}</b>`).join('')}</div>` : ''
+  const lines = (o.lines || []).map(l => `<tr><td><b>${e(l.name)}</b>${l.wrap ? '' : `<span>Qty ${Number(l.qty) || 1}</span>`}</td><td class="r"><b>${e(money(l.line))}</b></td></tr>`).join('')
+  const fonts = [400, 600, 800].map(w => `@font-face{font-family:Poppins;font-weight:${w};src:url(${at}/fonts/poppins-${w}.woff2) format('woff2')}`).join('')
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Receipt ${e(o.invoice)}</title>
+<style>${fonts}@page{margin:14mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font-family:Poppins,'Helvetica Neue',Arial,sans-serif;color:#3D1414;max-width:640px;margin:36px auto;padding:0 24px;font-size:14px;line-height:1.5}
+.top{display:flex;justify-content:space-between;align-items:center}.top img:first-child{width:120px}.top img:last-child{width:64px}
+h1{font-size:32px;line-height:1.15;font-weight:800;letter-spacing:-.8px;color:#7E3434;margin:26px 0 4px}.sub{color:#5f4540}
+.due{display:flex;justify-content:space-between;align-items:center;gap:16px;background:#FFF1DA;border-radius:14px;padding:14px 20px;margin:22px 0 0}.due b{font-weight:600}.due strong{font-size:20px;font-weight:800;white-space:nowrap}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:18px 24px;margin:26px 0 10px}.facts span{display:block;font-size:13px;color:#80635c}.facts b{display:block;font-weight:600;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;margin-top:14px;border-top:1px solid #f0e6da}tr{break-inside:avoid}td{padding:12px 0 0;vertical-align:top;color:#5f4540}.r{text-align:right;white-space:nowrap;padding-left:16px}
+td b{font-weight:600;color:#3D1414}td span{display:block;font-size:13px;color:#80635c}.total td{font-size:16px;font-weight:600;color:#3D1414;vertical-align:baseline}.total .r{font-size:24px;font-weight:800;color:#7E3434}
+.f{margin-top:36px;padding-top:16px;border-top:1px solid #f0e6da;font-size:13px;color:#80635c}</style></head>
+<body><div class="top"><img src="${at}/logo-full.png?v=2" alt="${e(biz.name || "Brick's & Joy")}"><img src="${at}/faces/${o.payLater ? 'laughing' : 'wink'}.png" alt=""></div>
+<h1>Receipt</h1><div class="sub">${e(o.invoice)} · ${e(prettyDay(o.date))}</div>
+<div class="due"><b>${o.payLater ? `Not paid yet. ${o.cash ? 'Pay in cash' : 'Transfer'} when it arrives.` : 'We are checking your transfer slip.'}</b><strong>${e(money(o.total))}</strong></div>
+<div class="facts">${fact('Customer', o.name, o.phone)}${fact('Deliver to', o.place || o.delivery, o.boat && o.boatName && `Boat: ${o.boatName}`)}${fact('Payment', o.method || (o.cash ? 'Cash on delivery' : 'Bank transfer'))}${o.payLater && !o.cash ? fact(`BML · ${e(BANK.name)}`, BANK.account) : ''}</div>
+<table>${lines}</table>
+<table>${Number(o.discount) > 0 ? row('Subtotal', e(money(goods))) + row('Discount', `−${e(money(o.discount))}`) : ''}${row('Delivery', 'Free')}
+<tr class="total"><td>Total</td><td class="r">${e(money(o.total))}</td></tr></table>
+<div class="f">${[biz.name || "Brick's & Joy", biz.reg_no && `Reg. ${biz.reg_no}`, biz.phone, biz.email].filter(Boolean).map(e).join(' · ')}</div>
 </body></html>`
 }
 
@@ -1546,7 +1553,7 @@ export function OrderConfirmed() {
     <div className="od-page">
       <div className="od-wrap">
         <div className="od-main">
-          <img className="od-heart" src="/crema-heart.svg" alt="" width="72" height="70" />
+          <img className="od-heart" src={payLater ? '/faces/laughing.png' : '/faces/wink.png'} alt="" width="96" height="94" />
           <h1 className="od-title">{payLater ? 'Your order is in.' : "We're checking your payment."}</h1>
           <p className="od-sub">
             Thank you{name ? `, ${name}` : ''}! {payLater ? "There's nothing to pay now." : 'Your order is saved.'}

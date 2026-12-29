@@ -607,7 +607,7 @@ function clubEmail(L, n, name, link, biz) {
   const perks = n.kind === 'tier' && n.tier.perks?.length
     ? light.para(`<b style="color:${light.C.INK}">What you get at ${esc(n.tier.name)}</b><br>${n.tier.perks.map(p => `&bull; ${esc(p)}`).join('<br>')}`) : ''
   return light.page({
-    title, biz, preheader: `Use it by ${day}. Code ${v.code}.`,
+    title, biz, face: { voucher: 'in-love', tier: 'star-eyes', expiring: 'surprised' }[n.kind], preheader: `Use it by ${day}. Code ${v.code}.`,
     body: light.para(lead)
       + light.codeCard(`${worth} voucher`, v.code, `Use it by ${day}`)
       + light.para(`Sign in and tick the voucher at checkout, or type the code in the discount box.`)
