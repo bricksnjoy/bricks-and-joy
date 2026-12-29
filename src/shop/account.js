@@ -7,9 +7,9 @@ import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { supabase } from '../lib/supabase'
 import { uploadImage } from '../lib/uploadImage'
-import { money, num, Field, DateField, isPastDate, useShop } from './core'
+import { money, num, Field, DateField, isPastDate, useShop, ProductImage } from './core'
 import { netOf } from '../lib/money'
-import { CheckCircle2, Copy, Check, Gift, Package, ChevronRight, ChevronLeft, Trash2, Star, MapPin, Clock, ShoppingBag, UserRound, Mail, Camera, Users } from 'lucide-react'
+import { CheckCircle2, Copy, Check, Gift, Package, ChevronRight, ChevronLeft, ChevronDown, Trash2, Star, MapPin, Clock, ShoppingBag, UserRound, Mail, Camera, Users } from 'lucide-react'
 import { TierBrick, TierCards, tierLook } from './tiers'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -362,6 +362,26 @@ function Birthday({ s, setMember }) {
 
 const STEPS = ['Placed', 'Confirmed', 'On the way', 'Delivered']
 const stepOf = st => ({ review: 0, pending: 1, created: 1, transit: 2, delivered: 3 }[st] ?? 0)
+// The heart and what it says at each step
+const face = n => `/faces/${n}.png`
+const STEP_SAY = [
+  { face: face('laughing'), title: 'We’ve got your order', text: 'We’ll contact you to confirm it.' },
+  { face: face('star-eyes'), title: 'Your order is confirmed', text: 'We’re getting it ready for you.' },
+  { face: face('cool'), title: 'It’s on the way', text: 'Keep your phone close, we may call you.' },
+  { face: face('in-love'), title: 'It’s been delivered', text: 'Have fun building!' },
+]
+const CANCELLED_SAY = { face: face('surprised'), title: 'This order was cancelled', text: 'Contact us if you have a question about it.' }
+const CHECKING_SAY = { face: face('wink'), title: 'We’re checking your payment', text: 'We’ll confirm your order once we’ve seen the transfer.' }
+const NEW_SLIP_SAY = { face: face('surprised'), title: 'We need a new transfer slip', text: 'Use the link we sent you to upload it.' }
+
+function Pic({ row, photo, more = 0 }) {
+  return (
+    <span className="ord-pic">
+      {row.product_id ? <ProductImage src={photo} name="" size={320} /> : <Gift size={22} strokeWidth={1.6} />}
+      {more > 0 && <em>+{more}</em>}
+    </span>
+  )
+}
 
 // Review & photo: one for each toy bought, once its order is paid and
 // delivered. A star rating, a few words if they like, and a photo of the set
@@ -411,6 +431,8 @@ function ReviewForm({ row, pts, onDone, onCancel }) {
 }
 
 export function OrdersPanel({ orders, joy, navigate }) {
+  const { products } = useShop()
+  const photoOf = r => products?.find(p => String(p.id) === String(r.product_id))?.photo_url
   // From the thank-you email: /account/orders?order=INV-123 opens that order
   const wanted = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('order') : null
   const [reviews, setReviews] = useState([])
@@ -425,7 +447,7 @@ export function OrdersPanel({ orders, joy, navigate }) {
   const firstLine = new Map()
   for (const o of orders) if (o.status === 'delivered' && o.payment_status === 'paid' && o.product_id && !firstLine.has(o.product_id)) firstLine.set(o.product_id, o.id)
 
-  const [open, setOpen] = useState(null)
+  const [open, setOpen] = useState(undefined)   // undefined: not tapped yet
   const opened = React.useRef(false)
   useEffect(() => {
     if (!wanted || opened.current || !orders.some(o => o.invoice_number === wanted)) return
@@ -441,11 +463,15 @@ export function OrdersPanel({ orders, joy, navigate }) {
   }
   const invoices = [...map.values()]
   const earned = inv => (joy?.member?.history || []).filter(h => h.invoice === inv && (h.kind === 'order' || h.kind === 'reversal') && h.status !== 'void')
+  // The newest order still on its way starts open, until the shopper taps one
+  const newest = invoices[0]
+  const startsOpen = !wanted && newest && newest.rows.some(r => r.status !== 'cancelled' && r.status !== 'delivered') ? newest.key : null
+  const openKey = open === undefined ? startsOpen : open
   return (
-    <div id="acctp-orders" className="acctp-panel">
-      <div className="acctp-panel-h">ORDERS</div>
+    <div id="acctp-orders" className="ords">
+      <h2 className="ords-h">Orders</h2>
       {invoices.length === 0 ? (
-        <div className="ord-empty">
+        <div className="ord ord-empty">
           <div className="art">
             <TierBrick level={0} size={64} style={{ transform: 'rotate(-8deg)' }} />
             <TierBrick level={1} size={82} />
@@ -453,8 +479,8 @@ export function OrdersPanel({ orders, joy, navigate }) {
           </div>
           <p>You haven’t made any orders yet. When you make an order it’ll show up here.</p>
           <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-            <button className="sq-btn" onClick={() => navigate('/products')}>Shop all toys</button>
-            <button className="sq-btn" onClick={() => navigate('/new-arrivals')}>New arrivals</button>
+            <button className="od-btn" onClick={() => navigate('/products')}>Shop all toys</button>
+            <button className="od-btn line" onClick={() => navigate('/new-arrivals')}>New arrivals</button>
           </div>
         </div>
       ) : invoices.map(inv => {
@@ -462,64 +488,89 @@ export function OrdersPanel({ orders, joy, navigate }) {
         const cancelled = live.length === 0
         const status = cancelled ? 'cancelled' : live.reduce((lo, r) => (stepOf(r.status) < stepOf(lo) ? r.status : lo), live[0].status)
         const step = stepOf(status)
-        const total = live.reduce((s, r) => s + netOf(r), 0)
-        const off = live.reduce((s, r) => s + num(r.discount), 0)
+        // A cancelled order still shows what it was for
+        const counted = cancelled ? inv.rows : live
+        const total = counted.reduce((s, r) => s + netOf(r), 0)
+        const off = counted.reduce((s, r) => s + num(r.discount), 0)
         const pts = earned(inv.invoice)
         const ptsNow = pts.reduce((s, h) => s + h.points, 0)
-        const isOpen = open === inv.key
-        const head = inv.rows[0]
+        const isOpen = openKey === inv.key
+        const head = live[0] || inv.rows[0]
+        const toys = inv.rows.filter(r => r.product_id)
+        const first = toys[0] || inv.rows[0]
+        const more = toys.length - 1
+        const say = cancelled ? CANCELLED_SAY
+          : step === 0 && head.slip_status === 'resend' ? NEW_SLIP_SAY
+          : step === 0 && head.slip_status === 'review' ? CHECKING_SAY : STEP_SAY[step]
+        const paid = head.payment_status === 'paid' ? 'Paid'
+          : head.slip_status === 'resend' ? 'New slip needed'
+          : head.slip_status === 'review' ? 'Checking your transfer' : 'Not paid yet'
+        const bodyId = `ord-${inv.key}`
         return (
           <div key={inv.key} className={'ord' + (isOpen ? ' open' : '')}>
-            <button className="ord-head" onClick={() => setOpen(isOpen ? null : inv.key)}>
-              <div style={{ minWidth: 0 }}>
-                <b>{inv.invoice || 'Order'}</b>
-                <div className="ord-items">{inv.rows.filter(r => r.product_id).map(r => `${r.product_name} ×${r.qty}`).join(', ')}</div>
-              </div>
-              <div style={{ textAlign: 'right', flexShrink: 0 }}>
+            <button className="ord-head" aria-expanded={isOpen} aria-controls={bodyId} onClick={() => setOpen(isOpen ? null : inv.key)}>
+              <Pic row={first} photo={photoOf(first)} more={more} />
+              <span className="ord-what">
+                <b>{first.product_name}{more > 0 ? ` and ${more} more` : ''}</b>
+                <span>{[inv.invoice, day(inv.date)].filter(Boolean).join(' · ')}</span>
+              </span>
+              <span className="ord-sum">
                 <span className={'ord-st ' + status}>{cancelled ? 'Cancelled' : STEPS[step]}</span>
-                <div className="ord-tot">{money(total)}</div>
-              </div>
-              <ChevronRight size={16} color="#bbb" style={{ transform: isOpen ? 'rotate(90deg)' : 'none', transition: 'transform .15s', flexShrink: 0 }} />
+                <b>{money(total)}</b>
+              </span>
+              <ChevronDown className="ord-chev" size={20} />
             </button>
             {isOpen && (
-              <div className="ord-body">
-                {!cancelled && (
-                  <div className="ord-steps">
-                    {STEPS.map((l, i) => <div key={l} className={i <= step ? 'on' : ''}><i />{l}</div>)}
-                  </div>
-                )}
-                {inv.rows.map(r => {
-                  const mine = r.product_id ? reviewOf(r.product_id) : null
-                  const offer = firstLine.get(r.product_id) === r.id
-                  return (
-                    <React.Fragment key={r.id}>
-                      <div className={'ord-line' + (r.status === 'cancelled' ? ' gone' : '')}>
-                        <span>{r.product_name}{r.qty > 1 ? ` × ${r.qty}` : ''}</span><span>{money(num(r.total_price))}</span>
-                      </div>
-                      {offer && (mine ? (
-                        <div className="rv-done">
-                          <Check size={13} /> {mine.approved ? 'Your review is up — thank you!' : `Review sent — we’ll take a look${reviewPts ? ` and add ${reviewPts} ${club.points_name}` : ''}.`}
-                        </div>
-                      ) : writing === r.id ? (
-                        <ReviewForm row={r} pts={reviewPts} onCancel={() => setWriting(null)}
-                          onDone={() => { setWriting(null); loadReviews() }} />
-                      ) : (
-                        <button className="rv-open" onClick={() => setWriting(r.id)}>
-                          <Camera size={14} /> Built it? Review it with a photo{reviewPts ? <b>+{reviewPts} {club.points_name}</b> : null}
-                        </button>
-                      ))}
-                    </React.Fragment>
-                  )
-                })}
-                {off > 0 && <div className="ord-line"><span>Discounts</span><span>−{money(off)}</span></div>}
-                <div className="ord-line tot"><span>Total</span><span>{money(total)}</span></div>
-                <div className="ord-meta">
-                  Ordered {day(inv.date)} · {head.payment_method || 'Payment'} · {head.payment_status === 'paid' ? 'Paid' : head.slip_status === 'resend' ? 'New slip needed' : 'Not paid yet'}
-                  {head.delivery_date ? ` · delivery ${day(head.delivery_date)}${head.delivery_time ? ` ${head.delivery_time}` : ''}` : ''}
+              <div className="ord-body" id={bodyId}>
+                <div className="ord-now">
+                  <img src={say.face} alt="" width="52" height="51" />
+                  <div><b>{say.title}</b><span>{say.text}</span></div>
                 </div>
-                {pts.length > 0 && (
-                  <div className="ord-pts"><Star size={13} /> {ptsNow > 0 ? '+' : ''}{ptsNow} {joy.rules.points_name}{pts.some(h => h.status === 'pending') ? ` — arrive ${day(pts[0].available_at)}` : ''}</div>
+                {!cancelled && (
+                  <ol className="ord-steps">
+                    {STEPS.map((l, i) => (
+                      <li key={l} className={i <= step ? 'on' : ''} aria-current={i === step ? 'step' : undefined}>
+                        <i>{i <= step ? <Check size={14} strokeWidth={3} /> : i + 1}</i>{l}
+                      </li>
+                    ))}
+                  </ol>
                 )}
+                <div className="ord-cols">
+                  <div className="ord-lines">
+                    {inv.rows.map(r => {
+                      const mine = r.product_id ? reviewOf(r.product_id) : null
+                      const offer = firstLine.get(r.product_id) === r.id
+                      return (
+                        <React.Fragment key={r.id}>
+                          <div className={'ord-line' + (r.status === 'cancelled' && !cancelled ? ' gone' : '')}>
+                            <Pic row={r} photo={photoOf(r)} />
+                            <div><b>{r.product_name}</b>{r.product_id && <span>Qty {r.qty}</span>}</div>
+                            <span className="ord-price">{money(num(r.total_price))}</span>
+                          </div>
+                          {offer && (mine ? (
+                            <div className="rv-done">
+                              <Check size={13} /> {mine.approved ? 'Your review is up — thank you!' : `Review sent — we’ll take a look${reviewPts ? ` and add ${reviewPts} ${club.points_name}` : ''}.`}
+                            </div>
+                          ) : writing === r.id ? (
+                            <ReviewForm row={r} pts={reviewPts} onCancel={() => setWriting(null)}
+                              onDone={() => { setWriting(null); loadReviews() }} />
+                          ) : (
+                            <button className="rv-open" onClick={() => setWriting(r.id)}>
+                              <Camera size={14} /> Built it? Review it with a photo{reviewPts ? <b>+{reviewPts} {club.points_name}</b> : null}
+                            </button>
+                          ))}
+                        </React.Fragment>
+                      )
+                    })}
+                  </div>
+                  <dl className="ord-facts">
+                    <div><dt>Payment</dt><dd>{head.payment_method || 'Payment'}{!cancelled && <span className={paid === 'Paid' ? 'ok' : ''}>{paid}</span>}</dd></div>
+                    {head.delivery_date && <div><dt>Delivery</dt><dd>{day(head.delivery_date)}{head.delivery_time ? `, ${head.delivery_time}` : ''}</dd></div>}
+                    {off > 0 && <div><dt>Discounts</dt><dd>−{money(off)}</dd></div>}
+                    {pts.length > 0 && <div><dt>{joy.rules.points_name}</dt><dd>{ptsNow > 0 ? '+' : ''}{ptsNow}{pts.some(h => h.status === 'pending') && <span>Arrive {day(pts[0].available_at)}</span>}</dd></div>}
+                    <div className="tot"><dt>Total</dt><dd>{money(total)}</dd></div>
+                  </dl>
+                </div>
               </div>
             )}
           </div>
@@ -790,12 +841,9 @@ export const ACCOUNT_CSS = `
   .sq-btn.ghost{ background:#fff; color:#111; border-color:#ccc; }
   .sq-btn.wide{ width:100%; padding:14px; }
   /* main account page: lower cards */
-  .acctp-lower .acctp-panel, .acctp-lower .acctp-row{ background:#f4f4f2; border:none; border-radius:0; }
-  .acctp-lower .acctp-panel{ padding:30px 32px; }
-  .acctp-lower .acctp-row{ padding:30px 32px; }
-  @media(hover:hover){ .acctp-lower .acctp-row:hover{ background:#eeeeeb; } }
-  .acctp-lower .acctp-panel-h, .acctp-lower .acctp-row .t{ font-size:16px; font-weight:900; text-transform:uppercase; letter-spacing:0; color:#0d1b2a; transform:scaleY(1.12); transform-origin:left; }
-  .acctp-lower .ord{ border-bottom-color:#e4e1db; }
+  .acctp-lower .acctp-row{ background:#fff; border:none; border-radius:24px; padding:24px 28px; }
+  .acctp-lower .acctp-row .t{ font-size:16px; font-weight:700; letter-spacing:0; }
+  .acctp-lower .acctp-row .s{ font-size:13.5px; line-height:1.5; color:#80635c; }
   .rv-open{ display:flex; align-items:center; gap:7px; width:100%; margin:2px 0 10px; padding:10px 12px; background:#fff; border:1px dashed #cfc6b8; font:inherit; font-size:12.5px; font-weight:600; color:#0d1b2a; cursor:pointer; text-align:left; transition:border-color .15s, background .15s; }
   .rv-open:hover{ border-color:#0d1b2a; background:#fbfaf7; }
   .rv-open b{ margin-left:auto; font-size:11.5px; color:#1D9E75; white-space:nowrap; }
@@ -813,14 +861,15 @@ export const ACCOUNT_CSS = `
   .rv-btns{ display:flex; gap:8px; margin-top:8px; }
   .sq-btn.ghost{ background:#fff; color:#111; }
   .ov-two.one{ grid-template-columns:1fr; max-width:560px; margin-left:auto; margin-right:auto; }
-  .ord-empty{ text-align:center; padding:30px 10px 10px; }
+  .ord-empty{ text-align:center; padding:34px 20px; }
   .ord-empty .art{ display:flex; justify-content:center; align-items:flex-end; gap:0; margin-bottom:18px; }
   .ord-empty p{ font-size:13px; color:#555; max-width:260px; margin:0 auto 18px; line-height:1.5; }
-  .acc-card{ background:#f4f4f2; padding:30px 32px; }
-  .acc-card-h{ font-size:16px; font-weight:900; text-transform:uppercase; color:#0d1b2a; transform:scaleY(1.12); transform-origin:left; }
-  .acc-link{ width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px; background:#f4f4f2; border:none; padding:30px 32px; cursor:pointer; text-align:left; font-family:inherit; }
-  @media(hover:hover){ .acc-link:hover{ background:#eeeeeb; } }
-  .acc-link .s{ font-size:12.5px; color:#555; margin-top:8px; }
+  .acc-card-h{ font-size:16px; font-weight:700; color:#3D1414; }
+  .acc-link{ width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px; background:#fff; border:none; border-radius:24px; padding:24px 28px; cursor:pointer; text-align:left; font-family:inherit; color:#A94A4A; }
+  .acc-link:focus-visible, .acctp-lower .acctp-row:focus-visible{ outline:3px solid #F08C84; outline-offset:2px; }
+  .acc-link .s{ font-size:13.5px; line-height:1.5; color:#80635c; margin-top:2px; }
+  .acc-link > svg, .acctp-lower .acctp-row > svg{ flex:none; }
+  @media(min-width:881px){ .acc-lbl{ display:block; margin:0 0 2px; font-size:24px; font-weight:800; letter-spacing:-.02em; color:#7E3434; } }
   .acc-col{ display:flex; flex-direction:column; gap:14px; }
   .acc-m{ display:none !important; }
   @media(max-width:880px){
@@ -829,7 +878,7 @@ export const ACCOUNT_CSS = `
     .acctp-lower{ background:#fff; padding:0 0 40px !important; gap:0 !important; max-width:none !important; }
     /* phones: one plain list, the same as the Rewards / Points rows above it */
     .acc-col{ gap:0; margin:0; }
-    .acc-col .acc-link, .acc-col .acctp-row{ background:#fff !important; padding:24px 28px !important; border-bottom:1px solid #f0eeea; box-shadow:none !important; }
+    .acc-col .acc-link, .acc-col .acctp-row{ background:#fff !important; border-radius:0; padding:24px 28px !important; border-bottom:1px solid #f0eeea; box-shadow:none !important; }
     .acc-col .acc-link .s, .acc-col .acctp-row .s{ display:none; }
     .acc-col .acc-card-h, .acc-col .acctp-row .t{ font-size:16px !important; font-weight:600 !important; text-transform:none !important; transform:none !important; letter-spacing:0 !important; color:#111; }
     .acc-col .acctp-row .t{ color:#E24B4A !important; }
@@ -909,25 +958,67 @@ export const ACCOUNT_CSS = `
   .joy-shots img{ width:100%; height:100%; object-fit:cover; }
   .joy-shots span{ position:absolute; left:0; right:0; bottom:0; font-size:9.5px; font-weight:700; text-align:center; color:#fff; background:rgba(0,0,0,.55); padding:2px; }
   .joy-shots span.approved{ background:rgba(29,158,117,.85); }
-  .ord{ border-bottom:1px solid #f2ede4; }
-  .ord-head{ width:100%; display:flex; gap:12px; align-items:center; justify-content:space-between; padding:14px 0; background:none; border:none; cursor:pointer; text-align:left; font-family:inherit; }
-  .ord-head b{ font-size:14px; }
-  .ord-items{ font-size:12.5px; color:#77706a; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .ord-st{ font-size:11px; font-weight:700; padding:3px 9px; border-radius:99px; background:#fdf3e2; color:#b8740a; }
-  .ord-st.delivered{ background:#e6f6ef; color:#1D9E75; } .ord-st.transit{ background:#e3eefc; color:#1565c0; } .ord-st.cancelled{ background:#fdecec; color:#c62828; }
-  .ord-tot{ font-size:13px; font-weight:700; margin-top:4px; }
-  .ord-body{ padding:0 0 16px; }
-  .ord-steps{ display:grid; grid-template-columns:repeat(4,1fr); margin:4px 0 14px; }
-  .ord-steps div{ font-size:11px; color:#b5ab9c; text-align:center; position:relative; padding-top:16px; }
-  .ord-steps i{ position:absolute; top:3px; left:50%; width:10px; height:10px; margin-left:-5px; border-radius:50%; background:#e6dfd3; }
-  .ord-steps div::before{ content:''; position:absolute; top:7px; left:-50%; width:100%; height:2px; background:#e6dfd3; }
-  .ord-steps div:first-child::before{ display:none; }
-  .ord-steps div.on{ color:#0d1b2a; font-weight:700; } .ord-steps div.on i, .ord-steps div.on::before{ background:#1D9E75; }
-  .ord-line{ display:flex; justify-content:space-between; font-size:13px; padding:4px 0; color:#444; }
-  .ord-line.gone{ text-decoration:line-through; color:#bbb; }
-  .ord-line.tot{ font-weight:800; border-top:1px solid #f0ebe3; margin-top:4px; padding-top:8px; }
-  .ord-meta{ font-size:12px; color:#9a8f80; margin-top:8px; }
-  .ord-pts{ display:inline-flex; gap:6px; align-items:center; margin-top:8px; font-size:12.5px; font-weight:700; color:#b8740a; }
+  .ords{ container-type:inline-size; color:#3D1414; }
+  .ords-h{ margin:0 0 16px; font-size:24px; font-weight:800; letter-spacing:-.02em; color:#7E3434; }
+  .subp .ords-h{ display:none; }
+  .ord{ background:#fff; border-radius:24px; margin-bottom:14px; }
+  .ord-head{ width:100%; display:grid; grid-template-columns:76px minmax(0,1fr) auto 20px; gap:18px; align-items:center; padding:20px 24px; background:none; border:none; border-radius:24px; cursor:pointer; text-align:left; font-family:inherit; color:inherit; }
+  .ord-head:focus-visible, .ord .rv-open:focus-visible{ outline:3px solid #F08C84; outline-offset:2px; }
+  .ord-pic{ position:relative; width:76px; height:76px; border-radius:14px; background:#FAF6EE; display:flex; align-items:center; justify-content:center; color:#A94A4A; }
+  .ord-pic > img, .ord-pic > div{ width:100%; height:100%; box-sizing:border-box; padding:7px; border-radius:14px; object-fit:contain; mix-blend-mode:multiply; }
+  .ord-pic em{ position:absolute; right:-6px; bottom:-6px; min-width:26px; height:26px; box-sizing:border-box; padding:0 6px; border-radius:99px; background:#7E3434; color:#FFF1DA; font-size:12px; font-weight:700; font-style:normal; line-height:26px; text-align:center; }
+  .ord-what{ display:grid; gap:3px; min-width:0; }
+  .ord-what b{ font-size:16px; font-weight:700; line-height:1.35; overflow-wrap:anywhere; }
+  .ord-what > span{ font-size:13.5px; color:#80635c; }
+  .ord-sum{ display:grid; gap:7px; justify-items:end; }
+  .ord-sum b{ font-size:16px; font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .ord-st{ font-size:12.5px; font-weight:600; padding:5px 12px; border-radius:99px; background:#FFF1DA; color:#7E3434; white-space:nowrap; }
+  .ord-st.transit{ background:#FFE16B; color:#3D1414; } .ord-st.delivered{ background:#e6f4ea; color:#1c6b3a; } .ord-st.cancelled{ background:#f1ece6; color:#6b5650; }
+  .ord-chev{ color:#A94A4A; transition:transform .2s; }
+  .ord.open .ord-chev{ transform:rotate(180deg); }
+  .ord-body{ padding:4px 24px 26px; animation:bnjFade .25s ease both; }
+  .ord-now{ display:flex; align-items:center; gap:16px; background:#FFF1DA; border-radius:16px; padding:14px 18px; }
+  .ord-now img{ flex:none; width:52px; height:auto; }
+  .ord-now div{ display:grid; gap:1px; }
+  .ord-now b{ font-size:16px; font-weight:700; color:#7E3434; }
+  .ord-now span{ font-size:14px; line-height:1.5; color:#5f4540; }
+  .ord-steps{ list-style:none; margin:26px 0 0; padding:0; display:grid; grid-template-columns:repeat(4,1fr); }
+  .ord-steps li{ position:relative; display:grid; justify-items:center; align-content:start; gap:8px; font-size:13px; line-height:1.3; text-align:center; color:#80635c; }
+  .ord-steps i{ position:relative; width:30px; height:30px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:#f3e6d6; color:#7E3434; font-style:normal; font-size:13px; font-weight:700; }
+  .ord-steps li:not(:first-child)::before{ content:''; position:absolute; top:14px; right:calc(50% + 15px); width:calc(100% - 30px); height:2px; background:#ecdccb; }
+  .ord-steps li.on{ color:#3D1414; font-weight:600; }
+  .ord-steps li.on i{ background:#A94A4A; color:#FFF1DA; }
+  .ord-steps li.on:not(:first-child)::before{ background:#A94A4A; }
+  .ord-cols{ display:grid; gap:20px; margin-top:26px; padding-top:22px; border-top:1px solid #f0e6da; }
+  .ord-lines{ display:grid; gap:14px; align-content:start; }
+  .ord-line{ display:grid; grid-template-columns:76px minmax(0,1fr) auto; gap:16px; align-items:center; font-size:14.5px; }
+  .ord-line > div{ display:grid; gap:2px; }
+  .ord-line b{ font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
+  .ord-line > div > span{ font-size:13.5px; color:#80635c; }
+  .ord-price{ font-weight:600; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .ord-line.gone{ opacity:.5; } .ord-line.gone b, .ord-line.gone .ord-price{ text-decoration:line-through; }
+  .ord-facts{ margin:0; display:grid; gap:12px; align-content:start; font-size:14px; }
+  .ord-facts > div{ display:flex; justify-content:space-between; gap:18px; }
+  .ord-facts dt{ color:#80635c; }
+  .ord-facts dd{ margin:0; text-align:right; font-weight:600; font-variant-numeric:tabular-nums; }
+  .ord-facts dd span{ display:block; margin-top:2px; font-size:13px; font-weight:500; color:#80635c; } .ord-facts dd span.ok{ color:#1c6b3a; }
+  .ord-facts .tot{ align-items:baseline; padding-top:14px; border-top:1px solid #f0e6da; }
+  .ord-facts .tot dt{ font-size:16px; font-weight:700; color:#3D1414; }
+  .ord-facts .tot dd{ font-size:22px; font-weight:800; letter-spacing:-.02em; color:#7E3434; }
+  .ord .rv-open, .ord .rv-form{ border-radius:14px; margin:0; } .ord .rv-open{ min-height:44px; } .ord .rv-done{ margin:0; }
+  @container (min-width:680px){
+    .ord-cols{ grid-template-columns:minmax(0,1fr) 300px; gap:48px; }
+  }
+  @container (max-width:479px){
+    .ord{ border-radius:20px; }
+    .ord-head{ grid-template-columns:60px minmax(0,1fr) 20px; gap:8px 14px; padding:16px; border-radius:20px; }
+    .ord-pic{ width:60px; height:60px; }
+    .ord-chev{ grid-column:3; grid-row:1; }
+    .ord-sum{ grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; padding-top:4px; }
+    .ord-body{ padding:0 16px 20px; }
+    .ord-line{ grid-template-columns:60px minmax(0,1fr) auto; gap:12px; }
+    .ord-steps li{ font-size:12px; }
+  }
   .addr{ display:flex; gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid #f5f1ea; font-size:13px; color:#555; }
   .addr b{ color:#0d1b2a; }
   .addr button{ background:none; border:none; color:#b8740a; cursor:pointer; font-family:inherit; font-size:12.5px; font-weight:600; }

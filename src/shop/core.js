@@ -1440,7 +1440,7 @@ export function ShopStyles() {
       .acctp-mmenu .mm-i{ width:34px; height:34px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; background:rgba(0,0,0,.07); flex-shrink:0; }
       .acctp-mmenu.dark .mm-i{ background:rgba(255,255,255,.16); }
       .acctp-mmenu .mm-i svg{ opacity:1; margin:0; }
-      .acc-lbl{ display:block; padding:26px 28px 8px; color:#0d1b2a; border-bottom:1px solid #f0eeea; }
+      .acc-lbl{ display:block; text-transform:uppercase; padding:26px 28px 8px; color:#0d1b2a; border-bottom:1px solid #f0eeea; }
     }
     .acctp-lower{ max-width:min(2200px, 96%); margin:0 auto; padding:36px 40px 70px; display:grid; grid-template-columns:1.4fr 1fr; gap:26px; align-items:start; }
     @media(max-width:880px){ .acctp-lower{ grid-template-columns:1fr; padding:30px 22px 60px; } }
