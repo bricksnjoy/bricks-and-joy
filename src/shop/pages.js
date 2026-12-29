@@ -8,7 +8,7 @@ import {
 import { printHtml } from '../lib/printWindow'
 import { escapeHtml } from '../lib/escapeHtml'
 import {
-  ArrowLeft, CheckCircle2, Clock, Download, Mail, MessageSquare, Upload, Gift, Truck, ShieldCheck, BatteryCharging, Boxes,
+  ArrowLeft, Check, CheckCircle2, Clock, Download, Mail, MessageSquare, Upload, Gift, Truck, ShieldCheck, BatteryCharging, Boxes,
   Sparkles, ShoppingCart, Trash2, LogOut, Package, ChevronRight, Eye, EyeOff, Heart, Plus, SlidersHorizontal, X, Minus
 } from 'lucide-react'
 import { netOf, sumNet } from '../lib/money'
@@ -1516,51 +1516,102 @@ ${Number(o.discount) > 0 ? `<tr><td class="m">Discount</td><td class="r">−${e(
 
 export function OrderConfirmed() {
   const { lastOrder, navigate, settings } = useShop()
+  const [copied, setCopied] = useState(false)
   useEffect(() => { if (!lastOrder) navigate('/') }, []) // eslint-disable-line
   if (!lastOrder) return null
   const o = lastOrder
-  const { cash, payLater } = o
+  const { cash, payLater, boat } = o
   const biz = { ...DEFAULT_BUSINESS, ...(settings?.business || {}) }
-  const help = [biz.phone, biz.email].filter(Boolean).join(' · ')
-  return (
-    <div className="oc-page">
-      <div className="oc-card">
-        <div className={'oc-icon' + (payLater ? '' : ' wait')}>
-          {payLater ? <CheckCircle2 size={34} strokeWidth={2.2} /> : <Clock size={34} strokeWidth={2.2} />}
-        </div>
-        <h1 className={'oc-title' + (payLater ? '' : ' wait')}>{payLater ? 'Order placed!' : 'Payment under review'}</h1>
-        <p className="oc-sub">
-          {cash
-            ? <>Thank you{o.name ? `, ${String(o.name).split(' ')[0]}` : ''}! Please have <b>{money(o.total)}</b> ready in cash for the delivery. We'll confirm your order shortly.</>
-            : payLater
-            ? <>Thank you{o.name ? `, ${String(o.name).split(' ')[0]}` : ''}! There's nothing to pay now. Please transfer <b>{money(o.total)}</b> when your order arrives. We'll confirm your order shortly.</>
-            : <>Thank you{o.name ? `, ${String(o.name).split(' ')[0]}` : ''}! We've received your order and transfer slip. We'll check the payment and confirm your order within 24 hours.</>}
-        </p>
+  const name = String(o.name || '').trim().split(/\s+/)[0]
+  const goods = (o.lines || []).reduce((t, l) => t + num(l.line), 0)
+  const later = payLater && !cash
+  const tel = String(biz.phone || '').replace(/[^\d+]/g, '')
+  const copyAccount = () => navigator.clipboard?.writeText(BANK.account)
+    .then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800) }, () => {})
 
-        <div className="oc-detail">
-          <div className="oc-row oc-amt"><span>Amount</span><b>{money(o.total)}</b></div>
-          <div className="oc-row"><span>Order number</span><span className="oc-pill">{o.invoice}</span></div>
-          <div className="oc-row"><span>Payment method</span><b>{o.method || (cash ? 'Cash on delivery' : 'Bank transfer')}</b></div>
-          {payLater && !cash && <>
-            <div className="oc-row"><span>Account number</span><b>{BANK.account}</b></div>
-            <div className="oc-row"><span>Account name</span><b>{BANK.name}</b></div>
-          </>}
-          <div className="oc-row"><span>Date</span><b>{prettyDay(o.date)}</b></div>
-          {o.delivery && <div className="oc-row"><span>Delivery</span><b>{o.delivery}</b></div>}
-          <div className="oc-row"><span>Status</span>
-            <span className={'oc-status' + (payLater ? ' ok' : '')}>{payLater ? 'Order received' : 'Payment under review'}</span>
+  const steps = [
+    payLater
+      ? ['Order received', prettyDay(o.date)]
+      : ['Order and transfer slip received', prettyDay(o.date)],
+    payLater
+      ? ['We confirm your order', <>We'll contact you on <b>{o.phone}</b> about the delivery time.</>]
+      : ['We check your payment', 'We confirm your order within 24 hours.'],
+    [boat ? 'We bring it to your boat' : 'We bring it to your door',
+      cash ? <>Please have <b>{money(o.total)}</b> ready in cash.</>
+        : later ? <>Transfer <b>{money(o.total)}</b> when it arrives and show the slip to the delivery team.</>
+        : boat ? 'Before it leaves Malé.' : "We'll be in touch about the delivery time."],
+  ]
+
+  return (
+    <div className="od-page">
+      <div className="od-wrap">
+        <div className="od-main">
+          <img className="od-heart" src="/crema-heart.svg" alt="" width="72" height="70" />
+          <h1 className="od-title">{payLater ? 'Your order is in.' : "We're checking your payment."}</h1>
+          <p className="od-sub">
+            Thank you{name ? `, ${name}` : ''}! {payLater ? "There's nothing to pay now." : 'Your order is saved.'}{' '}
+            The details are on their way to <b>{o.email || o.phone}</b>.
+          </p>
+
+          <h2 className="od-h2">What happens next</h2>
+          <ol className="od-steps">
+            {steps.map(([t, d], i) => (
+              <li key={t} className={i === 0 ? 'done' : i === 1 ? 'now' : ''}>
+                <span className="od-dot">{i === 0 ? <Check size={15} strokeWidth={3} /> : i + 1}</span>
+                <div><b>{t}</b><span>{d}</span></div>
+              </li>
+            ))}
+          </ol>
+
+          {later && (
+            <div className="od-bank">
+              <div><span>BML · {BANK.name}</span><b>{BANK.account}</b></div>
+              <button type="button" onClick={copyAccount} aria-live="polite">{copied ? 'Copied' : 'Copy number'}</button>
+            </div>
+          )}
+
+          <div className="od-btns">
+            <button className="od-btn" onClick={() => navigate('/products')}>Keep shopping</button>
+            <button className="od-btn line" onClick={() => printHtml(receiptHtml(o, biz), { closeAfter: false })}><Download size={17} /> Download receipt</button>
           </div>
         </div>
 
-        <div className="oc-sent">
-          {o.email
-            ? <><Mail size={15} /> Confirmation sent to <b>{o.email}</b></>
-            : <><MessageSquare size={15} /> Confirmation sent by SMS to <b>{o.phone}</b></>}
-        </div>
+        <aside className="od-card">
+          <div className="od-top">
+            <div><span>Order number</span><b>{o.invoice}</b></div>
+            <span className={'od-chip' + (payLater ? '' : ' wait')}>{payLater ? 'Order received' : 'Payment under review'}</span>
+          </div>
+          <div className="od-lines">
+            {(o.lines || []).map((l, i) => (
+              <div key={i} className="od-line">
+                {l.wrap
+                  ? <span className="od-pic wrap"><Gift size={24} strokeWidth={1.6} /></span>
+                  : <ProductImage className="od-pic" src={l.photo} name={l.name} size={320} />}
+                <div><b>{l.name}</b>{!l.wrap && <span>Qty {Number(l.qty) || 1}</span>}</div>
+                <span className="od-price">{money(l.line)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="od-sums">
+            {Number(o.discount) > 0 && <>
+              <div><span>Subtotal</span><span>{money(goods)}</span></div>
+              <div><span>Discount</span><span>−{money(o.discount)}</span></div>
+            </>}
+            <div><span>Delivery</span><span>Free</span></div>
+            <div className="od-total"><span>Total</span><span>{money(o.total)}</span></div>
+          </div>
+          <dl className="od-facts">
+            <div><dt>Deliver to</dt><dd>{o.place || o.delivery}{boat && o.boatName ? <><br />Boat: {o.boatName}</> : null}</dd></div>
+            <div><dt>Payment</dt><dd>{o.method || (cash ? 'Cash on delivery' : 'Bank transfer')}</dd></div>
+          </dl>
+        </aside>
 
-        <button className="oc-btn" onClick={() => printHtml(receiptHtml(o, biz), { closeAfter: false })}><Download size={16} /> Download receipt</button>
-        <button className="oc-btn2" onClick={() => navigate('/')}><ArrowLeft size={16} /> Return to store</button>
-        {help && <div className="oc-help">Need help? Contact us at {help}</div>}
+        {(biz.phone || biz.email) && (
+          <p className="od-help">Need help with this order?{' '}
+            {biz.phone && <a href={`tel:${tel}`}>{biz.phone}</a>}{biz.phone && biz.email && ' or '}
+            {biz.email && <a href={`mailto:${biz.email}`}>{biz.email}</a>}
+          </p>
+        )}
       </div>
     </div>
   )

@@ -1638,7 +1638,71 @@ export function ShopStyles() {
       .co-left-in, .co-right-in{ max-width:560px; padding:28px 20px 40px; position:static; }
     }
 
-    /* ── Order confirmed / slip upload ─────────────────────────────── */
+    /* ── Order placed ──────────────────────────────────────────────── */
+    .od-page{ flex:1; background:#FAF6EE; color:#3D1414; padding:64px 24px 80px; }
+    .od-wrap{ max-width:1080px; margin:0 auto; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,440px); column-gap:72px; align-items:start; }
+    .od-main, .od-card{ animation:ocIn .35s ease-out both; }
+    .od-heart{ display:block; width:72px; height:auto; margin:0 0 22px -3px; }
+    .od-title{ margin:0; font-size:clamp(34px, 4.4vw, 52px); font-weight:800; line-height:1.08; letter-spacing:-0.03em; color:#7E3434; text-wrap:balance; }
+    .od-sub{ margin:16px 0 0; max-width:46ch; font-size:16px; line-height:1.65; color:#5f4540; overflow-wrap:anywhere; }
+    .od-sub b, .od-steps b{ color:#3D1414; font-weight:600; }
+    .od-h2{ margin:40px 0 18px; font-size:17px; font-weight:700; }
+    .od-steps{ list-style:none; margin:0; padding:0; }
+    .od-steps li{ position:relative; display:flex; gap:16px; padding-bottom:24px; }
+    .od-steps li:last-child{ padding-bottom:0; }
+    .od-steps li:not(:last-child)::before{ content:''; position:absolute; left:15px; top:32px; bottom:0; width:2px; background:#ecdccb; }
+    .od-steps li.done:not(:last-child)::before{ background:#A94A4A; }
+    .od-dot{ flex:none; width:32px; height:32px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:700; background:#f3e6d6; color:#7E3434; }
+    .od-steps .done .od-dot{ background:#A94A4A; color:#FFF1DA; }
+    .od-steps .now .od-dot{ background:#FAF6EE; box-shadow:inset 0 0 0 2px #A94A4A; }
+    .od-steps li > div{ display:grid; gap:2px; padding-top:4px; font-size:15px; line-height:1.55; }
+    .od-steps li > div > span{ font-size:14.5px; color:#5f4540; }
+    .od-bank{ margin-top:28px; display:flex; align-items:center; justify-content:space-between; gap:16px; background:#FFF1DA; border-radius:16px; padding:16px 16px 16px 20px; }
+    .od-bank > div{ display:grid; gap:2px; min-width:0; }
+    .od-bank span{ font-size:13px; color:#7E3434; }
+    .od-bank b{ font-size:20px; font-weight:700; letter-spacing:.02em; font-variant-numeric:tabular-nums; }
+    .od-bank button{ flex:none; min-width:116px; min-height:44px; border:none; border-radius:99px; background:#7E3434; color:#FFF1DA; font-size:14px; font-weight:600; padding:0 18px; cursor:pointer; }
+    .od-bank button:hover{ background:#6a2a2a; }
+    .od-btns{ display:flex; flex-wrap:wrap; gap:12px; margin-top:32px; }
+    .od-btn{ display:inline-flex; align-items:center; justify-content:center; gap:9px; min-height:50px; padding:0 28px; border-radius:99px; border:2px solid #A94A4A; background:#A94A4A; color:#fff; font-size:15px; font-weight:700; cursor:pointer; transition:background .15s, color .15s; }
+    .od-btn:hover{ background:#7E3434; border-color:#7E3434; }
+    .od-btn.line{ background:transparent; color:#7E3434; border-color:#dcc3b4; }
+    .od-btn.line:hover{ background:#FFF1DA; }
+    .od-page button:focus-visible, .od-page a:focus-visible{ outline:3px solid #F08C84; outline-offset:2px; }
+    .od-card{ background:#fff; border-radius:24px; padding:26px 28px; }
+    .od-top{ display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:20px; }
+    .od-top > div{ display:grid; }
+    .od-top div span, .od-facts dt{ font-size:13px; color:#80635c; }
+    .od-top b{ font-size:18px; font-weight:700; }
+    .od-chip{ font-size:12.5px; font-weight:600; padding:6px 12px; border-radius:99px; background:#e6f4ea; color:#1c6b3a; white-space:nowrap; }
+    .od-chip.wait{ background:#FFE16B; color:#3D1414; }
+    .od-lines{ display:grid; gap:14px; padding-bottom:20px; }
+    .od-line{ display:grid; grid-template-columns:76px 1fr auto; align-items:center; gap:16px; font-size:14.5px; }
+    .od-line > div:not(.od-pic){ display:grid; gap:2px; min-width:0; }
+    .od-line b{ font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
+    .od-line > div > span{ font-size:13.5px; color:#80635c; }
+    .od-pic{ width:76px; height:76px; border-radius:14px; background:#FAF6EE; padding:7px; object-fit:contain; }
+    .od-pic.wrap{ display:flex; align-items:center; justify-content:center; color:#A94A4A; }
+    .od-price{ font-weight:600; white-space:nowrap; }
+    .od-sums{ display:grid; gap:9px; padding:18px 0; border-top:1px solid #f0e6da; font-size:14.5px; font-variant-numeric:tabular-nums; }
+    .od-sums > div{ display:flex; justify-content:space-between; gap:12px; color:#5f4540; }
+    .od-sums .od-total{ align-items:baseline; font-size:16px; font-weight:700; color:#3D1414; }
+    .od-total span:last-child{ font-size:24px; font-weight:800; letter-spacing:-0.02em; color:#7E3434; }
+    .od-facts{ margin:0; padding-top:18px; border-top:1px solid #f0e6da; display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+    .od-facts dd{ margin:3px 0 0; font-size:14px; font-weight:500; line-height:1.5; overflow-wrap:anywhere; }
+    .od-help{ grid-column:1 / -1; margin:48px 0 0; font-size:14px; color:#80635c; }
+    .od-help a{ color:#7E3434 !important; font-weight:600; text-underline-offset:3px; }
+    @media(max-width:900px){
+      .od-page{ padding:32px 18px 56px; }
+      .od-wrap{ grid-template-columns:minmax(0,1fr); row-gap:32px; }
+      .od-heart{ width:58px; margin-bottom:16px; }
+      .od-card{ padding:22px 20px; border-radius:20px; }
+      .od-help{ margin-top:0; }
+      .od-btn{ flex:1 1 100%; }
+    }
+    @media(prefers-reduced-motion:reduce){ .od-main, .od-card{ animation:none; } }
+
+    /* ── Slip upload ─────────────────────────────── */
     .oc-page{ min-height:calc(100vh - 140px); display:flex; align-items:center; justify-content:center; padding:36px 18px; background:#f8f7f4; }
     .oc-card{ width:100%; max-width:480px; background:#fff; border:1px solid #ebe7e0; border-radius:16px; padding:36px 32px 28px; text-align:center;
       box-shadow:0 10px 30px -18px rgba(60,40,10,0.25); animation:ocIn .35s ease-out both; }
