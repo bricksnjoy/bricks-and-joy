@@ -22,12 +22,23 @@ net.setDefaultAutoSelectFamilyAttemptTimeout?.(3000)
 // Failures before anything was sent, so trying again cannot post twice
 const NEVER_SENT = new Set(['ETIMEDOUT', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'EAI_AGAIN', 'ENOTFOUND', 'UND_ERR_CONNECT_TIMEOUT'])
 
+// A picture goes up as a file, the rest as fields beside it
+function form(body) {
+  const f = new FormData()
+  for (const [k, v] of Object.entries(body)) {
+    if (v == null) continue
+    if (k === 'photo') f.append(k, new Blob([v], { type: 'image/jpeg' }), 'order.jpg')
+    else f.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v))
+  }
+  return f
+}
+
 /** One call to Telegram. Never throws; the token never reaches a log. */
 async function call(token, method, body = {}, again = true) {
   try {
     const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(15_000),
+      method: 'POST', ...(body.photo ? { body: form(body) } : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(body.photo ? 30_000 : 15_000),
     })
     const r = await res.json().catch(() => ({}))
     if (r.ok) return { ok: true, result: r.result }
@@ -182,15 +193,35 @@ async function disconnect() {
 
 const unreadable = r => !r.ok && r.code === 400 && /entit|parse|utf-?8|too long/i.test(r.error)
 const bare = html => html.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
-  .toWellFormed().slice(0, 4000).toWellFormed()
+  .toWellFormed()
+const cut = (s, most) => s.slice(0, most).toWellFormed()
+
+// Telegram takes 1,024 characters under a picture. The status lines grow as an
+// order moves on, so a message starts well below that.
+const UNDER_PICTURE = 1024
+const ROOM = 800
 
 /** Post in the group, in its topic if one is chosen. `skipped` when no group is
- *  set up, `general` when the topic is gone or closed and it went there instead. */
-async function post(html) {
+ *  set up, `general` when the topic is gone or closed and it went there instead.
+ *  With `photo` (a JPEG) the text goes under the picture; a text too long for
+ *  that follows it as its own message. `picture` says which it was. */
+async function post(html, photo) {
+  if (photo) {
+    const fits = bare(html).length <= ROOM
+    const r = await deliver(fits ? html : null, photo)
+    // Away or busy: the whole thing is tried again later. Anything else is about
+    // the picture (the group may not allow them), and the order matters more.
+    if (fits && (r.ok || r.skipped || [0, 401, 403, 404, 429].includes(r.code) || r.code >= 500)) return { ...r, picture: true }
+    if (!r.ok) console.warn('[telegram] order picture not posted:', r.error)
+  }
+  return deliver(html)
+}
+
+async function deliver(html, photo) {
   const b = await load()
   if (!b?.chat_id) return { ok: false, skipped: true, error: 'No group is connected yet' }
-  let look = { text: html, parse_mode: 'HTML' }
-  const send = topic => inGroup(b, 'sendMessage', { ...look, link_preview_options: { is_disabled: true }, ...(topic ? { message_thread_id: topic } : {}) })
+  let look = photo ? { photo, ...(html ? { caption: html, parse_mode: 'HTML' } : {}) } : { text: html, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }
+  const send = topic => inGroup(b, photo ? 'sendPhoto' : 'sendMessage', { ...look, ...(topic ? { message_thread_id: topic } : {}) })
   let r = await send(b.topic_id)
   if (!r.ok && r.code === 429) {
     await new Promise(done => setTimeout(done, Math.min(Number(r.parameters.retry_after) || 5, 60) * 1000))
@@ -198,9 +229,9 @@ async function post(html) {
   }
   // Nor because of something a customer typed: then it goes without the bold
   let refused = null
-  if (unreadable(r)) {
+  if (html && unreadable(r)) {
     refused = r.error
-    look = { text: bare(html) }
+    look = photo ? { photo, caption: cut(bare(html), UNDER_PICTURE) } : { text: cut(bare(html), 4000), link_preview_options: { is_disabled: true } }
     r = await send(b.topic_id)
   }
   // An order must never go missing because somebody deleted a topic
@@ -213,12 +244,14 @@ async function post(html) {
 }
 
 /** Change a message the bot posted. Nobody is notified of an edit. */
-async function edit(chatId, messageId, html) {
+async function edit(chatId, messageId, html, picture) {
   const b = await load()
   if (!b) return { ok: false, skipped: true }
-  const change = look => call(b.token, 'editMessageText', { chat_id: chatId, message_id: messageId, ...look, link_preview_options: { is_disabled: true } })
-  let r = await change({ text: html, parse_mode: 'HTML' })
-  if (unreadable(r)) r = await change({ text: bare(html) })
+  const change = (text, how) => call(b.token, picture ? 'editMessageCaption' : 'editMessageText', {
+    chat_id: chatId, message_id: messageId, ...how, ...(picture ? { caption: text } : { text, link_preview_options: { is_disabled: true } }),
+  })
+  let r = await change(html, { parse_mode: 'HTML' })
+  if (unreadable(r)) r = await change(cut(bare(html), picture ? UNDER_PICTURE : 4000))
   if (r.ok || /not modified/i.test(r.error)) return { ok: true }
   return { ok: false, code: r.code, error: r.error, retryAfter: Number(r.parameters.retry_after) || 0 }
 }

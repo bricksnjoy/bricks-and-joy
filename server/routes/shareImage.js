@@ -64,4 +64,4 @@ async function image(req, res) {
   }
 }
 
-module.exports = { image, shareUrl, WIDTH, HEIGHT }
+module.exports = { ownKey, read, image, shareUrl, WIDTH, HEIGHT }

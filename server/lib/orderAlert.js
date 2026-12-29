@@ -13,6 +13,7 @@ const db = require('../db')
 const { sendEmail } = require('./mail')
 const telegram = require('./telegram')
 const orderPost = require('./orderPost')
+const { orderPicture } = require('./orderPicture')
 const { SITE, esc, money } = require('./orderMail')
 
 const KEY = 'order_emails'
@@ -81,14 +82,15 @@ ${out.discount > 0 ? `<tr><td style="padding:6px 0;font-size:14px">Discount</td>
   // A line break in a name must not end up in the subject
   const subject = `New order ${out.invoice} — ${money(out.total)} — ${o.name}`.replace(/\s+/g, ' ')
 
-  // For the group. Telegram takes 4,096 characters, so a very long order ends in
+  // For the group. An address says it goes to the door, so only boats are named.
+  // Telegram takes 4,096 characters, so a very long order ends in
   // "and more". The status and payment lines are filled in by lib/orderPost.js.
   const short = v => { const s = String(v).replace(/\s+/g, ' '); return s.length > 250 ? s.slice(0, 249) + '…' : s }
   const toys = out.lines.slice(0, 12)
   const chat = [
     `🛒 <b>New order: ${money(out.total)}</b>`, esc(out.invoice), '',
     orderPost.SLOT,
-    ...facts.filter(([k]) => k !== 'Payment').map(([k, v]) => `<b>${k}:</b> ${esc(short(v))}`), '',
+    ...facts.filter(([k, v]) => k !== 'Payment' && v !== 'To the door').map(([k, v]) => `<b>${k}:</b> ${esc(short(v))}`), '',
     ...toys.map(l => `• ${esc(short(l.name).slice(0, 80))} × ${l.qty} — ${money(l.line)}`),
     ...(out.lines.length > toys.length ? [`…and ${out.lines.length - toys.length} more`] : []),
     ...(out.discount > 0 ? [`Discount: −${money(out.discount)}`] : []),
@@ -110,7 +112,7 @@ async function emailStaff(out, mail) {
 
 async function postToGroup(out, chat) {
   try {
-    await orderPost.send(out.invoice, chat)
+    await orderPost.send(out.invoice, chat, out.lines.map(l => l.photo).filter(Boolean))
   } catch (e) {
     console.warn(`[orderAlert] ${out.invoice} not posted on Telegram:`, e.message)
   }
@@ -137,6 +139,11 @@ async function sendTest() {
   return sendEmail({ to, ...mail, subject: `[Test] ${mail.subject}` })
 }
 
-const postTest = () => telegram.post(`<b>[Test]</b>\n${orderPost.fill(example().chat, [{ status: 'review', payment_status: 'unpaid', payment_method: 'Cash' }])}`)
+// With the picture of a toy from the shop, as a real order would have
+async function postTest() {
+  const { rows } = await db.query('select photo_url from shop_products where photo_url is not null order by id limit 1')
+  const photo = await orderPicture(rows.map(r => r.photo_url)).catch(() => null)
+  return telegram.post(`<b>[Test]</b>\n${orderPost.fill(example().chat, [{ status: 'review', payment_status: 'unpaid', payment_method: 'Cash' }])}`, photo)
+}
 
 module.exports = { notifyStaff, sendTest, postTest }

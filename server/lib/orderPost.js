@@ -8,6 +8,7 @@
 
 const db = require('../db')
 const telegram = require('./telegram')
+const { orderPicture } = require('./orderPicture')
 
 const EVERY_MS = 4000
 const FOLLOW_DAYS = 60
@@ -63,11 +64,11 @@ const TRY_HOURS = 24
 
 /** Post a new order in the group. It is written down first, so a message that
  *  does not get through is tried again (by the sweep below) instead of lost. */
-async function send(invoice, body) {
+async function send(invoice, body, photos = []) {
   // The first try is made right here; the sweep steps in only if that dies
   const { rows: [p] } = await db.query(
-    `insert into telegram_posts (invoice, body, next_try) values ($1, $2, now() + interval '90 seconds')
-     on conflict (invoice) do nothing returning *`, [invoice, body])
+    `insert into telegram_posts (invoice, body, photos, next_try) values ($1, $2, $3, now() + interval '90 seconds')
+     on conflict (invoice) do nothing returning *`, [invoice, body, JSON.stringify(photos)])
   if (p) await deliver(p)
 }
 
@@ -75,11 +76,13 @@ async function deliver(p) {
   let rows, r
   try {
     rows = (await db.query(`select ${COLS} from orders where invoice_number = $1 order by created_at, id`, [p.invoice])).rows
-    r = await telegram.post(fill(p.body, rows))
+    // After two tries with the picture, the order goes without it
+    const photo = p.tries < 2 ? await orderPicture(p.photos).catch(e => { console.warn('[orderPost] no picture:', e.message); return null }) : null
+    r = await telegram.post(fill(p.body, rows), photo)
   } catch (e) { r = { ok: false, error: `The order could not be read (${e.message})` } }
   if (r.ok) {
-    await db.query('update telegram_posts set chat_id = $2, message_id = $3, shown = $4, error = coalesce($5, error) where invoice = $1',
-      [p.invoice, r.chatId, r.messageId, state(rows), r.refused || null])
+    await db.query('update telegram_posts set chat_id = $2, message_id = $3, shown = $4, error = coalesce($5, error), picture = $6 where invoice = $1',
+      [p.invoice, r.chatId, r.messageId, state(rows), r.refused || null, !!r.picture])
     return
   }
   const wait = AGAIN[Math.min(p.tries, AGAIN.length - 1)]
@@ -120,7 +123,7 @@ async function sweep() {
   for (const p of posts) {
     const now = state(p.rows)
     if (now === p.shown) continue
-    const r = await telegram.edit(p.chat_id, p.message_id, fill(p.body, p.rows, true))
+    const r = await telegram.edit(p.chat_id, p.message_id, fill(p.body, p.rows, true), p.picture)
     if (r.skipped) return
     if (r.ok) {
       await db.query('update telegram_posts set shown = $2 where invoice = $1', [p.invoice, now])

@@ -576,6 +576,9 @@ alter table telegram_posts alter column shown drop not null;
 alter table telegram_posts add column if not exists tries int not null default 0;
 alter table telegram_posts add column if not exists next_try timestamptz;
 alter table telegram_posts add column if not exists error text;
+-- The toys' photos, and whether the text sits under a picture (it is edited differently)
+alter table telegram_posts add column if not exists photos jsonb;
+alter table telegram_posts add column if not exists picture boolean not null default false;
 
 -- ── CASH AND CLOSING THE BOOKS ──────────────────────────────────────────────
 -- Cash never touches a bank statement, so without this the money in the drawer
