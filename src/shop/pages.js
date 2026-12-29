@@ -2135,7 +2135,7 @@ function Account() {
         <div className="acc-d"><OrdersPanel orders={orders} joy={joy} navigate={navigate} /></div>
 
         <div className="acc-col">
-          <div className="acc-lbl">ACCOUNT</div>
+          <div className="acc-lbl">Account</div>
           <button className="acc-link acc-m" onClick={() => navigate('/account/orders')}>
             <div><div className="acc-card-h">Orders</div></div>
             <ChevronRight size={18} />

@@ -841,11 +841,9 @@ export const ACCOUNT_CSS = `
   .sq-btn.ghost{ background:#fff; color:#111; border-color:#ccc; }
   .sq-btn.wide{ width:100%; padding:14px; }
   /* main account page: lower cards */
-  .acctp-lower .acctp-panel, .acctp-lower .acctp-row{ background:#f4f4f2; border:none; border-radius:0; }
-  .acctp-lower .acctp-panel{ padding:30px 32px; }
-  .acctp-lower .acctp-row{ padding:30px 32px; }
-  @media(hover:hover){ .acctp-lower .acctp-row:hover{ background:#eeeeeb; } }
-  .acctp-lower .acctp-panel-h, .acctp-lower .acctp-row .t{ font-size:16px; font-weight:900; text-transform:uppercase; letter-spacing:0; color:#0d1b2a; transform:scaleY(1.12); transform-origin:left; }
+  .acctp-lower .acctp-row{ background:#fff; border:none; border-radius:24px; padding:24px 28px; }
+  .acctp-lower .acctp-row .t{ font-size:16px; font-weight:700; letter-spacing:0; }
+  .acctp-lower .acctp-row .s{ font-size:13.5px; line-height:1.5; color:#80635c; }
   .rv-open{ display:flex; align-items:center; gap:7px; width:100%; margin:2px 0 10px; padding:10px 12px; background:#fff; border:1px dashed #cfc6b8; font:inherit; font-size:12.5px; font-weight:600; color:#0d1b2a; cursor:pointer; text-align:left; transition:border-color .15s, background .15s; }
   .rv-open:hover{ border-color:#0d1b2a; background:#fbfaf7; }
   .rv-open b{ margin-left:auto; font-size:11.5px; color:#1D9E75; white-space:nowrap; }
@@ -866,11 +864,12 @@ export const ACCOUNT_CSS = `
   .ord-empty{ text-align:center; padding:34px 20px; }
   .ord-empty .art{ display:flex; justify-content:center; align-items:flex-end; gap:0; margin-bottom:18px; }
   .ord-empty p{ font-size:13px; color:#555; max-width:260px; margin:0 auto 18px; line-height:1.5; }
-  .acc-card{ background:#f4f4f2; padding:30px 32px; }
-  .acc-card-h{ font-size:16px; font-weight:900; text-transform:uppercase; color:#0d1b2a; transform:scaleY(1.12); transform-origin:left; }
-  .acc-link{ width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px; background:#f4f4f2; border:none; padding:30px 32px; cursor:pointer; text-align:left; font-family:inherit; }
-  @media(hover:hover){ .acc-link:hover{ background:#eeeeeb; } }
-  .acc-link .s{ font-size:12.5px; color:#555; margin-top:8px; }
+  .acc-card-h{ font-size:16px; font-weight:700; color:#3D1414; }
+  .acc-link{ width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px; background:#fff; border:none; border-radius:24px; padding:24px 28px; cursor:pointer; text-align:left; font-family:inherit; color:#A94A4A; }
+  .acc-link:focus-visible, .acctp-lower .acctp-row:focus-visible{ outline:3px solid #F08C84; outline-offset:2px; }
+  .acc-link .s{ font-size:13.5px; line-height:1.5; color:#80635c; margin-top:2px; }
+  .acc-link > svg, .acctp-lower .acctp-row > svg{ flex:none; }
+  @media(min-width:881px){ .acc-lbl{ display:block; margin:0 0 2px; font-size:24px; font-weight:800; letter-spacing:-.02em; color:#7E3434; } }
   .acc-col{ display:flex; flex-direction:column; gap:14px; }
   .acc-m{ display:none !important; }
   @media(max-width:880px){
@@ -879,7 +878,7 @@ export const ACCOUNT_CSS = `
     .acctp-lower{ background:#fff; padding:0 0 40px !important; gap:0 !important; max-width:none !important; }
     /* phones: one plain list, the same as the Rewards / Points rows above it */
     .acc-col{ gap:0; margin:0; }
-    .acc-col .acc-link, .acc-col .acctp-row{ background:#fff !important; padding:24px 28px !important; border-bottom:1px solid #f0eeea; box-shadow:none !important; }
+    .acc-col .acc-link, .acc-col .acctp-row{ background:#fff !important; border-radius:0; padding:24px 28px !important; border-bottom:1px solid #f0eeea; box-shadow:none !important; }
     .acc-col .acc-link .s, .acc-col .acctp-row .s{ display:none; }
     .acc-col .acc-card-h, .acc-col .acctp-row .t{ font-size:16px !important; font-weight:600 !important; text-transform:none !important; transform:none !important; letter-spacing:0 !important; color:#111; }
     .acc-col .acctp-row .t{ color:#E24B4A !important; }
