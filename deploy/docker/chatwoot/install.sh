@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Installs Chatwoot, or updates it after the version in docker-compose.yml
-# changes. Safe to run again: the passwords and messages are kept.
+# Installs Chatwoot, or updates it after a change in this folder. Safe to run again: the passwords and messages are kept.
 #
 #   sudo /srv/bricksandjoy/deploy/docker/chatwoot/install.sh
 #
-# The deploy runs it by itself when that version changes (../deploy.sh).
+# The deploy runs it by itself when anything in this folder changes (../deploy.sh).
 #
 # To be reachable, chat.bricksandjoy.com needs a DNS A record pointing at
 # this server. The proxy asks for the certificate by itself once it does.
@@ -72,12 +71,15 @@ step "Database"
 docker compose run --rm -T web bundle exec rails db:chatwoot_prepare
 
 step "Starting"
-docker compose up -d
+# --force-recreate, because compose does not notice an edited file in patches/
+docker compose up -d --force-recreate web worker
 for i in $(seq 1 60); do
 	if docker compose exec -T web wget -qO- http://127.0.0.1:3000/api >/dev/null 2>&1; then
+		cat docker-compose.yml install.sh patches/* | sha256sum >.installed
 		printf '\n\033[32m✓ Chatwoot is running\033[0m\n'
 		echo "  Open https://$HOST/installation/onboarding now and make the first account."
 		echo "  Whoever opens that page first owns the inbox, so do it straight away."
+		echo "  (Already done if this was an update.)"
 		exit 0
 	fi
 	sleep 3

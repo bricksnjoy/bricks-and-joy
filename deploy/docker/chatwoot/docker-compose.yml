@@ -23,6 +23,7 @@ x-app: &app
     INSTALLATION_ENV: docker
   volumes:
     - storage:/app/storage
+    - ./patches/instagram_shared_accounts.rb:/app/config/initializers/zz_instagram_shared_accounts.rb:ro
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
