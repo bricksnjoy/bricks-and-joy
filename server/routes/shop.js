@@ -225,7 +225,7 @@ function readOrder(body) {
     news: b.news === true,
     via,
     island: text(b.island, 40),
-    address: text(b.address, 300),
+    address: text(b.address, 300).replace(/[\s,]+$/, ''),   // the island is added after a comma
     landmark: text(b.landmark, 200),
     boatName: text(b.boatName, 120),
     boatPhone: text(b.boatPhone, 40),

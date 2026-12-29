@@ -1549,8 +1549,7 @@ export function OrderConfirmed() {
           <img className="od-heart" src="/crema-heart.svg" alt="" width="72" height="70" />
           <h1 className="od-title">{payLater ? 'Your order is in.' : "We're checking your payment."}</h1>
           <p className="od-sub">
-            Thank you{name ? `, ${name}` : ''}! {payLater ? "There's nothing to pay now." : 'Your order is saved.'}{' '}
-            The details are on their way to <b>{o.email || o.phone}</b>.
+            Thank you{name ? `, ${name}` : ''}! {payLater ? "There's nothing to pay now." : 'Your order is saved.'}
           </p>
 
           <h2 className="od-h2">What happens next</h2>
