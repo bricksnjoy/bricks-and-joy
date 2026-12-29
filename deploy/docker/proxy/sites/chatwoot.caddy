@@ -1,0 +1,30 @@
+# chat.bricksandjoy.com — Chatwoot, where the team answers customers' messages.
+#
+# Needs a DNS record of its own before Caddy can get its certificate, and
+# answers 502 until deploy/docker/chatwoot/install.sh has been run. Neither
+# affects the other sites.
+#
+# No Content-Security-Policy here: the page is Chatwoot's own, and the shop's
+# list would stop it from working.
+chat.bricksandjoy.com {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+
+	# Photos and voice notes; Chatwoot itself allows up to 40 MB a file
+	request_body {
+		max_size 45MB
+	}
+
+	# Live updates come over a WebSocket, which Caddy passes on by itself
+	reverse_proxy chatwoot-web:3000
+
+	log {
+		output stderr
+	}
+}

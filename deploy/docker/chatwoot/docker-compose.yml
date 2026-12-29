@@ -1,0 +1,93 @@
+# chat.bricksandjoy.com — Chatwoot, the one inbox for customers' messages.
+#
+#   sudo /srv/bricksandjoy/deploy/docker/chatwoot/install.sh
+#
+# It has its own PostgreSQL and Redis, on a network of its own. Nothing here
+# touches the shop's database, and nothing is published to the host: the only
+# way in is the proxy, over "edge".
+#
+# The passwords are in chatwoot.env beside this file, made by install.sh and
+# never in git. Losing that file means losing the way into the database.
+
+name: chatwoot
+
+x-app: &app
+  # A fixed version, so an update only happens when somebody means it: change
+  # the number and run install.sh again.
+  image: chatwoot/chatwoot:v4.21.0-ce
+  restart: unless-stopped
+  env_file: chatwoot.env
+  environment: &app-env
+    NODE_ENV: production
+    RAILS_ENV: production
+    INSTALLATION_ENV: docker
+  volumes:
+    - storage:/app/storage
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  # Caps, so a busy inbox slows itself down and not the shop beside it.
+  mem_limit: 1500m
+  cpus: 1
+  logging: &logging
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  web:
+    <<: *app
+    container_name: chatwoot-web
+    entrypoint: docker/entrypoints/rails.sh
+    command: ["bundle", "exec", "rails", "s", "-p", "3000", "-b", "0.0.0.0"]
+    networks: [inside, edge]
+
+  worker:
+    <<: *app
+    container_name: chatwoot-worker
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+    # Its own way out to Instagram, Facebook and Telegram; not on "edge"
+    networks: [inside]
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: chatwoot-postgres
+    restart: unless-stopped
+    env_file: chatwoot.env
+    environment:
+      POSTGRES_DB: chatwoot_production
+      POSTGRES_USER: postgres
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "chatwoot_production"]
+      interval: 5s
+      retries: 30
+    mem_limit: 768m
+    networks: [inside]
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    container_name: chatwoot-redis
+    restart: unless-stopped
+    env_file: chatwoot.env
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      retries: 30
+    mem_limit: 256m
+    networks: [inside]
+    logging: *logging
+
+networks:
+  inside:
+  edge:
+    external: true
+
+volumes:
+  storage:
+  postgres:
+  redis:
