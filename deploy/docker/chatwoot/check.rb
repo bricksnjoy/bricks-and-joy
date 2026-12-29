@@ -1,4 +1,5 @@
 # Read by check.sh. Every line that is meant to be shown starts with @@.
+$stdout.sync = true
 def say(text) = puts("@@#{text}")
 def ask(path, token, **query)
   r = HTTParty.get("https://graph.facebook.com/#{GlobalConfigService.load('INSTAGRAM_API_VERSION', 'v22.0')}/#{path}",
@@ -55,7 +56,7 @@ Channel::Instagram.find_each do |c|
   say "unsupported: #{bad.size} (#{bad.group_by(&:message_type).transform_values(&:size)}), with text #{bad.count { |m| m.content.present? }}"
   sets = ['is_unsupported,story,attachments,shares{id,name,type,url,link}', 'shares', 'shares{id,name,type,url,link,description,template}', 'attachments{id,mime_type,name,file_url,image_data,video_data,generic_template}']
   sets.each do |f|
-    seen = bad.first(12).map { |m| b, err = ask(m.source_id, c.access_token, fields: f); err || shape(b.except('id')) }.tally
+    seen = bad.first(5).map { |m| b, err = ask(m.source_id, c.access_token, fields: f); err || shape(b.except('id')) }.tally
     seen.each { |s, n| say "  #{f[0, 24]} -> #{n}x #{s[0, 400]}" }
   end
   rows = c.inbox.conversations.map do |v|
