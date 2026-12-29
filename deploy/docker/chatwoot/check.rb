@@ -51,6 +51,7 @@ def shape(v)
 rescue StandardError
   'text'
 end
+begin
 Channel::Instagram.find_each do |c|
   bad = c.inbox.messages.reorder(id: :desc).limit(2000).select { |m| m.content_attributes['is_unsupported'] }
   say "unsupported: #{bad.size} (#{bad.group_by(&:message_type).transform_values(&:size)}), with text #{bad.count { |m| m.content.present? }}"
@@ -68,4 +69,7 @@ Channel::Instagram.find_each do |c|
     "#{v.display_id}:#{v.status} last=#{((Time.current - l.created_at) / 86_400).round(1)}d #{l.message_type} shown=#{((Time.current - v.last_activity_at) / 86_400).round(1)}d notes=#{v.messages.reorder(nil).activity.count} assigned=#{v.assignee_id.present?}" if l
   end
   rows.compact.each_slice(4) { |s| say "  #{s.join(' | ')}" }
+end
+rescue StandardError => e
+  say "check stopped: #{e.class}, #{e.backtrace.first(3).map { |l| l.split('/').last }.join(' < ')}"
 end
