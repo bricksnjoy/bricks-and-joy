@@ -24,6 +24,8 @@ x-app: &app
   volumes:
     - storage:/app/storage
     - ./patches/instagram_shared_accounts.rb:/app/config/initializers/zz_instagram_shared_accounts.rb:ro
+    - ./patches/instagram_fetch_job.rb:/app/app/jobs/instagram_fetch_job.rb:ro
+    - ./patches/instagram_fetch_schedule.rb:/app/config/initializers/zz_instagram_fetch_schedule.rb:ro
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }

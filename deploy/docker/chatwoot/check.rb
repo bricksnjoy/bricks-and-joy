@@ -21,6 +21,13 @@ say "webhook in the Meta app: #{err || (rows.empty? ? 'none' : rows.map { |s| "#
 
 Channel::Instagram.find_each do |c|
   t = c.access_token
+  if defined?(InstagramFetchJob)
+    got = ->(n) { Redis::Alfred.get(InstagramFetchJob.key(c, n)) }
+    seen = Redis::Alfred.with { |r| [r.hlen(InstagramFetchJob.key(c, 'seen')), r.hlen(InstagramFetchJob.key(c, 'failed'))] }
+    say "fetching: last good run #{got['last_ok'] || 'none'}, all chats seen=#{got['all_seen'] == '1'}, chats in=#{seen[0]}, had trouble=#{seen[1]}, field set=#{got['fields'].to_i}, last error #{got['last_error'] || 'none'}"
+    mine = c.inbox.messages.reorder(nil).outgoing.where(sender_type: 'User', private: false)
+    say "answers written in Chatwoot: #{mine.group(:status).count}, refusals #{mine.failed.map { |m| m.external_error.to_s[/\A\d+/] || 'other' }.tally}"
+  end
   say "Instagram inbox: #{c.auth_type}, needs a new login=#{c.reauthorization_required?}, conversations=#{c.inbox&.conversations&.count}, messages=#{c.inbox&.messages&.count}"
   d, err = ask('debug_token', app, input_token: t)
   say "login: #{err || "valid=#{d.dig('data', 'is_valid')} type=#{d.dig('data', 'type')} [#{Array(d.dig('data', 'scopes')).join(' ')}]"}"
