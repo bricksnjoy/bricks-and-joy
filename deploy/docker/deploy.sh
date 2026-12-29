@@ -219,6 +219,7 @@ if [ -x "$CHATWOOT_DIR/install.sh" ]; then
 	else
 		echo "  Chatwoot was NOT installed, see above. The shop is live and not affected."
 	fi
+	[ -x "$CHATWOOT_DIR/check.sh" ] && timeout 150 "$CHATWOOT_DIR/check.sh" || true
 fi
 
 printf '\n\033[32m✓ live\033[0m\n\n'
