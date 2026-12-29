@@ -25,7 +25,7 @@ Channel::Instagram.find_each do |c|
   if defined?(InstagramFetchJob)
     got = ->(n) { Redis::Alfred.get(InstagramFetchJob.key(c, n)) }
     seen = Redis::Alfred.with { |r| [r.hlen(InstagramFetchJob.key(c, 'seen')), r.hlen(InstagramFetchJob.key(c, 'failed'))] }
-    say "fetching: last good run #{got['last_ok'] || 'none'}, all chats seen=#{got['all_seen'] == '1'}, chats in=#{seen[0]}, had trouble=#{seen[1]}, field set=#{got['fields'].to_i}, last error #{got['last_error'] || 'none'}"
+    say "fetching: last good run #{got['last_ok'] || 'none'}, all chats seen=#{got['all_seen'] == '1'}, chats in=#{seen[0]}, had trouble=#{seen[1]}, field set=#{got['fields'].to_i}, allowance used=#{got['usage'] || '?'}%, resting=#{got['pause'].present?}, last error #{got['last_error'] || 'none'}"
     mine = c.inbox.messages.reorder(nil).outgoing.where(sender_type: 'User', private: false)
     say "answers written in Chatwoot: #{mine.group(:status).count}, refusals #{mine.failed.map { |m| m.external_error.to_s[/\A\d+/] || 'other' }.tally}"
   end
@@ -54,10 +54,13 @@ end
 Channel::Instagram.find_each do |c|
   bad = c.inbox.messages.reorder(id: :desc).limit(2000).select { |m| m.content_attributes['is_unsupported'] }
   say "unsupported: #{bad.size} (#{bad.group_by(&:message_type).transform_values(&:size)}), with text #{bad.count { |m| m.content.present? }}"
-  sets = ['is_unsupported,story,attachments,shares{id,name,type,url,link}', 'shares', 'shares{id,name,type,url,link,description,template}', 'attachments{id,mime_type,name,file_url,image_data,video_data,generic_template}']
-  sets.each do |f|
-    seen = bad.first(5).map { |m| b, err = ask(m.source_id, c.access_token, fields: f); err || shape(b.except('id')) }.tally
-    seen.each { |s, n| say "  #{f[0, 24]} -> #{n}x #{s[0, 400]}" }
+  ['id,message,is_unsupported,story,attachments,shares{id,name,type,url,link}', 'id,message,shares,attachments{id,mime_type,name,file_url,image_data,video_data,generic_template}'].each do |f|
+    b, err = ask("#{c.instagram_id}/conversations", c.access_token, platform: 'instagram', limit: 8, fields: "messages.limit(20){#{f}}")
+    next say("  #{err}") if err
+
+    all = b['data'].flat_map { |x| Array(x.dig('messages', 'data')) }
+    all.reject { |m| m['message'].present? }.map { |m| shape(m.except('id', 'message')) }.tally.first(12).each { |t, n| say "  no text, #{n}x #{t[0, 500]}" }
+    say "  #{all.count { |m| m['message'].present? && m.keys.size > 2 }} with text and more: #{all.select { |m| m['message'].present? }.map { |m| shape(m.except('id', 'message')) }.reject { |t| t == '{}' }.tally.first(6)}"[0, 900]
   end
   rows = c.inbox.conversations.map do |v|
     chat = v.messages.chat.reorder(:created_at)

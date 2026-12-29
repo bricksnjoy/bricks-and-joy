@@ -25,6 +25,7 @@ class InstagramFetchJob < ApplicationJob
   BUDGET = 45.seconds       # one run ends before the next begins
   LIVE = 10.minutes         # a new chat's messages older than this arrive silently
   ANSWERABLE = 7.days       # an older chat waiting for our answer this long stays open
+  PAGE = 10                 # chats in one call
   TRIES = 5                 # then a chat that keeps failing waits for its next message
   STOP_CODES = [4, 17, 32, 613, 80_002, 80_006].freeze # "too many calls"
 
@@ -57,38 +58,74 @@ class InstagramFetchJob < ApplicationJob
   def fetch(channel)
     @channel = channel
     @inbox = channel.inbox
+    @our_name = nil
+    return if Redis::Alfred.get(key('pause')).present?
+
     @until = Time.current + BUDGET
     @level = Redis::Alfred.get(key('fields')).to_i
     # One thread for each customer, so the old messages stay above the new ones
     @inbox.update!(lock_to_single_conversation: true) if Redis::Alfred.set(key('started'), '1', nx: true)
-    walk
+    set_times_right if Redis::Alfred.set(key('times_right'), '1', nx: true)
+    newest
+    older if Redis::Alfred.get(key('all_seen')).blank? && Redis::Alfred.get(key('pause')).blank?
     note('last_ok', Time.current.iso8601)
   rescue Refused => e
     note('last_error', "#{Time.current.iso8601} code #{e.code}")
+    pause(10.minutes) if STOP_CODES.include?(e.code)
     @channel.authorization_error! if e.code == 190
   rescue StandardError => e
     note('last_error', "#{Time.current.iso8601} #{e.class}")
     Rails.logger.error("[InstagramFetch] #{e.class}: #{e.message}")
   end
 
-  # Newest chats first. Until every chat was seen once, go through all of them;
-  # after that, stop at the first page with nothing new.
-  def walk
-    all_seen = Redis::Alfred.get(key('all_seen')).present?
+  # Meta allows this app about 200 calls an hour, so one call brings a page of
+  # chats together with their messages.
+  def newest
     after = nil
     loop do
-      page = ask("#{@channel.instagram_id}/conversations", platform: 'instagram', fields: 'id,updated_time', limit: 50, after: after)
-      changed = Array(page['data']).reject { |c| done?(c) }
-      changed.each do |chat|
-        return if Time.current > @until
-
-        take(chat)
-      end
-      after = page.dig('paging', 'next').present? ? page.dig('paging', 'cursors', 'after') : nil
-      break if after.nil? || (all_seen && changed.empty?)
-      return if Time.current > @until
+      page = chats(after)
+      changed = take_all(page)
+      after = next_page(page)
+      break if after.nil? || changed < PAGE || Time.current > @until
     end
-    note('all_seen', '1') if after.nil?
+  end
+
+  # The older chats, one page a minute, until every one was seen once
+  def older
+    page = chats(Redis::Alfred.get(key('older_after')).presence)
+    take_all(page)
+    after = next_page(page)
+    after ? note('older_after', after) : note('all_seen', '1')
+  end
+
+  def chats(after)
+    ask("#{@channel.instagram_id}/conversations", platform: 'instagram', limit: PAGE, after: after,
+                                                  fields: "id,updated_time,messages.limit(20){#{FIELDS[@level]}}")
+  rescue Refused => e
+    raise unless e.code == 100 && @level < FIELDS.size - 1
+
+    @level += 1
+    note('fields', @level)
+    retry
+  end
+
+  def next_page(page)
+    page.dig('paging', 'cursors', 'after') if page.dig('paging', 'next').present?
+  end
+
+  def take_all(page)
+    changed = Array(page['data']).reject { |c| done?(c) }
+    changed.each { |chat| take(chat) }
+    changed.size
+  end
+
+  # The first import let Chatwoot assign old chats, which made them look active
+  # at the time of the import
+  def set_times_right
+    @inbox.conversations.find_each do |c|
+      at = c.messages.chat.reorder(created_at: :desc).pick(:created_at)
+      c.update_columns(last_activity_at: at) if at
+    end
   end
 
   def done?(chat)
@@ -97,7 +134,7 @@ class InstagramFetchJob < ApplicationJob
   end
 
   def take(chat)
-    Redis::Alfred.hset(key('seen'), chat['id'], chat['updated_time']) if import(chat['id'])
+    Redis::Alfred.hset(key('seen'), chat['id'], chat['updated_time']) if import(chat)
   rescue StandardError => e
     raise if e.is_a?(Refused) && (e.code == 190 || STOP_CODES.include?(e.code))
 
@@ -109,12 +146,13 @@ class InstagramFetchJob < ApplicationJob
   end
 
   # true when the whole chat is in; false to look again in a minute
-  def import(chat_id)
-    messages = messages_of(chat_id).select { |m| m['from'].is_a?(Hash) && m['created_time'] }.sort_by { |m| Time.zone.parse(m['created_time']) }
+  def import(chat)
+    messages = Array(chat.dig('messages', 'data')).select { |m| m['from'].is_a?(Hash) && m['created_time'] }.sort_by { |m| Time.zone.parse(m['created_time']) }
     customer = messages.flat_map { |m| [m['from'], *Array(m.dig('to', 'data'))] }.compact.find { |p| p['id'] && !ours?(p) }
     return true if customer.nil?
 
-    thread = contact_inbox_for(customer)
+    recent = Time.zone.parse(messages.last['created_time']) > LIVE.ago
+    thread = contact_inbox_for(customer, with_profile: recent)
     first_time = thread.conversations.none?
     whole = true
     messages.each do |m|
@@ -135,29 +173,20 @@ class InstagramFetchJob < ApplicationJob
     whole
   end
 
-  def messages_of(chat_id)
-    ask(chat_id, fields: "messages.limit(20){#{FIELDS[@level]}}").dig('messages', 'data') || []
-  rescue Refused => e
-    raise unless e.code == 100 && @level < FIELDS.size - 1
-
-    @level += 1
-    note('fields', @level)
-    retry
-  end
-
   def ours?(person)
     return true if person['id'].to_s == @channel.instagram_id.to_s
 
-    @our_name ||= ask(@channel.instagram_id, fields: 'username')['username'].to_s
+    @our_name ||= Redis::Alfred.get(key('our_name')).presence ||
+                  ask(@channel.instagram_id, fields: 'username')['username'].to_s.tap { |n| note('our_name', n) }
     @our_name.present? && person['username'].to_s == @our_name
   end
 
-  def contact_inbox_for(customer)
+  def contact_inbox_for(customer, with_profile:)
     found = @inbox.contact_inboxes.find_by(source_id: customer['id'])
     return found if found
 
     profile = begin
-      ask(customer['id'], fields: 'name,username,profile_pic')
+      with_profile ? ask(customer['id'], fields: 'name,username,profile_pic') : {}
     rescue Refused => e
       raise if e.code == 190 || STOP_CODES.include?(e.code)
 
@@ -235,11 +264,24 @@ class InstagramFetchJob < ApplicationJob
     reply = HTTParty.get("#{@channel.base_uri}/#{path}", query: query.compact, timeout: 20,
                                                          headers: { 'Authorization' => "Bearer #{@channel.access_token}" })
     body = JSON.parse(reply.body)
+    slow_down(reply.headers)
     raise Refused.new(body.dig('error', 'code'), body.dig('error', 'message')) if body['error']
 
     body
   end
 
+  # Meta says with every answer how much of its allowance is used, in percent
+  def slow_down(headers)
+    app = JSON.parse(headers['x-app-usage'].presence || '{}')
+    business = JSON.parse(headers['x-business-use-case-usage'].presence || '{}').values.flatten
+    used = [app, *business].flat_map { |u| u.values_at('call_count', 'total_cputime', 'total_time') }.compact.map(&:to_i).max.to_i
+    note('usage', used)
+    pause(used >= 90 ? 10.minutes : 3.minutes) if used >= 70
+  rescue JSON::ParserError, NoMethodError
+    nil
+  end
+
+  def pause(time) = Redis::Alfred.set(key('pause'), '1', ex: time.to_i)
   def key(name) = self.class.key(@channel, name)
   def note(name, value) = Redis::Alfred.set(key(name), value)
 
@@ -270,7 +312,10 @@ class InstagramFetchJob < ApplicationJob
       silent = @silent
       owner = contact.contact_inboxes.find_by!(source_id: message_source_id)
       Conversation.create!(conversation_params.merge(contact_inbox_id: owner.id, created_at: @time, last_activity_at: @time)) do |c|
-        c.define_singleton_method(:notify_conversation_creation) { nil } if silent
+        if silent
+          c.define_singleton_method(:notify_conversation_creation) { nil }
+          c.define_singleton_method(:run_auto_assignment) { nil }
+        end
       end
     end
 
