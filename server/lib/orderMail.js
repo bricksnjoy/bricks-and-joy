@@ -14,6 +14,7 @@
 const { sendEmail } = require('./mail')
 const { sendSms } = require('./sms')
 const { pic } = require('./emailLayout')
+const light = require('./lightEmail')
 
 const SITE = () => (process.env.PUBLIC_SITE_URL || 'https://bricksandjoy.com').replace(/\/+$/, '')
 
@@ -95,14 +96,11 @@ const thumb = u => {
   return /\/api\/storage\/uploads\/[^?/]+$/.test(p) ? `${p}?w=320` : p
 }
 
-// Tables and inline styles, the only layout every mail app agrees on. Colours
-// are the brand's: deep rose on cream, with the order on a white card.
-const FONT = "Poppins,'Helvetica Neue',Helvetica,Arial,sans-serif"
-const INK = '#3D1414', ROSE = '#A94A4A', DEEP = '#7E3434', SOFT = '#5f4540', MUTE = '#80635c', LINE = '#f0e6da'
+const { INK, DEEP, SOFT, MUTE, LINE } = light.C
 
 function html(kind, o, biz) {
   const c = COPY[kind]
-  const table = 'role="presentation" width="100%" cellpadding="0" cellspacing="0"'
+  const table = light.TABLE
   const lines = o.lines || []
   const toys = lines.map(l => {
     const src = thumb(l.photo)
@@ -122,30 +120,19 @@ function html(kind, o, biz) {
     ? `<tr><td style="padding:22px 0 0"><table ${table}><tr><td bgcolor="#fbdcd8" style="background:#fbdcd8;border-radius:14px;padding:14px 18px;font-size:14px;line-height:1.55;color:#8a1f1f"><b>Reason:</b> ${esc(o.reason)}</td></tr></table></td></tr>`
     : ''
   const button = askSlip && o.link
-    ? `<tr><td style="padding:22px 0 0"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${ROSE}" style="background:${ROSE};border-radius:999px"><a href="${esc(o.link)}" style="display:block;padding:15px 30px;font-family:${FONT};font-size:15px;font-weight:700;color:#ffffff;text-decoration:none">Upload transfer slip</a></td></tr></table></td></tr>`
+    ? light.button(o.link, 'Upload transfer slip')
     : ''
   const account = c.account || askSlip
     ? `<tr><td style="padding:22px 0 0"><table ${table}><tr><td bgcolor="#FFF1DA" style="background:#FFF1DA;border-radius:14px;padding:16px 20px;font-size:13px;line-height:1.5;color:${DEEP}">BML &middot; ${esc(BANK.name)}<br><b style="font-size:21px;letter-spacing:.3px;color:${INK}">${BANK.account}</b></td></tr></table></td></tr>`
     : ''
-  const link = 'style="color:' + DEEP + ';font-weight:600;white-space:nowrap;text-decoration:underline"'
-  const contact = [
-    biz.phone && `<a href="tel:${esc(String(biz.phone).replace(/[^\d+]/g, ''))}" ${link}>${esc(biz.phone)}</a>`,
-    biz.email && `<a href="mailto:${esc(biz.email)}" ${link}>${esc(biz.email)}</a>`,
-  ].filter(Boolean).join(' or ')
-
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(c.title)}</title>
-<style>@media(max-width:480px){.px{padding-left:20px!important;padding-right:20px!important}.hx{font-size:29px!important}}</style></head>
-<body style="margin:0;padding:0;background:#FAF6EE">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(o.invoice)} &middot; ${money(o.total)}</div>
-<table ${table} bgcolor="#FAF6EE" style="background:#FAF6EE;font-family:${FONT}"><tr><td align="center">
-<table ${table} style="max-width:560px">
-<tr><td class="px" style="padding:32px 28px 26px"><a href="${SITE()}"><img src="${SITE()}/logo-full.png?v=2" alt="${esc(biz.name)}" width="116" style="display:block;width:116px;height:auto;border:0"></a></td></tr>
-<tr><td class="px" style="padding:0 28px"><table ${table}>
-<tr><td class="hx" style="font-size:34px;line-height:1.15;font-weight:800;letter-spacing:-.8px;color:${DEEP}">${c.title}</td></tr>
-<tr><td style="padding:14px 0 0;font-size:16px;line-height:1.65;color:${SOFT}">${esc(c.lead(o))}</td></tr>
-${reason}${button}${account}
-</table></td></tr>
-<tr><td class="px" style="padding:28px 28px 0"><table ${table}><tr><td class="px" bgcolor="#ffffff" style="background:#ffffff;border-radius:20px;padding:24px 26px 26px">
+  return light.page({
+    title: c.title,
+    preheader: `${o.invoice} · ${money(o.total)}`,
+    help: 'Need help with this order?',
+    biz,
+    body: `${light.para(esc(c.lead(o)))}
+${reason}${button}${account}`,
+    after: `<tr><td class="px" style="padding:28px 28px 0"><table ${table}><tr><td class="px" bgcolor="#ffffff" style="background:#ffffff;border-radius:20px;padding:24px 26px 26px">
 <table ${table}><tr>
 <td style="padding:0 0 20px;font-size:18px;line-height:1.4;font-weight:700;color:${INK}"><span style="font-size:13px;font-weight:400;color:${MUTE}">Order number</span><br>${esc(o.invoice)}</td>
 <td align="right" style="padding:0 0 20px"><span style="display:inline-block;padding:6px 12px;border-radius:999px;background:${c.toneBg};color:${c.tone};font-size:12px;font-weight:700">${c.status}</span></td></tr></table>
@@ -156,9 +143,8 @@ ${o.delivery ? sum('Delivery', 'Free') : ''}
 <tr><td style="padding:6px 0 16px;font-size:16px;font-weight:700;color:${INK}">Total</td><td align="right" style="padding:6px 0 16px;font-size:23px;font-weight:800;letter-spacing:-.4px;color:${DEEP};white-space:nowrap">${money(o.total)}</td></tr></table>
 <table ${table} style="border-top:1px solid ${LINE}"><tr>${facts}</tr>
 ${o.date ? `<tr><td colspan="2" style="padding:16px 0 0;font-size:13px;color:${MUTE}">Ordered on ${prettyDate(o.date)}</td></tr>` : ''}</table>
-</td></tr></table></td></tr>
-<tr><td class="px" style="padding:28px 28px 40px;font-size:14px;line-height:1.7;color:${MUTE}">Need help with this order? ${contact ? `Contact us at ${contact}` : 'Reply to this email'}.<br>${esc(biz.name)}${biz.reg_no ? ` &middot; Reg. ${esc(biz.reg_no)}` : ''} &middot; Maldives</td></tr>
-</table></td></tr></table></body></html>`
+</td></tr></table></td></tr>`,
+  })
 }
 
 function text(kind, o, biz) {

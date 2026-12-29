@@ -13,6 +13,8 @@ const rateLimit = require('express-rate-limit')
 const { requireStaff } = require('../auth')
 const { sendSms } = require('../lib/sms')
 const { sendEmail } = require('../lib/mail')
+const { letter } = require('../lib/lightEmail')
+const { business } = require('../lib/loyalty')
 const { generateCampaignPlan } = require('../lib/campaignAi')
 const { runMonthlyReport } = require('../jobs/monthlyReport')
 
@@ -33,7 +35,10 @@ router.post('/send-sms', async (req, res) => {
 })
 
 router.post('/send-email', async (req, res) => {
-  res.json(await sendEmail(req.body || {}))
+  const b = req.body || {}
+  // A message to customers goes out in the shop's own look; anything else as it came
+  const html = b.look === 'shop' && b.text ? letter({ subject: b.subject, text: b.text, biz: await business() }) : b.html
+  res.json(await sendEmail({ ...b, html }))
 })
 
 router.post('/campaign-ai', async (req, res) => {

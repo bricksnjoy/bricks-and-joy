@@ -125,14 +125,14 @@ export default function MessageCenter() {
   // Send one message on a channel to a recipient record. Email goes through the
   // send-email function (Resend) when it is deployed, and falls back to the old
   // client-side route on its own if it isn't — see lib/emailer.
-  async function deliverOne(channel, r, subject, body, context) {
+  async function deliverOne(channel, r, subject, body, context, look) {
     // Every send goes through here, so this is the one place that knows the
     // history on the Sent tab is now behind. Marking it here rather than in
     // each caller means a send added later cannot forget to.
     setLogStale(true)
     const meta = { name: r.name, context }
     if (channel === 'email') {
-      return sendEmail({ to: r.email, subject: subject || 'Message from ' + BNJ_NAME, text: body, replyTo: BNJ_EMAIL, meta })
+      return sendEmail({ to: r.email, subject: subject || 'Message from ' + BNJ_NAME, text: body, replyTo: BNJ_EMAIL, meta, look })
     }
     return sendSMS(r.phone, body, undefined, meta)
   }
@@ -198,7 +198,7 @@ export default function MessageCenter() {
     setSending(true)
     let ok = 0, fail = 0
     for (const c of targets) {
-      try { await deliverOne(bcChannel, c, personalize(bcSubject, c.name), personalize(bcBody, c.name)); ok++ } catch { fail++ }
+      try { await deliverOne(bcChannel, c, personalize(bcSubject, c.name), personalize(bcBody, c.name), undefined, 'shop'); ok++ } catch { fail++ }
     }
     toast[fail ? 'info' : 'success'](`Sent ${ok}/${targets.length}${fail ? ` · ${fail} failed` : ''}`)
     setSending(false)

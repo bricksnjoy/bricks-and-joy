@@ -21,6 +21,7 @@ const db = require('../db')
 const { sendEmail } = require('./mail')
 const { sendSms } = require('./sms')
 const { birthdayEmail } = require('./birthdayEmail')
+const light = require('./lightEmail')
 
 const SITE = () => (process.env.PUBLIC_SITE_URL || 'https://bricksandjoy.com').replace(/\/+$/, '')
 
@@ -594,6 +595,26 @@ async function business() {
   return { name: 'Bricks & Joy', ...(s?.data?.business || {}) }
 }
 
+// The voucher, new level and running-out emails
+function clubEmail(L, n, name, link, biz) {
+  const v = n.voucher, worth = vLabel(v), day = vDate(v.expires_at)
+  const hi = `Hi ${esc(name || 'there')}!`
+  const [title, lead] = {
+    voucher: [`Your ${worth} voucher is ready.`, `${hi} Your ${esc(L.points_name)} just turned into a ${worth} voucher.`],
+    tier: [`Welcome to ${n.tier?.name}!`, `${hi} You've reached ${esc(n.tier?.name)} in the ${esc(L.club)}, and it's yours for life. Here's a ${worth} voucher to celebrate.`],
+    expiring: [`Your ${worth} voucher runs out in 7 days.`, `${hi} A reminder to use your ${esc(L.club)} voucher before it goes.`],
+  }[n.kind]
+  const perks = n.kind === 'tier' && n.tier.perks?.length
+    ? light.para(`<b style="color:${light.C.INK}">What you get at ${esc(n.tier.name)}</b><br>${n.tier.perks.map(p => `&bull; ${esc(p)}`).join('<br>')}`) : ''
+  return light.page({
+    title, biz, preheader: `Use it by ${day}. Code ${v.code}.`,
+    body: light.para(lead)
+      + light.codeCard(`${worth} voucher`, v.code, `Use it by ${day}`)
+      + light.para(`Sign in and tick the voucher at checkout, or type the code in the discount box.`)
+      + perks + light.button(link, `See my ${L.club}`),
+  })
+}
+
 async function tell(L, notes) {
   let sent = 0
   for (const n of notes) {
@@ -612,13 +633,7 @@ async function tell(L, notes) {
     } else if (m.email && !/@phone\./.test(m.email)) {
       const r = await sendEmail({
         to: m.email, subject, text: `Hi ${m.name || 'there'},\n\n${text}\n\nSee your ${L.club}: ${link}\n\nBricks & Joy`,
-        html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#222">
-          <h2 style="margin:0 0 12px;color:#b8740a">${esc(subject)}</h2>
-          <p style="font-size:15px;line-height:1.5">Hi ${esc(m.name || 'there')},</p>
-          <p style="font-size:15px;line-height:1.5">${esc(text)}</p>
-          <p style="text-align:center;margin:24px 0"><span style="display:inline-block;padding:12px 20px;border:2px dashed #FFA500;border-radius:10px;font-size:20px;font-weight:bold;letter-spacing:2px">${esc(n.voucher.code)}</span></p>
-          <p style="text-align:center"><a href="${link}" style="background:#FFA500;color:#fff;padding:12px 22px;border-radius:24px;text-decoration:none;font-weight:bold">See my ${esc(L.club)}</a></p>
-        </div>`,
+        html: clubEmail(L, n, m.name, link, await business()),
       }).catch(() => ({ ok: false }))
       ok = r.ok
     }
@@ -729,6 +744,6 @@ async function reserveVouchers(client, vouchers, invoice) {
 
 module.exports = {
   DEFAULTS, Refusal, config, merge, normPhone, join, summary, pastOrders, claimPast, publicRules, REGIONS, parseBirthday,
-  quick, nightly, voucherDiscount, reserveVouchers, issueVoucher, addRow, totals,
+  quick, nightly, voucherDiscount, reserveVouchers, issueVoucher, addRow, totals, business,
   _test: { syncOrders, syncActions, activate, convert, tiers, birthdays, localDay, birthdayToday },
 }

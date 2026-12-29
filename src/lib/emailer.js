@@ -55,9 +55,10 @@ export const textToHtml = body =>
  * @param {string} [o.html]         defaults to `text` wrapped in simple markup
  * @param {Array}  [o.attachments]  from toAttachment(); Resend route only
  * @param {string} [o.replyTo]
+ * @param {string} [o.look]         'shop' puts `text` in the shop's design (for customers)
  * @returns {Promise<{route: string, id?: string}>}
  */
-export async function sendEmail({ to, subject, text = '', html, attachments = [], replyTo = BNJ_EMAIL, meta = {} }) {
+export async function sendEmail({ to, subject, text = '', html, attachments = [], replyTo = BNJ_EMAIL, meta = {}, look }) {
   const body = html || textToHtml(text)
   const record = (ok, route, error) => logMessage({
     channel: 'email', recipient: Array.isArray(to) ? to.join(', ') : to,
@@ -67,7 +68,7 @@ export async function sendEmail({ to, subject, text = '', html, attachments = []
   if (edgeAvailable !== false) {
     try {
       const { data, error } = await supabase.functions.invoke('send-email', {
-        body: { to, subject, html: body, text: text || undefined, attachments, replyTo },
+        body: { to, subject, html: body, text: text || undefined, attachments, replyTo, look },
       })
       if (error) throw error
       if (data?.ok) {

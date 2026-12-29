@@ -9,6 +9,9 @@ const crypto = require('crypto')
 const auth = require('../auth')
 const db = require('../db')
 const { sendEmail } = require('../lib/mail')
+const light = require('../lib/lightEmail')
+const { business } = require('../lib/loyalty')
+const { SITE } = require('../lib/emailLayout')
 const { safeReturnTo } = require('../lib/safeUrl')
 const { visitor } = require('../lib/flood')
 const alerts = require('../lib/loginAlerts')
@@ -157,7 +160,7 @@ router.post('/signup', tight, async (req, res) => {
     if (auth.isConfirmed(existing)) {
       await auth.verifyPassword(null, password)   // takes as long as making an account does
       // Tell the owner of the address, not the person at the form.
-      if (mayMail('have', existing.id)) sendEmail({
+      if (mayMail('have', existing.id)) later('account email', async () => sendEmail({
         to: existing.email,
         subject: "You already have a Brick's & Joy account",
         text: `Somebody just tried to create an account with this email address.
@@ -165,7 +168,16 @@ router.post('/signup', tight, async (req, res) => {
 You already have one, so nothing has changed. If that was you, sign in as usual — and if you have forgotten your password, use "Forgot password" on the sign-in page.
 
 If it wasn't you, you can ignore this. Nobody can get into your account from that form.`,
-      }).catch(() => {})
+        html: light.page({
+          title: 'You already have an account.',
+          preheader: 'Nothing has changed. Sign in as usual.',
+          body: light.para('Somebody just tried to create an account with this email address. You already have one, so nothing has changed.')
+            + light.para('If that was you, sign in as usual. If you have forgotten your password, press <b>Forgot password</b> on the sign-in page.')
+            + light.button(`${SITE()}/account`, 'Sign in')
+            + light.para("If it wasn't you, you can ignore this. Nobody can get into your account from that form.", { small: true }),
+          biz: await business(),
+        }),
+      }))
     } else {
       // Never confirmed — so this may well be the owner, trying again. Whoever
       // typed the address first has proved nothing, and must not leave a
@@ -224,12 +236,15 @@ Or open this link instead:
 ${link}
 
 If you didn't sign up, you can ignore this email — the account cannot be used until somebody enters that code.`,
-    html: `<p>Welcome to Brick's &amp; Joy!</p>
-           <p>Your code to finish creating your account:</p>
-           <p style="font-size:30px;font-weight:800;letter-spacing:6px;margin:10px 0">${code}</p>
-           <p>Type it into the sign-up page. It works for ${CODE_MINUTES} minutes.</p>
-           <p style="color:#777">Or <a href="${link}">confirm your account with this link</a>.</p>
-           <p style="color:#777">If you didn't sign up, you can ignore this email — the account cannot be used until somebody enters that code.</p>`,
+    html: light.page({
+      title: 'Welcome! Here is your code.',
+      preheader: `${code} finishes creating your account. It works for ${CODE_MINUTES} minutes.`,
+      body: light.para('Type it into the sign-up page to finish creating your account.')
+        + light.codeCard('Your code', code, `Works for ${CODE_MINUTES} minutes`)
+        + light.para(`Not on that page any more? ${light.link(link, 'Confirm your account with this link')}.`)
+        + light.para("If you didn't sign up, you can ignore this email. The account cannot be used until somebody enters that code.", { small: true }),
+      biz: await business(),
+    }),
   }).catch(e => console.error('[auth] could not send verification:', e.message))
 }
 
@@ -318,9 +333,14 @@ router.post('/recover', tight, async (req, res) => {
       to: user.email,
       subject: "Reset your Brick's & Joy password",
       text: `Someone asked to reset the password for this account.\n\nOpen this link to choose a new one:\n${link}\n\nThe link works for ${auth.RESET_TTL_MINUTES} minutes. If this wasn't you, nothing has changed — you can ignore this email.`,
-      html: `<p>Someone asked to reset the password for this account.</p>
-             <p><a href="${link}">Choose a new password</a></p>
-             <p>The link works for ${auth.RESET_TTL_MINUTES} minutes. If this wasn't you, nothing has changed — you can ignore this email.</p>`,
+      html: light.page({
+        title: 'Choose a new password.',
+        preheader: `The link works for ${auth.RESET_TTL_MINUTES} minutes.`,
+        body: light.para('Someone asked to reset the password for your account. Press the button to choose a new one.')
+          + light.button(link, 'Choose a new password')
+          + light.para(`The button works for ${auth.RESET_TTL_MINUTES} minutes. If this wasn't you, nothing has changed and you can ignore this email.`, { small: true }),
+        biz: await business(),
+      }),
     })
   })
   return ok(res, {})
