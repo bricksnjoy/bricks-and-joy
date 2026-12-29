@@ -37,3 +37,31 @@ Channel::Instagram.find_each do |c|
   say "chats Meta lets it read: #{err || "#{v['data'].size} on the first page, newest #{v['data'].map { |x| x['updated_time'] }.max || '-'}"}"
 end
 say 'no Instagram inbox yet' if Channel::Instagram.none?
+
+# What Meta says about the messages Chatwoot could not show: field names and
+# kinds only, every value is left out.
+def shape(v)
+  case v
+  when Hash then "{#{v.map { |k, x| "#{k.to_s.gsub(/\d{3,}/, '#')}:#{shape(x)}" }.join(' ')}}"
+  when Array then "[#{v.map { |x| shape(x) }.uniq.join('|')}]x#{v.size}"
+  when String then v.start_with?('http') ? "url(#{URI.parse(v).host.to_s[/[^.]+\.[^.]+\z/]})" : (v.empty? ? "''" : 'text')
+  else v.class.name.downcase
+  end
+rescue StandardError
+  'text'
+end
+Channel::Instagram.find_each do |c|
+  bad = c.inbox.messages.reorder(id: :desc).limit(2000).select { |m| m.content_attributes['is_unsupported'] }
+  say "unsupported: #{bad.size} (#{bad.group_by(&:message_type).transform_values(&:size)}), with text #{bad.count { |m| m.content.present? }}"
+  sets = ['is_unsupported,story,attachments,shares{id,name,type,url,link}', 'shares', 'shares{id,name,type,url,link,description,template}', 'attachments{id,mime_type,name,file_url,image_data,video_data,generic_template}']
+  sets.each do |f|
+    seen = bad.first(12).map { |m| b, err = ask(m.source_id, c.access_token, fields: f); err || shape(b.except('id')) }.tally
+    seen.each { |s, n| say "  #{f[0, 24]} -> #{n}x #{s[0, 400]}" }
+  end
+  rows = c.inbox.conversations.map do |v|
+    chat = v.messages.chat.reorder(:created_at)
+    l = chat.last
+    "#{v.display_id}:#{v.status} last=#{((Time.current - l.created_at) / 86_400).round(1)}d #{l.message_type} shown=#{((Time.current - v.last_activity_at) / 86_400).round(1)}d notes=#{v.messages.reorder(nil).activity.count} assigned=#{v.assignee_id.present?}" if l
+  end
+  rows.compact.each_slice(4) { |s| say "  #{s.join(' | ')}" }
+end
