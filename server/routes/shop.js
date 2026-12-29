@@ -292,12 +292,12 @@ async function priceCart(client, items, lock = false) {
   const ids = items.map(i => i.id)
   const { rows } = await client.query(
     lock
-      ? `select p.id, p.name, p.stock_qty, p.sell_price,
+      ? `select p.id, p.name, p.stock_qty, p.sell_price, p.photo_url,
                 sale_price_now(p.sell_price, p.sale_price, p.category) as sale_price
            from products p
           where p.id = any($1::uuid[]) and coalesce(p.discontinued, false) = false
           order by p.id for update`
-      : 'select id, name, stock_qty, sell_price, sale_price from shop_products where id = any($1::uuid[])',
+      : 'select id, name, stock_qty, sell_price, sale_price, photo_url from shop_products where id = any($1::uuid[])',
     [ids]
   )
   const byId = new Map(rows.map(r => [r.id, r]))
@@ -325,7 +325,7 @@ async function priceCart(client, items, lock = false) {
     }
     const price = round2(effPrice(p))
     if (!(price > 0)) throw new Refusal(`“${p.name}” cannot be bought online right now`, 409)
-    return { id: p.id, name: p.name, qty: it.qty, price, line: round2(price * it.qty) }
+    return { id: p.id, name: p.name, qty: it.qty, price, line: round2(price * it.qty), photo: p.photo_url || null }
   })
   return { lines, subtotal: round2(lines.reduce((s, l) => s + l.line, 0)) }
 }
@@ -546,12 +546,13 @@ router.post('/checkout', placeLimit, async (req, res) => {
       await loyalty.reserveVouchers(client, joy.vouchers, invoice)
       if (applied) await insert(client, 'coupon_uses', { coupon_id: couponId, invoice, user_id: user, phone: phoneKey(o.phone), name: o.name })
 
-      const shown = lines.map(l => ({ name: l.name, qty: l.qty, price: l.price, line: l.line }))
-      if (wrapFee > 0) shown.push({ name: 'Gift wrapping', qty: 1, price: wrapFee, line: wrapFee })
+      const shown = lines.map(l => ({ name: l.name, qty: l.qty, price: l.price, line: l.line, photo: l.photo }))
+      if (wrapFee > 0) shown.push({ name: 'Gift wrapping', qty: 1, price: wrapFee, line: wrapFee, wrap: true })
       return {
         invoice, total, subtotal, discount, wrapFee, name: o.name,
         date: orderDate, method: cash ? 'Cash on delivery' : transferLater ? 'Transfer upon delivery' : 'Bank transfer',
         delivery: boat ? `Boat — ${o.boatName}` : `Within Malé area — ${o.island}`,
+        boat, place: [o.address, o.island].filter(Boolean).join(', '), boatName: boat ? o.boatName : null,
         lines: shown, email: o.email || null, phone: o.phone,
       }
     }))
@@ -623,8 +624,8 @@ const fail = (res, e, what) => {
 // Everything the messages need about one invoice, from the database.
 async function invoiceFacts(client, invoice) {
   const { rows } = await client.query(
-    `select o.*, c.email as c_email, c.phone as c_phone, c.name as c_name
-       from orders o left join customers c on c.id = o.customer_id
+    `select o.*, c.email as c_email, c.phone as c_phone, c.name as c_name, p.photo_url as p_photo
+       from orders o left join customers c on c.id = o.customer_id left join products p on p.id = o.product_id
       where o.invoice_number = $1 order by o.created_at, o.id`, [invoice])
   if (!rows.length) throw new Refusal('That order was not found', 404)
   const live = rows.filter(r => r.status !== 'cancelled')
@@ -640,7 +641,7 @@ async function invoiceFacts(client, invoice) {
       email: noteEmail || head.c_email || null, phone: head.c_phone || null,
       date: head.order_date instanceof Date ? head.order_date.toISOString().slice(0, 10) : head.order_date,
       method: head.payment_method === 'Cash' ? 'Cash on delivery' : head.payment_method === TRANSFER_LATER ? 'Transfer upon delivery' : (head.payment_method || 'Bank transfer'),
-      lines: live.map(r => ({ name: r.product_name, qty: r.qty, price: num(r.unit_price), line: round2(num(r.total_price) - num(r.discount)) })),
+      lines: live.map(r => ({ name: r.product_name, qty: r.qty, price: num(r.unit_price), line: round2(num(r.total_price) - num(r.discount)), photo: r.p_photo || null })),
     },
   }
 }
