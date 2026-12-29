@@ -4,7 +4,9 @@
 #
 #   sudo /srv/bricksandjoy/deploy/docker/chatwoot/install.sh
 #
-# Before the first run, chat.bricksandjoy.com needs a DNS A record pointing at
+# The deploy runs it by itself when that version changes (../deploy.sh).
+#
+# To be reachable, chat.bricksandjoy.com needs a DNS A record pointing at
 # this server. The proxy asks for the certificate by itself once it does.
 
 set -euo pipefail
@@ -67,7 +69,7 @@ step "Downloading"
 docker compose pull -q
 
 step "Database"
-docker compose run --rm web bundle exec rails db:chatwoot_prepare
+docker compose run --rm -T web bundle exec rails db:chatwoot_prepare
 
 step "Starting"
 docker compose up -d

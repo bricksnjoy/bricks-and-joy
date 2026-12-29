@@ -202,4 +202,22 @@ else
 	echo "  the proxy is not running here — skipping"
 fi
 
+# Chatwoot, the message inbox at chat.bricksandjoy.com. Installed or updated only
+# when the version in its compose file is not the one running, so an ordinary
+# shop deploy does not touch it. It comes last, and a failure is only reported:
+# by now the shop is live, and the inbox must never be able to stop it.
+CHATWOOT_DIR="$APP_DIR/deploy/docker/chatwoot"
+if [ -x "$CHATWOOT_DIR/install.sh" ]; then
+	step "Chatwoot"
+	wanted="$(awk '$1 == "image:" && $2 ~ /^chatwoot\// {print $2; exit}' "$CHATWOOT_DIR/docker-compose.yml")"
+	running="$(docker inspect -f '{{if .State.Running}}{{.Config.Image}}{{end}}' chatwoot-web 2>/dev/null || true)"
+	if [ -n "$wanted" ] && [ "$wanted" = "$running" ]; then
+		echo "  already running ($running)"
+	elif timeout 480 "$CHATWOOT_DIR/install.sh" </dev/null; then
+		echo "  installed ($wanted)"
+	else
+		echo "  Chatwoot was NOT installed, see above. The shop is live and not affected."
+	fi
+fi
+
 printf '\n\033[32m✓ live\033[0m\n\n'
