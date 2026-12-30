@@ -37,7 +37,7 @@ const CakeIcon = ({ size = 14, color = '#378ADD' }) => (
   </svg>
 )
 
-const AGE_RANGES = ['0–2','3–5','6–8','9–12','12+','All ages']
+const AGE_RANGES = ['0–2','3–5','6–8','9–12','12+','18+','All ages']
 const EMPTY = { name:'', category:'Building & Blocks', age_range:'3–5', brand:'', sku:'', barcode:'', pieces:'', stock_qty:0, low_stock_threshold:10, cost_price:0, sell_price:0, description:'', sizes:'', weight:'', dimensions:'', tags:'', photo_url:'', discontinued:false, variant_group:'', variant_label:'', featured:false, badge:'', sale_price:'', video_url:'', battery:'', materials:'', safety_warnings:'', images:[], locations:[] }
 
 // Generate a unique barcode number

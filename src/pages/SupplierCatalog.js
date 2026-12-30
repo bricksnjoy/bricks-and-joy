@@ -31,7 +31,7 @@ const numOrNull = (v, whole = false) => {
 const AVATAR_COLORS = ['#7F77DD','#1D9E75','#FFA500','#378ADD','#E24B4A','#0F6E56']
 
 const CATEGORIES = ['Building & Blocks','Action Figures','Dolls & Plush','Board Games','Outdoor & Sports','Educational','Vehicles & RC','Arts & Crafts','Puzzles','Other']
-const AGE_RANGES = ['0–2','3–5','6–8','9–12','12+','All ages']
+const AGE_RANGES = ['0–2','3–5','6–8','9–12','12+','18+','All ages']
 const UNITS = ['piece','box','set','pack','dozen','kg','litre']
 // How many catalog items are drawn before "show more" takes over
 const PAGE = 60
@@ -1320,7 +1320,7 @@ export default function SupplierCatalog() {
       ['Sell Price (MVR)', 'What you CHARGE customers, in MVR (the "Delivery price" in your sheet).'],
       ['Category', 'e.g. Vehicles & RC, Dolls & Plush, Building & Blocks'],
       ['Brand', 'e.g. LEGO, Mattel, Hot Wheels'],
-      ['Age Range', '0–2 / 3–5 / 6–8 / 9–12 / 12+ / All ages'],
+      ['Age Range', '0–2 / 3–5 / 6–8 / 9–12 / 12+ / 18+ / All ages'],
       ['Pieces', 'Number of pieces (for building sets).'],
       ['Sizes', 'e.g. Small, Medium, One size.'],
       ['Weight', 'e.g. 500g'],
