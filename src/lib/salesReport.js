@@ -1,8 +1,7 @@
 // What sold, between two dates, broken into days, weeks or months.
 //
-// The Analytics page ranks products over all time and the Stock Report looks
-// back 30, 60 or 90 days from today. Neither can answer the questions asked at
-// the end of a week or a month: what went out between the 1st and the 15th,
+// The Analytics page ranks products over all time. It can't answer the questions
+// asked at the end of a week or a month: what went out between the 1st and the 15th,
 // how each toy did week by week, which week was best, what sat on the shelf
 // and never sold. This answers those, for any two dates.
 //

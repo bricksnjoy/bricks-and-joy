@@ -17,17 +17,18 @@ import React, { useEffect, useMemo, useState } from 'react'
 import * as XLSX from 'xlsx'
 import {
   Download, Search, AlertTriangle, RefreshCw, Check, Settings2, ShoppingCart, DollarSign, Tag, Clock,
-  Package, X, Plus, Trash2, Info, Undo2, BellOff, Truck, ChevronRight, Layers, Calculator,
+  Package, X, Plus, Trash2, Info, Undo2, BellOff, Truck, ChevronRight, Layers, Calculator, TrendingUp,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { PageHeader, Spinner, Modal, Button, useToast, Toasts } from '../components/UI'
 import { getSettings } from '../lib/settings'
-import { localToday } from '../lib/dates'
+import { localToday, localDaysAgo } from '../lib/dates'
+import { netOf } from '../lib/money'
 import { useUsdRate, validRate } from '../lib/fx'
 import { fmtDate, fmtDay, addDays, daysBetween } from '../lib/salesReport'
 import { MON, monthlyHistory, learnSeason, finalSeason } from '../lib/forecast'
 import {
-  STEP_KINDS, DEFAULT_PLAN, cleanPlan, buildOrderList, orderTotals, promotionAlerts, overstocked, bufferWhy,
+  STEP_KINDS, DEFAULT_PLAN, cleanPlan, buildOrderList, orderTotals, promotionAlerts, overstocked, bufferWhy, reinvestPlan,
 } from '../lib/restock'
 import { startMarginCheck, openAnalysis } from '../lib/marginCheck'
 
@@ -410,9 +411,10 @@ export default function RestockPlanner() {
           { key: 'order', label: 'What to order', n: needRows.length },
           { key: 'promote', label: 'Promote', n: promos.length },
           { key: 'over', label: 'Too much stock', n: tooMuch.length },
+          { key: 'reinvest', label: 'Reinvest profit' },
         ].map(t => (
           <button key={t.key} role="tab" aria-selected={tab === t.key} className={tab === t.key ? 'on' : ''} onClick={() => setTab(t.key)}>
-            {t.label} <span className="rp-count">{t.n}</span>
+            {t.label} {t.n != null && <span className="rp-count">{t.n}</span>}
           </button>
         ))}
       </div>
@@ -602,6 +604,8 @@ export default function RestockPlanner() {
         </section>
       )}
 
+      {tab === 'reinvest' && <Reinvest list={list} orders={orders} products={products} money={money} />}
+
       {detail && <DetailModal r={detail} plan={plan} money={money} today={today} onClose={() => setDetail(null)} />}
       {draft && (
         <RoutineModal
@@ -628,6 +632,75 @@ function Tile({ label, value, unit, sub, accent, warn, onClick }) {
       <div className="rp-tile-value">{value}{unit && <span className="rp-tile-unit">{unit}</span>}</div>
       {sub && <div className="rp-tile-sub">{sub}</div>}
     </El>
+  )
+}
+
+/** How far the profit goes: the order list first, then new toys. */
+function Reinvest({ list, orders, products, money }) {
+  const [days, setDays] = useState(30)
+  const [typed, setTyped] = useState('')
+
+  const { profit, sold } = useMemo(() => {
+    const since = localDaysAgo(days)
+    const active = new Map(products.filter(p => !p.discontinued).map(p => [p.id, p]))
+    const sold = {}
+    let profit = 0
+    orders.forEach(o => {
+      const p = active.get(o.product_id)
+      if (!p || o.status === 'cancelled' || !(o.order_date >= since)) return
+      const qty = Number(o.qty || 0)
+      sold[p.id] = (sold[p.id] || 0) + qty
+      profit += netOf(o) - Number(p.cost_price || 0) * qty
+    })
+    return { profit, sold }
+  }, [orders, products, days])
+  const avgCost = useMemo(() => {
+    const costs = products.filter(p => !p.discontinued && Number(p.cost_price) > 0).map(p => Number(p.cost_price))
+    return costs.length ? costs.reduce((s, c) => s + c, 0) / costs.length : 0
+  }, [products])
+
+  const budget = typed === '' ? profit : Number(typed) || 0
+  const r = useMemo(() => reinvestPlan(list, { budget, sold, avgCost }), [list, budget, sold, avgCost])
+  const toys = n => `${int(n)} toy${n === 1 ? '' : 's'}`
+
+  return (
+    <section className="rp-card" aria-label="Reinvest profit">
+      <div className="rp-head">
+        <div>
+          <h3 className="rp-h3">Reinvestment plan</h3>
+          <div className="rp-sub">Put your profit back into stock: restock your best sellers first, then use the rest for new toys.</div>
+        </div>
+        <div className="rp-seg" role="group" aria-label="Profit from the last">
+          {[30, 60, 90].map(d => <button key={d} className={days === d ? 'on' : ''} aria-pressed={days === d} onClick={() => setDays(d)}>{d} days</button>)}
+        </div>
+      </div>
+
+      <div className="rp-budget">
+        <label htmlFor="rp-budget">Budget to reinvest</label>
+        <input id="rp-budget" type="number" min="0" inputMode="decimal" value={typed} onChange={e => setTyped(e.target.value)} placeholder={String(Math.round(profit))} />
+        <span className="rp-dim">Left empty, it uses the profit on toys sold in the last {days} days ({money(profit)})</span>
+      </div>
+
+      <div className="rp-tiles four">
+        <Tile label="To reinvest" value={money(budget)} />
+        <Tile label="Restock" value={money(r.spent)} sub={`${r.funded.length} of ${toys(r.wanted)} to order`} />
+        <Tile label="Left for new toys" value={money(r.forNew)} />
+        <Tile label="New toys" value={`~${int(r.newToys)}`} sub={`at about ${money(avgCost)} each`} />
+      </div>
+
+      <div className="rp-note" style={{ marginTop: 0 }}>
+        <TrendingUp size={14} />
+        <div>
+          With <b>{money(budget)}</b> you can restock <b>{toys(r.funded.length)}</b> for <b>{money(r.spent)}</b>
+          {r.short > 0
+            ? <>. That pays for part of the order list: <b>{money(r.short)}</b> more would cover all of it.</>
+            : r.forNew > 0
+              ? <>, leaving <b>{money(r.forNew)}</b> for about <b>{int(r.newToys)}</b> new toy{r.newToys === 1 ? '' : 's'}.</>
+              : <>.</>}
+          {' '}The quantities are the ones under What to order.
+        </div>
+      </div>
+    </section>
   )
 }
 
@@ -1094,6 +1167,11 @@ const CSS = `
 
   /* Tiles */
   .rp-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .rp-tiles.four { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 12px; }
+  .rp-budget { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 13px; margin-bottom: 14px; }
+  .rp-budget label { font-weight: 600; color: var(--navy); }
+  .rp-budget input { width: 150px; border: 1px solid #e0e5eb; border-radius: 9px; padding: 7px 10px; min-height: 36px; font: inherit; color: var(--navy); }
+  .rp-budget input:focus { border-color: ${ORANGE}; outline: none; }
   .rp-tile { background: #fff; border: 1px solid #eceff3; border-radius: 14px; padding: 13px 15px; min-width: 0; text-align: left; font: inherit; color: inherit; }
   .rp-tile.click { cursor: pointer; transition: border-color .15s, transform .15s; }
   .rp-tile.click:hover { border-color: #cfd8e2; transform: translateY(-1px); }

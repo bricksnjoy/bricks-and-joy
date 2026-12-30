@@ -352,6 +352,7 @@ const GUIDES = [
       { text: 'Delivery times are learned per supplier: the days from a batch order to the day it is marked received. Until then your default (45 days) is used.' },
       { text: 'When the list is settled, press "Check margins" next to a supplier. Order Analysis opens with a draft holding that supplier\'s toys and the same quantities. Add freight and customs there, check the profit, and create the batch order from it (see "Checking an order\'s margins").', tip: 'The Planner decides what to order and how many; Order Analysis checks whether the order makes money. Once the batch order exists, the Planner counts it as on its way and stops asking for those toys.' },
       { text: '"Promote" lists toys on the shelf that haven\'t sold in 4 months, with what to do: feature or bundle them at 4 months, 20% off at 6, clear them at 9 — never below cost. A toy that sold around this time last year is marked Seasonal instead. Snooze any alert for 30 days.', tip: 'The Dashboard shows the same alert, so slow stock never goes unnoticed.' },
+      { text: '"Reinvest profit" shows how far your profit goes: it pays for the order list first, best sellers before slower toys, then says how much is left and about how many new toys that buys. Type another budget to try it.' },
     ],
   },
   {

@@ -426,6 +426,35 @@ export function orderTotals(list, rate) {
   }
 }
 
+// ── Reinvesting the profit ───────────────────────────────────────────────────
+/**
+ * What a budget pays for: the order list first, toys that are out or running out
+ * before the rest and best sellers before slower ones, then new toys with
+ * whatever is left. `sold` is the pieces sold per product id over the period.
+ */
+export function reinvestPlan(list, { budget, sold = {}, avgCost = 0 }) {
+  const urgent = r => (r.status === 'out' || r.status === 'urgent' ? 1 : 0)
+  const wanted = list.filter(r => r.qty > 0)
+    .sort((a, b) => urgent(b) - urgent(a) || (sold[b.id] || 0) - (sold[a.id] || 0))
+  let left = budget
+  const funded = []
+  for (const r of wanted) {
+    if (left <= 0) break
+    const qty = left >= r.cost ? r.qty : r.unitCost > 0 ? Math.floor(left / r.unitCost) : 0
+    if (qty <= 0) continue
+    const cost = qty === r.qty ? r.cost : qty * r.unitCost
+    funded.push({ id: r.id, name: r.name, qty, cost, full: qty === r.qty })
+    left -= cost
+  }
+  const spent = funded.reduce((s, f) => s + f.cost, 0)
+  const needed = wanted.reduce((s, r) => s + r.cost, 0)
+  const forNew = Math.max(0, left)
+  return {
+    funded, spent, needed, wanted: wanted.length, short: Math.max(0, needed - spent),
+    forNew, newToys: avgCost > 0 ? Math.floor(forNew / avgCost) : 0,
+  }
+}
+
 // ── Promotion alerts ─────────────────────────────────────────────────────────
 export const TIERS = [
   { key: 'promote', from: 0, pct: 10, label: 'Promote', hint: 'Feature it, bundle it, or take 10% off' },

@@ -78,7 +78,7 @@ export default function PurchaseOrders() {
 
   useEffect(() => { load() }, [])
 
-  // If the Stock Report sent over a reorder list, open the create-batch modal
+  // If the Restock Planner sent over a reorder list, open the create-batch modal
   // pre-filled with it so it can be reviewed/edited before saving.
   useEffect(() => {
     try {

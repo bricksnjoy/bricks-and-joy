@@ -67,7 +67,7 @@ const TASKS = [
   t('coo-delivery', 'coo', 'Team', { week: SUN }, 'Agree the week’s delivery days', 'Each delivery has a day and a person', 'deliveries', 'unassigned'),
   t('coo-receive', 'coo', 'Batches', { month: 1, only: ARRIVAL_MONTHS }, 'Receive the new stock, count and check', 'Counted and added to stock', 'purchase-orders'),
   t('coo-differences', 'coo', 'Stock', { month: 8 }, 'Fix differences between shelf and back office', 'Shelf and back office match', 'inventory'),
-  t('coo-points', 'coo', 'Stock', { month: 12 }, 'Check sold per month and reorder points', 'Odd numbers are looked at', 'stock-report'),
+  t('coo-points', 'coo', 'Stock', { month: 12 }, 'Check sold per month and reorder points', 'Odd numbers are looked at', 'restock-planner'),
   t('coo-plan', 'coo', 'Batches', { month: 15, only: BUDGET_MONTHS }, 'Plan the batch order', 'It fits the budget and is with the CFO', 'restock-planner'),
   t('coo-prices', 'coo', 'Batches', { month: 18 }, 'Check supplier delays and price changes', 'The order plan is up to date', 'supplier-catalog'),
   t('coo-month', 'coo', 'Reports', { month: 'last' }, 'Record stock-outs, followers, members and cash', 'All four are saved for the month', 'kpis'),

@@ -13,7 +13,7 @@ import JsBarcode from 'jsbarcode'
 import { labelBarcodeSvg, printLabelSheet } from '../lib/labelSheet'
 import QRCode from 'qrcode'
 import BarcodeScanner from '../components/BarcodeScanner'
-import { restockPredictions, costHistoryByProduct } from '../lib/insights'
+import { costHistoryByProduct } from '../lib/insights'
 import { groupAdjacent, familyRuns, sizeOf, splitName } from '../lib/variants'
 import { loadCategories, ensureCategory } from '../lib/categories'
 import { suggestCategory } from '../lib/shopCategories'
@@ -667,9 +667,7 @@ export default function Inventory() {
     printLabelSheet({ labels, title: 'Labels' })
   }
 
-  const restock = restockPredictions(products, orders)
   const costHistory = costHistoryByProduct(purchaseOrders)
-  const restockNeeded = restock.filter(r => r.urgency === 'out' || r.urgency === 'critical' || r.urgency === 'soon')
 
   // Total value of stock on hand — "how much you'd get if you sold everything"
   const invValue = products.reduce((acc, p) => {
@@ -917,12 +915,11 @@ export default function Inventory() {
             { key: 'retired', label: 'Retired', count: products.filter(p => p.discontinued).length, color: '#888' },
             { key: 'lowstock', label: 'Low Stock', count: products.filter(p => !p.discontinued && p.stock_qty > 0 && p.stock_qty <= (p.low_stock_threshold ?? 10)).length, color: '#FFA500' },
             { key: 'cleared', label: 'Cleared Out', count: products.filter(p => !p.discontinued && p.stock_qty <= 0).length, color: '#E24B4A' },
-            { key: 'restock', label: '📦 Restock', count: restockNeeded.length, color: '#7F77DD' },
           ].map(tab => (
             <button key={tab.key} onClick={() => { setStockFilter(tab.key); setSelected(new Set()) }}
               style={{ padding: '7px 14px', borderRadius: 8, border: 'none', cursor: 'pointer', fontFamily: 'inherit',
                 fontSize: 12.5, fontWeight: stockFilter === tab.key ? 700 : 500,
-                background: stockFilter === tab.key ? (tab.key === 'active' ? '#1D9E75' : tab.key === 'retired' ? '#666' : tab.key === 'lowstock' ? '#FFA500' : tab.key === 'restock' ? '#7F77DD' : '#E24B4A') : 'transparent',
+                background: stockFilter === tab.key ? (tab.key === 'active' ? '#1D9E75' : tab.key === 'retired' ? '#666' : tab.key === 'lowstock' ? '#FFA500' : '#E24B4A') : 'transparent',
                 color: stockFilter === tab.key ? '#fff' : '#888',
                 transition: 'all 0.15s', display: 'flex', alignItems: 'center', gap: 6 }}>
               {tab.label}
@@ -964,9 +961,7 @@ export default function Inventory() {
           </div>
         </div>
 
-        {loading ? <Spinner /> : stockFilter === 'restock'
-          ? <RestockView rows={restock} onView={openView} onReorder={p => { setViewModal(null); openOrder(p) }} products={products} />
-          : view === 'list'
+        {loading ? <Spinner /> : view === 'list'
           ? <Table columns={columns} data={shown} emptyMessage="No products found." />
           : (shown.length === 0
               ? <div style={{ textAlign: 'center', padding: '60px 20px', color: '#bbb' }}>No products found.</div>
@@ -1426,71 +1421,6 @@ export default function Inventory() {
         </Modal>
       )}
       <Toasts toasts={toast.toasts} />
-    </div>
-  )
-}
-
-// ── Restock predictions view ──────────────────────────────
-const URGENCY = {
-  out:      { label: 'Out of stock', color: '#E24B4A', bg: '#FDECEA' },
-  critical: { label: 'Critical',     color: '#E24B4A', bg: '#FDECEA' },
-  soon:     { label: 'Reorder soon', color: '#FFA500', bg: '#FFF8E7' },
-  ok:       { label: 'Healthy',      color: '#1D9E75', bg: '#E1F5EE' },
-}
-function RestockView({ rows, onView, onReorder, products }) {
-  if (!rows.length) {
-    return <div style={{ textAlign: 'center', padding: '50px 20px', color: '#bbb' }}>Not enough sales history yet to predict restocking. Keep recording orders.</div>
-  }
-  const fmtDays = d => d === Infinity ? '—' : d <= 0 ? 'now' : `${d}d`
-  return (
-    <div>
-      <div style={{ background: '#F4F3FE', border: '1px solid #e3e0fb', borderRadius: 12, padding: '12px 16px', marginBottom: 16, fontSize: 12.5, color: '#5b4fb5', display: 'flex', alignItems: 'flex-start', gap: 9 }}>
-        <Package size={15} style={{ flexShrink: 0, marginTop: 1 }} />
-        <span>Predictions use the last 60 days of delivered orders. <strong>Days left</strong> = stock ÷ daily sales pace. <strong>Suggested</strong> reorder covers ~30 days of demand.</span>
-      </div>
-      <div className="x-scroll-wrap">
-        <table className="data-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 720 }}>
-          <thead>
-            <tr style={{ background: '#fafafa' }}>
-              {['Product', 'Sells/mo', 'In stock', 'Days left', 'Status', 'Suggested reorder', ''].map(h => (
-                <th key={h} style={{ padding: '9px 12px', textAlign: 'left', fontSize: 11, color: '#999', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.4px', borderBottom: '1px solid #eee' }}>{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => {
-              const u = URGENCY[r.urgency] || URGENCY.ok
-              const prod = products.find(p => p.id === r.id)
-              return (
-                <tr key={r.id} style={{ borderBottom: i < rows.length - 1 ? '1px solid #f5f5f5' : 'none' }}>
-                  <td style={{ padding: '10px 12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      {r.photo_url
-                        ? <img src={r.photo_url} alt="" style={{ width: 34, height: 34, borderRadius: 8, objectFit: 'cover', border: '1px solid #eee', flexShrink: 0 }} />
-                        : <div style={{ width: 34, height: 34, borderRadius: 8, background: '#f0f0f0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Package size={15} color="#ccc" /></div>}
-                      <div style={{ fontWeight: 600, color: '#0d1b2a' }}>{r.name}</div>
-                    </div>
-                  </td>
-                  <td style={{ padding: '10px 12px', color: '#555' }}>{r.perMonth.toFixed(1)}</td>
-                  <td style={{ padding: '10px 12px', fontWeight: 700, color: r.stock <= 0 ? '#E24B4A' : '#0d1b2a' }}>{r.stock}</td>
-                  <td style={{ padding: '10px 12px', fontWeight: 700, color: u.color }}>{fmtDays(r.daysLeft)}</td>
-                  <td style={{ padding: '10px 12px' }}>
-                    <span style={{ fontSize: 11.5, fontWeight: 700, color: u.color, background: u.bg, padding: '3px 10px', borderRadius: 99 }}>{u.label}</span>
-                  </td>
-                  <td style={{ padding: '10px 12px' }}>
-                    {r.suggestedReorder > 0
-                      ? <span style={{ fontWeight: 800, color: '#7F77DD' }}>+{r.suggestedReorder} units</span>
-                      : <span style={{ color: '#bbb' }}>—</span>}
-                  </td>
-                  <td style={{ padding: '10px 12px' }}>
-                    <Button variant="ghost" size="sm" onClick={() => onView(prod)} title="View product"><Eye size={13} /></Button>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
     </div>
   )
 }
