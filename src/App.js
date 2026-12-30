@@ -50,8 +50,7 @@ import {
   LayoutDashboard, ShoppingCart, Package, Users,
   DollarSign, BarChart2, Truck, ChevronDown, ChevronRight,
   LogOut, Building2, FileText, Menu, CalendarDays, Tag, BookOpen,
-  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, ClipboardList, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, CalendarClock, ClipboardCheck, ListChecks, Target, PieChart, PiggyBank, Stamp, Lock
-} from 'lucide-react'
+  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, ClipboardList, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, CalendarClock, ClipboardCheck, ListChecks, Target, PieChart, PiggyBank, Stamp, Lock, Wrench, Trash2, Undo2 } from 'lucide-react'
 
 // Catalog of every page. The sidebar layout (sections + order) is built from
 // DEFAULT_NAV but can be reorganized by the user and is persisted to localStorage.
@@ -101,7 +100,12 @@ const DEFAULT_NAV = [
   { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
   { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'categories', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'restock-planner', 'sales-report', 'stock-report'] },
   { id: 'accounting', section: 'Accounting',     items: ['cash', 'dollars', 'loans', 'future-plans', 'profit-loss', 'audit-pack', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
+  // Where pages are put while the menu is being cleaned up
+  { id: 'improve',    section: 'Need improvement', items: [] },
+  { id: 'waste',      section: 'Waste',            items: [] },
 ]
+const SORT_BINS = ['improve', 'waste']
+const homeOf = id => DEFAULT_NAV.find(s => s.items.includes(id))
 
 const NAV_KEY = 'bnj_nav_layout_v1'
 
@@ -194,6 +198,8 @@ function normalizeNav(saved) {
       else target.items.push(i)
     }
   }
+  // Menus saved before these two existed get them at the bottom
+  for (const id of SORT_BINS) if (!next.some(s => s.id === id)) next.push(DEFAULT_NAV.find(s => s.id === id))
   return next.filter(s => s.items.length || s.section)
 }
 
@@ -375,8 +381,14 @@ export default function App() {
   // --- drag & drop reorder ---
   function moveItem(dragId, overSectionId, overItemId) {
     let next = nav.map(s => ({ ...s, items: s.items.filter(i => i !== dragId) }))
-    const sIdx = next.findIndex(s => s.id === overSectionId)
-    if (sIdx < 0) return
+    let sIdx = next.findIndex(s => s.id === overSectionId)
+    if (sIdx < 0) {
+      // The top group has no name, so it is gone once emptied: bring it back
+      const def = DEFAULT_NAV.find(s => s.id === overSectionId)
+      if (!def) return
+      next.unshift({ ...def, items: [] })
+      sIdx = 0
+    }
     const items = [...next[sIdx].items]
     let at = items.length
     if (overItemId && overItemId !== dragId) {
@@ -546,7 +558,8 @@ export default function App() {
                 const item = ITEMS[id]
                 if (!item) return null
                 return (
-                  <button key={id}
+                  <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                  <button
                     className={`nav-item ${page === id && !editMode ? 'active' : ''} ${editMode ? 'editing' : ''} ${drag?.id === id ? 'dragging' : ''}`}
                     draggable={editMode}
                     onDragStart={editMode ? (e => { setDrag({ type: 'item', id }); e.dataTransfer.effectAllowed = 'move' }) : undefined}
@@ -572,8 +585,21 @@ export default function App() {
                       </span>
                     )}
                   </button>
+                  {editMode && [
+                    ['improve', Wrench, '#378ADD', 'Need improvement'], ['waste', Trash2, '#e74c3c', 'Waste'],
+                    ...(SORT_BINS.includes(group.id) ? [[homeOf(id)?.id, Undo2, '#1D9E75', homeOf(id)?.section || 'the top']] : []),
+                  ].filter(([to]) => to && to !== group.id).map(([to, Icon, color, name]) => (
+                    <button key={to} type="button" title={`Move to ${name}`} aria-label={`Move ${item.label} to ${name}`} onClick={() => moveItem(id, to, null)}
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, borderRadius: 7, display: 'flex', flexShrink: 0 }}>
+                      <Icon size={14} color={color} />
+                    </button>
+                  ))}
+                  </div>
                 )
               })}
+              {SORT_BINS.includes(group.id) && !group.items.length && (
+                <div style={{ fontSize: 11.5, color: '#bbb', padding: '2px 12px 8px' }}>Nothing here yet</div>
+              )}
             </div>
           ))}
         </nav>
