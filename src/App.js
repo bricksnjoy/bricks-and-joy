@@ -216,6 +216,7 @@ export default function App() {
     try { return normalizeNav(JSON.parse(localStorage.getItem(NAV_KEY))) } catch { return DEFAULT_NAV }
   })
   const [drag, setDrag] = useState(null) // { type:'item'|'section', id }
+  const [dropAt, setDropAt] = useState(null)   // while a heading is dragged: the group it would land above, or 'end'
   const [renaming, setRenaming] = useState(null)   // { id, name } of the heading being typed
   const dropRename = useRef(false)                 // Escape was pressed: leave the heading as it was
   const [menuOpen, setMenuOpen] = useState(false)
@@ -404,15 +405,28 @@ export default function App() {
     persist(next)
   }
 
-  function moveSection(dragId, overId) {
-    if (dragId === overId) return
-    const next = [...nav]
-    const from = next.findIndex(s => s.id === dragId)
-    const to = next.findIndex(s => s.id === overId)
-    if (from < 0 || to < 0) return
-    const [m] = next.splice(from, 1)
-    next.splice(to, 0, m)
-    persist(next)
+  // A heading can be let go anywhere in the sidebar: it lands in the gap nearest
+  // the pointer. Its pages are folded away meanwhile, so the headings sit close.
+  const draggingSection = editMode && drag?.type === 'section'
+
+  function gapAt(e) {
+    const groups = [...e.currentTarget.querySelectorAll('[data-group]')]
+    const below = groups.find(g => { const r = g.getBoundingClientRect(); return e.clientY < r.top + r.height / 2 })
+    return below ? below.dataset.group : 'end'
+  }
+
+  function endDrag() { setDrag(null); setDropAt(null) }
+
+  function moveSection(dragId, beforeId) {
+    const moved = nav.find(s => s.id === dragId)
+    if (!moved || dragId === beforeId) return
+    const next = nav.filter(s => s.id !== dragId)
+    const at = beforeId === 'end' ? next.length : next.findIndex(s => s.id === beforeId)
+    if (at < 0) return
+    next.splice(at, 0, moved)
+    if (next.some((s, i) => s !== nav[i])) persist(next)
+    // The pages unfold again: keep the heading that was moved in sight
+    setTimeout(() => document.querySelector(`[data-group="${dragId}"]`)?.scrollIntoView({ block: 'nearest' }), 50)
   }
 
   // --- headings: rename, remove, put back ---
@@ -554,6 +568,8 @@ export default function App() {
 
       {/* Sidebar */}
       <div className={`sidebar ${sidebarOpen ? 'open' : ''}`}
+        onDragOver={draggingSection ? (e => { e.preventDefault(); setDropAt(gapAt(e)) }) : undefined}
+        onDrop={draggingSection ? (e => { e.preventDefault(); moveSection(drag.id, gapAt(e)); endDrag() }) : undefined}
         style={{ width: 234, background: '#fff', borderRight: '1px solid #f0f0f0', display: 'flex', flexDirection: 'column', flexShrink: 0, overflowY: 'auto', position: 'relative', boxShadow: '2px 0 12px rgba(0,0,0,0.04)' }}>
 
         {/* Logo */}
@@ -569,7 +585,8 @@ export default function App() {
             {ITEMS[TOP_PAGE].label}
           </button>
           {nav.map((group) => (
-            <div key={group.id} style={{ marginBottom: group.section ? 6 : 2 }}
+            <div key={group.id} data-group={group.id}
+              style={{ marginBottom: group.section ? 6 : 2, opacity: draggingSection && drag.id === group.id ? 0.4 : 1, boxShadow: draggingSection && dropAt === group.id ? '0 -3px 0 #FFA500' : 'none' }}
               onDragOver={editMode ? (e => { e.preventDefault() }) : undefined}
               onDrop={editMode && drag?.type === 'item' ? (e => { e.preventDefault(); moveItem(drag.id, group.id, null); setDrag(null) }) : undefined}
             >
@@ -588,9 +605,13 @@ export default function App() {
                   <button className={`sec-header ${editMode ? 'editing' : ''}`}
                     draggable={editMode}
                     onClick={editMode && !group.section ? () => startRename(group) : undefined}
-                    onDragStart={editMode ? (e => { setDrag({ type: 'section', id: group.id }); e.dataTransfer.effectAllowed = 'move' }) : undefined}
-                    onDragOver={editMode && drag?.type === 'section' ? (e => { e.preventDefault() }) : undefined}
-                    onDrop={editMode && drag?.type === 'section' ? (e => { e.preventDefault(); e.stopPropagation(); moveSection(drag.id, group.id); setDrag(null) }) : undefined}
+                    onDragStart={editMode ? (e => {
+                      e.dataTransfer.effectAllowed = 'move'
+                      e.dataTransfer.setData('text/plain', group.section || '')
+                      // A moment later: Chrome drops the drag if the page changes right as it starts
+                      setTimeout(() => setDrag({ type: 'section', id: group.id }), 0)
+                    }) : undefined}
+                    onDragEnd={endDrag}
                     style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 0, padding: '6px 8px', background: 'none', border: 'none', cursor: editMode ? 'grab' : 'default', fontFamily: 'inherit', borderRadius: 8, textAlign: 'left' }}>
                     {group.section ? (
                       <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, overflowWrap: 'anywhere', fontSize: 10, fontWeight: 700, color: editMode ? '#FFA500' : '#ccc', textTransform: 'uppercase', letterSpacing: '1px' }}>
@@ -599,7 +620,9 @@ export default function App() {
                       </span>
                     ) : (
                       <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600, color: '#999' }}>
-                        <Plus size={12} color="#999" /> Add heading
+                        {draggingSection
+                          ? <><GripVertical size={11} color="#999" style={{ flexShrink: 0 }} /> {group.items.map(i => ITEMS[i].label).slice(0, 2).join(', ') || 'No heading'}{group.items.length > 2 && '…'}</>
+                          : <><Plus size={12} color="#999" /> Add heading</>}
                       </span>
                     )}
                   </button>
@@ -615,7 +638,7 @@ export default function App() {
                   </>}
                 </div>
               )}
-              {group.items.map(id => {
+              {!draggingSection && group.items.map(id => {
                 const item = ITEMS[id]
                 if (!item) return null
                 return (
@@ -624,6 +647,7 @@ export default function App() {
                     className={`nav-item ${page === id && !editMode ? 'active' : ''} ${editMode ? 'editing' : ''} ${drag?.id === id ? 'dragging' : ''}`}
                     draggable={editMode}
                     onDragStart={editMode ? (e => { setDrag({ type: 'item', id }); e.dataTransfer.effectAllowed = 'move' }) : undefined}
+                    onDragEnd={endDrag}
                     onDragOver={editMode && drag?.type === 'item' ? (e => { e.preventDefault() }) : undefined}
                     onDrop={editMode && drag?.type === 'item' ? (e => { e.preventDefault(); e.stopPropagation(); moveItem(drag.id, group.id, id); setDrag(null) }) : undefined}
                     onClick={() => navigate(id)}>
@@ -659,11 +683,12 @@ export default function App() {
                   </div>
                 )
               })}
-              {SORT_BINS.includes(group.id) && group.section && !group.items.length && (
+              {SORT_BINS.includes(group.id) && group.section && !group.items.length && !draggingSection && (
                 <div style={{ fontSize: 11.5, color: '#bbb', padding: '2px 12px 8px' }}>Nothing here yet</div>
               )}
             </div>
           ))}
+          {draggingSection && <div style={{ height: 3, borderRadius: 3, background: dropAt === 'end' ? '#FFA500' : 'transparent' }} />}
         </nav>
 
         {/* Footer: Sign out + kebab menu */}
