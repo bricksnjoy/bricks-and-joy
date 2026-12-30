@@ -92,8 +92,11 @@ const ITEMS = {
   security:           { label: 'Security',          icon: ShieldAlert,     render: <Security /> },
 }
 
+// Always first in the menu, above every heading, so it is in none of the groups
+const TOP_PAGE = 'dashboard'
+
 const DEFAULT_NAV = [
-  { id: 'main',       section: null,             items: ['my-tasks', 'kpis', 'dashboard', 'website', 'traffic', 'joy-club'] },
+  { id: 'main',       section: null,             items: ['my-tasks', 'kpis', 'website', 'traffic', 'joy-club'] },
   { id: 'plan',       section: 'Plan & Money',   items: ['money-requests', 'budget', 'money-pots', 'month-closing'] },
   { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
   { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'categories', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'restock-planner', 'sales-report'] },
@@ -175,6 +178,7 @@ function OnlineUsers({ session, pageLabel }) {
 function normalizeNav(saved) {
   if (!Array.isArray(saved) || !saved.length) return DEFAULT_NAV
   const known = new Set(Object.keys(ITEMS))
+  known.delete(TOP_PAGE)   // menus saved before it moved to the top have it in a group
   const seen = new Set()
   const next = saved
     .filter(s => s && Array.isArray(s.items))
@@ -190,7 +194,7 @@ function normalizeNav(saved) {
       let target = next.find(s => s.id === def.id)
       // Plan & Money sits under the first section, as it does in the usual menu
       if (!target) { target = { ...def, items: [] }; next.splice(def.id === 'plan' ? 1 : next.length, 0, target) }
-      // My tasks goes on top, where a menu saved before it existed has the Dashboard
+      // My tasks goes on top, where a menu saved before it existed has none
       if (i === 'my-tasks') target.items.unshift(i)
       else if (i === 'kpis') target.items.splice(target.items.indexOf('my-tasks') + 1, 0, i)
       else target.items.push(i)
@@ -559,6 +563,11 @@ export default function App() {
 
         {/* Nav */}
         <nav style={{ padding: '10px 10px', flex: 1 }}>
+          <button className={`nav-item ${page === TOP_PAGE && !editMode ? 'active' : ''}`} onClick={() => navigate(TOP_PAGE)}
+            title={editMode ? 'Dashboard always stays at the top' : undefined} style={{ marginBottom: 6, cursor: editMode ? 'default' : 'pointer' }}>
+            <LayoutDashboard size={15} color={page === TOP_PAGE && !editMode ? '#fff' : '#aaa'} style={{ flexShrink: 0 }} />
+            {ITEMS[TOP_PAGE].label}
+          </button>
           {nav.map((group) => (
             <div key={group.id} style={{ marginBottom: group.section ? 6 : 2 }}
               onDragOver={editMode ? (e => { e.preventDefault() }) : undefined}
