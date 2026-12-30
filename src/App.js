@@ -49,7 +49,7 @@ import {
   LayoutDashboard, ShoppingCart, Package, Users,
   DollarSign, BarChart2, Truck, ChevronDown, ChevronRight,
   LogOut, Building2, FileText, Menu, CalendarDays, Tag, BookOpen,
-  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, CalendarClock, ClipboardCheck, ListChecks, Target, PieChart, PiggyBank, Stamp, Lock, Wrench, Trash2, Undo2 } from 'lucide-react'
+  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, CalendarClock, ClipboardCheck, ListChecks, Target, PieChart, PiggyBank, Stamp, Lock, Wrench, Trash2, Undo2, Pencil, Plus } from 'lucide-react'
 
 // Catalog of every page. The sidebar layout (sections + order) is built from
 // DEFAULT_NAV but can be reorganized by the user and is persisted to localStorage.
@@ -198,7 +198,7 @@ function normalizeNav(saved) {
   }
   // Menus saved before these two existed get them at the bottom
   for (const id of SORT_BINS) if (!next.some(s => s.id === id)) next.push(DEFAULT_NAV.find(s => s.id === id))
-  return next.filter(s => s.items.length || s.section)
+  return next
 }
 
 export default function App() {
@@ -212,6 +212,8 @@ export default function App() {
     try { return normalizeNav(JSON.parse(localStorage.getItem(NAV_KEY))) } catch { return DEFAULT_NAV }
   })
   const [drag, setDrag] = useState(null) // { type:'item'|'section', id }
+  const [renaming, setRenaming] = useState(null)   // { id, name } of the heading being typed
+  const dropRename = useRef(false)                 // Escape was pressed: leave the heading as it was
   const [menuOpen, setMenuOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -409,6 +411,29 @@ export default function App() {
     persist(next)
   }
 
+  // --- headings: rename, remove, put back ---
+  // Removing one takes only the words away. The group and its pages stay where
+  // they are, and `was` remembers the name for putting it back.
+  function startRename(group) {
+    dropRename.current = false
+    setRenaming({ id: group.id, name: group.section || group.was || DEFAULT_NAV.find(s => s.id === group.id)?.section || '' })
+  }
+
+  function saveRename() {
+    if (!renaming) return
+    const name = renaming.name.trim()
+    const group = nav.find(s => s.id === renaming.id)
+    setRenaming(null)
+    if (dropRename.current || !group || !name || name === group.section) return
+    persist(nav.map(s => s.id === group.id ? { ...s, section: name } : s))
+  }
+
+  function removeHeading(id) {
+    persist(nav.map(s => s.id === id ? { ...s, section: null, was: s.section } : s))
+  }
+
+  const headingOf = id => nav.find(s => s.id === id)?.section
+
   const currentItem = ITEMS[page]
 
   return (
@@ -539,18 +564,47 @@ export default function App() {
               onDragOver={editMode ? (e => { e.preventDefault() }) : undefined}
               onDrop={editMode && drag?.type === 'item' ? (e => { e.preventDefault(); moveItem(drag.id, group.id, null); setDrag(null) }) : undefined}
             >
-              {group.section && (
-                <button className={`sec-header ${editMode ? 'editing' : ''}`}
-                  draggable={editMode}
-                  onDragStart={editMode ? (e => { setDrag({ type: 'section', id: group.id }); e.dataTransfer.effectAllowed = 'move' }) : undefined}
-                  onDragOver={editMode && drag?.type === 'section' ? (e => { e.preventDefault() }) : undefined}
-                  onDrop={editMode && drag?.type === 'section' ? (e => { e.preventDefault(); e.stopPropagation(); moveSection(drag.id, group.id); setDrag(null) }) : undefined}
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '6px 8px', background: 'none', border: 'none', cursor: editMode ? 'grab' : 'default', fontFamily: 'inherit', marginBottom: 2, borderRadius: 8 }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10, fontWeight: 700, color: editMode ? '#FFA500' : '#ccc', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                    {editMode && <GripVertical size={11} color="#FFA500" />}
-                    {group.section}
-                  </span>
-                </button>
+              {editMode && renaming?.id === group.id ? (
+                <input autoFocus value={renaming.name} maxLength={30} aria-label="Heading name" placeholder="Heading name"
+                  onFocus={e => e.target.select()}
+                  onChange={e => setRenaming({ id: group.id, name: e.target.value })}
+                  onKeyDown={e => {
+                    if (e.key === 'Escape') dropRename.current = true
+                    if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+                  }}
+                  onBlur={saveRename}
+                  style={{ width: '100%', padding: '7px 10px', marginBottom: 4, border: '1.5px solid #FFA500', borderRadius: 8, outline: 'none', fontFamily: 'inherit', fontSize: 16, fontWeight: 600, color: '#0d1b2a', background: '#fff' }} />
+              ) : (group.section || editMode) && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 2, marginBottom: 2 }}>
+                  <button className={`sec-header ${editMode ? 'editing' : ''}`}
+                    draggable={editMode}
+                    onClick={editMode && !group.section ? () => startRename(group) : undefined}
+                    onDragStart={editMode ? (e => { setDrag({ type: 'section', id: group.id }); e.dataTransfer.effectAllowed = 'move' }) : undefined}
+                    onDragOver={editMode && drag?.type === 'section' ? (e => { e.preventDefault() }) : undefined}
+                    onDrop={editMode && drag?.type === 'section' ? (e => { e.preventDefault(); e.stopPropagation(); moveSection(drag.id, group.id); setDrag(null) }) : undefined}
+                    style={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 0, padding: '6px 8px', background: 'none', border: 'none', cursor: editMode ? 'grab' : 'default', fontFamily: 'inherit', borderRadius: 8, textAlign: 'left' }}>
+                    {group.section ? (
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, overflowWrap: 'anywhere', fontSize: 10, fontWeight: 700, color: editMode ? '#FFA500' : '#ccc', textTransform: 'uppercase', letterSpacing: '1px' }}>
+                        {editMode && <GripVertical size={11} color="#FFA500" style={{ flexShrink: 0 }} />}
+                        {group.section}
+                      </span>
+                    ) : (
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600, color: '#999' }}>
+                        <Plus size={12} color="#999" /> Add heading
+                      </span>
+                    )}
+                  </button>
+                  {editMode && group.section && <>
+                    <button type="button" title="Rename heading" aria-label={`Rename heading ${group.section}`} onClick={() => startRename(group)}
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, borderRadius: 7, display: 'flex', flexShrink: 0 }}>
+                      <Pencil size={14} color="#378ADD" />
+                    </button>
+                    <button type="button" title="Remove heading (its pages stay)" aria-label={`Remove heading ${group.section}`} onClick={() => removeHeading(group.id)}
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, borderRadius: 7, display: 'flex', flexShrink: 0 }}>
+                      <Trash2 size={14} color="#e74c3c" />
+                    </button>
+                  </>}
+                </div>
               )}
               {group.items.map(id => {
                 const item = ITEMS[id]
@@ -584,9 +638,10 @@ export default function App() {
                     )}
                   </button>
                   {editMode && [
-                    ['improve', Wrench, '#378ADD', 'Need improvement'], ['waste', Trash2, '#e74c3c', 'Waste'],
-                    ...(SORT_BINS.includes(group.id) ? [[homeOf(id)?.id, Undo2, '#1D9E75', homeOf(id)?.section || 'the top']] : []),
-                  ].filter(([to]) => to && to !== group.id).map(([to, Icon, color, name]) => (
+                    // A bin whose heading was removed is no longer offered
+                    ['improve', Wrench, '#378ADD', headingOf('improve')], ['waste', Trash2, '#e74c3c', headingOf('waste')],
+                    ...(SORT_BINS.includes(group.id) ? [[homeOf(id)?.id, Undo2, '#1D9E75', headingOf(homeOf(id)?.id) || 'its usual place']] : []),
+                  ].filter(([to, , , name]) => to && name && to !== group.id).map(([to, Icon, color, name]) => (
                     <button key={to} type="button" title={`Move to ${name}`} aria-label={`Move ${item.label} to ${name}`} onClick={() => moveItem(id, to, null)}
                       style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, borderRadius: 7, display: 'flex', flexShrink: 0 }}>
                       <Icon size={14} color={color} />
@@ -595,7 +650,7 @@ export default function App() {
                   </div>
                 )
               })}
-              {SORT_BINS.includes(group.id) && !group.items.length && (
+              {SORT_BINS.includes(group.id) && group.section && !group.items.length && (
                 <div style={{ fontSize: 11.5, color: '#bbb', padding: '2px 12px 8px' }}>Nothing here yet</div>
               )}
             </div>
@@ -606,7 +661,7 @@ export default function App() {
         <div style={{ padding: '10px', borderTop: '1px solid #f5f5f5', position: 'relative' }}>
           {editMode ? (
             <>
-              <button className="nav-item" onClick={() => { setEditMode(false); setDrag(null) }}
+              <button className="nav-item" onClick={() => { setEditMode(false); setDrag(null); setRenaming(null) }}
                 style={{ color: '#1D9E75', fontWeight: 700 }}>
                 <Check size={15} color="#1D9E75" /> Done organizing
               </button>
