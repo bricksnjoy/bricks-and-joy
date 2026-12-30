@@ -122,18 +122,12 @@ You can ask for gift wrapping at checkout. Gift wrapping costs {gift_wrap_fee}.`
 - Your order history and any gift wrapping notes.
 - The transfer slip you upload when paying by bank transfer.
 - If you create an account: your sign-in email and the details you save.
-- How you use our website: the pages and toys you open, what you search for, what is in your cart and wishlist, whether you reach checkout, how you found us, and whether you are on a phone, tablet or computer. A random number saved in your browser tells one visitor from another. If you are signed in, this is linked to your account.
-- Any problem our website has on your device, so that we can fix it.
 
 ## How we use it
 - To process, deliver and support your orders.
 - To contact you about your order by phone, WhatsApp, SMS or email.
 - To send news and offers by email, only if you ticked the box to receive them. You can ask us to stop at any time.
 - To keep accounting and tax records we are required to keep.
-- To see which toys and pages people like, and to make our website better.
-
-## What is saved in your browser
-Our website saves your cart, your wishlist, the toys you looked at, your sign-in and the random number above in your browser. We do not use advertising cookies. You can clear all of this in your browser's settings.
 
 ## Who we share it with
 We do not sell or rent your information. We only share what is needed with the people who help us run the shop: our delivery team or the boat you choose, our bank for payments, and the companies that host our website and send our emails.
@@ -142,7 +136,7 @@ We do not sell or rent your information. We only share what is needed with the p
 Your information is stored on secure servers and is only available to our staff through a password-protected back office. Our website uses an encrypted connection (HTTPS). Transfer slips are stored at private, unguessable addresses.
 
 ## How long we keep it
-We keep order records for as long as the law requires for accounting. Notes about website visits, carts and wishlists that are not linked to an account are deleted after about 13 months. You can ask us to delete your account and marketing details at any time.
+We keep order records for as long as the law requires for accounting. You can ask us to delete your account and marketing details at any time.
 
 ## Your choices
 You can ask to see, correct or delete the personal information we hold about you by contacting us on {phone} or {email}.`,
