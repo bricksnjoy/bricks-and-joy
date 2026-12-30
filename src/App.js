@@ -103,6 +103,7 @@ const DEFAULT_NAV = [
   { id: 'improve',    section: 'Need improvement', items: [] },
   { id: 'waste',      section: 'Waste',            items: [] },
 ]
+const NEW_HEADING = 'new-heading'   // stands in for a heading still being typed
 const SORT_BINS = ['improve', 'waste']
 const homeOf = id => DEFAULT_NAV.find(s => s.items.includes(id))
 
@@ -463,6 +464,10 @@ export default function App() {
     const name = renaming.name.trim()
     const group = nav.find(s => s.id === renaming.id)
     setRenaming(null)
+    if (renaming.id === NEW_HEADING) {
+      if (!dropRename.current && name) persist([...nav, { id: 'own-' + Date.now().toString(36), section: name, items: [] }])
+      return
+    }
     if (dropRename.current || !group || !name || name === group.section) return
     persist(nav.map(s => s.id === group.id ? { ...s, section: name } : s))
   }
@@ -483,6 +488,17 @@ export default function App() {
     persistNames(!name || name === ITEMS[id].label ? rest : { ...rest, [id]: name })
   }
 
+  const headingBox = () => (
+    <input autoFocus value={renaming.name} maxLength={30} aria-label="Heading name" placeholder="Heading name"
+      onFocus={e => e.target.select()}
+      onChange={e => setRenaming({ id: renaming.id, name: e.target.value })}
+      onKeyDown={e => {
+        if (e.key === 'Escape') dropRename.current = true
+        if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+      }}
+      onBlur={saveRename}
+      style={{ width: '100%', padding: '7px 10px', marginBottom: 4, border: '1.5px solid #FFA500', borderRadius: 8, outline: 'none', fontFamily: 'inherit', fontSize: 16, fontWeight: 600, color: '#0d1b2a', background: '#fff' }} />
+  )
   const pageNameBox = () => (
     <input autoFocus value={renamingPage.name} maxLength={30} aria-label="Page name" placeholder={ITEMS[renamingPage.id].label}
       onFocus={e => e.target.select()}
@@ -501,7 +517,10 @@ export default function App() {
     </button>
   )
 
+  // One that was added here and holds no pages goes altogether
   function removeHeading(id) {
+    const group = nav.find(s => s.id === id)
+    if (!group.items.length && !DEFAULT_NAV.some(s => s.id === id)) { persist(nav.filter(s => s.id !== id)); return }
     persist(nav.map(s => s.id === id ? { ...s, section: null, was: s.section } : s))
   }
 
@@ -651,16 +670,8 @@ export default function App() {
               onDrop={editMode && drag?.type === 'item' ? (e => { e.preventDefault(); moveItem(drag.id, group.id, null); setDrag(null) }) : undefined}
             >
               {editMode && renaming?.id === group.id ? (
-                <input autoFocus value={renaming.name} maxLength={30} aria-label="Heading name" placeholder="Heading name"
-                  onFocus={e => e.target.select()}
-                  onChange={e => setRenaming({ id: group.id, name: e.target.value })}
-                  onKeyDown={e => {
-                    if (e.key === 'Escape') dropRename.current = true
-                    if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
-                  }}
-                  onBlur={saveRename}
-                  style={{ width: '100%', padding: '7px 10px', marginBottom: 4, border: '1.5px solid #FFA500', borderRadius: 8, outline: 'none', fontFamily: 'inherit', fontSize: 16, fontWeight: 600, color: '#0d1b2a', background: '#fff' }} />
-              ) : (group.section || editMode) && (
+                headingBox()
+              ) : (group.section || (editMode && (group.was || draggingSection))) && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 2, marginBottom: 2 }}>
                   <button className={`sec-header ${editMode ? 'editing' : ''}`}
                     draggable={editMode}
@@ -682,7 +693,7 @@ export default function App() {
                       <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600, color: '#999' }}>
                         {draggingSection
                           ? <><GripVertical size={11} color="#999" style={{ flexShrink: 0 }} /> {group.items.map(labelOf).slice(0, 2).join(', ') || 'No heading'}{group.items.length > 2 && '…'}</>
-                          : <><Plus size={12} color="#999" /> Add heading</>}
+                          : <><Undo2 size={12} color="#999" /> Put back “{group.was}”</>}
                       </span>
                     )}
                   </button>
@@ -745,12 +756,21 @@ export default function App() {
                   </div>
                 )
               })}
+              {editMode && group.section && !SORT_BINS.includes(group.id) && !group.items.length && !draggingSection && (
+                <div style={{ fontSize: 11.5, color: '#bbb', padding: '2px 12px 8px' }}>Drag pages here</div>
+              )}
               {SORT_BINS.includes(group.id) && group.section && !group.items.length && !draggingSection && (
                 <div style={{ fontSize: 11.5, color: '#bbb', padding: '2px 12px 8px' }}>Nothing here yet</div>
               )}
             </div>
           ))}
           {draggingSection && <div style={{ height: 3, borderRadius: 3, background: dropAt === 'end' ? '#FFA500' : 'transparent' }} />}
+          {editMode && !draggingSection && (renaming?.id === NEW_HEADING ? headingBox() : (
+            <button type="button" className="nav-item" onClick={() => { dropRename.current = false; setRenaming({ id: NEW_HEADING, name: '' }) }}
+              style={{ color: '#FFA500', fontWeight: 700, marginTop: 4 }}>
+              <Plus size={15} color="#FFA500" /> Add heading
+            </button>
+          ))}
         </nav>
 
         {/* Footer: Sign out + kebab menu */}
