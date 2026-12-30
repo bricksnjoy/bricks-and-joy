@@ -24,7 +24,6 @@ import Budget from './pages/Budget'
 import MoneyPots from './pages/MoneyPots'
 import MoneyRequests from './pages/MoneyRequests'
 import MonthClosing from './pages/MonthClosing'
-import Categories from './pages/Categories'
 import SupplierCatalog from './pages/SupplierCatalog'
 import OrderAnalysis from './pages/OrderAnalysis'
 import MessageCenter from './pages/MessageCenter'
@@ -48,7 +47,7 @@ import Dollars from './pages/Dollars'
 import {
   LayoutDashboard, ShoppingCart, Package, Users,
   DollarSign, BarChart2, Truck, ChevronDown, ChevronRight,
-  LogOut, Building2, FileText, Menu, CalendarDays, Tag, BookOpen,
+  LogOut, Building2, FileText, Menu, CalendarDays, BookOpen,
   GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, CalendarClock, ClipboardCheck, ListChecks, Target, PieChart, PiggyBank, Stamp, Lock, Wrench, Trash2, Undo2, Pencil, Plus } from 'lucide-react'
 
 // Catalog of every page. The sidebar layout (sections + order) is built from
@@ -71,7 +70,6 @@ const ITEMS = {
   messages:           { label: 'Message Center',    icon: MessageSquare,   render: <MessageCenter /> },
   planning:           { label: 'Planning & Events', icon: Sparkles,        render: <PlanningEvents /> },
   inventory:          { label: 'Inventory',         icon: Package,         render: <Inventory /> },
-  categories:         { label: 'Categories',        icon: Tag,             render: <Categories /> },
   'purchase-orders':  { label: 'Batch Orders',      icon: Truck,           render: <PurchaseOrders /> },
   'order-analysis':   { label: 'Order Analysis',    icon: Calculator,      render: <OrderAnalysis /> },
   'supplier-catalog': { label: 'Supplier Catalog',  icon: BookOpen,        render: <SupplierCatalog /> },
@@ -99,7 +97,7 @@ const DEFAULT_NAV = [
   { id: 'main',       section: null,             items: ['my-tasks', 'kpis', 'website', 'traffic', 'joy-club'] },
   { id: 'plan',       section: 'Plan & Money',   items: ['money-requests', 'budget', 'money-pots', 'month-closing'] },
   { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
-  { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'categories', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'restock-planner', 'sales-report'] },
+  { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'restock-planner', 'sales-report'] },
   { id: 'accounting', section: 'Accounting',     items: ['cash', 'dollars', 'loans', 'future-plans', 'profit-loss', 'audit-pack', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
   // Where pages are put while the menu is being cleaned up
   { id: 'improve',    section: 'Need improvement', items: [] },

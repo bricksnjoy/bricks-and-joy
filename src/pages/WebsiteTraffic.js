@@ -667,7 +667,7 @@ export default function WebsiteTraffic() {
       <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 18, marginBottom: 18 }}>
         <Card>
           <SectionHead icon={Search} title="What people search for"
-            note="Searches that found nothing are toys people wanted and could not find — worth stocking, or adding as search words in Categories." />
+            note="Searches that found nothing are toys people wanted and could not find — worth stocking, or adding as search words in Website, Categories." />
           {(data.searches || []).length === 0 ? <Empty>No searches yet.</Empty> : (
             <>
               {notFound.length > 0 && (

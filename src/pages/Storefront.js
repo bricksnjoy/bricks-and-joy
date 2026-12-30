@@ -4,11 +4,13 @@ import { PageHeader, Card, Button, Input, Select, Spinner, useToast, Toasts, Bad
 import { DEFAULT_SETTINGS, mergeSettings, settingsToStore } from '../shop/core'
 import {
   Globe, ExternalLink, Copy, Check, Eye, ShoppingBag, Grid3x3, ShoppingCart,
-  Settings2, Ticket, Plus, Trash2, Rocket, EyeOff, MessageSquare, FileText, Percent, ChevronUp, ChevronDown
+  Settings2, Ticket, Plus, Trash2, Rocket, EyeOff, MessageSquare, FileText, Percent, ChevronUp, ChevronDown, Tag
 } from 'lucide-react'
 import { localToday } from '../lib/dates'
+import { startView } from '../lib/openPage'
 import HeroCarsEditor from '../components/HeroCarsEditor'
 import SalesEditor, { saleLink } from '../components/SalesEditor'
+import Categories from './Categories'
 import SaleRules from '../components/SaleRules'
 import SaleSlideEditor from '../components/SaleSlideEditor'
 import ReviewsTab from '../components/ReviewsTab'
@@ -20,6 +22,7 @@ const TABS = [
   { key: 'settings', label: 'Content & settings', icon: Settings2 },
   { key: 'policies', label: 'Policies & business', icon: FileText },
   { key: 'rules', label: 'Sale rules', icon: Percent },
+  { key: 'categories', label: 'Categories', icon: Tag },
   { key: 'coupons', label: 'Coupons', icon: Ticket },
   { key: 'reviews', label: 'Reviews', icon: MessageSquare },
 ]
@@ -29,7 +32,7 @@ const dmy = d => String(d).slice(0, 10).split('-').reverse().join('/')
 
 export default function Storefront() {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://bricksandjoy.com'
-  const [tab, setTab] = useState('preview')
+  const [tab, setTab] = useState(() => startView('website', 'preview'))
   const [settings, setSettings] = useState(DEFAULT_SETTINGS)
   const opened = useRef(DEFAULT_SETTINGS)   // as last read or saved, to tell what was changed here
   const [loading, setLoading] = useState(true)
@@ -141,7 +144,7 @@ export default function Storefront() {
 
   return (
     <div>
-      <PageHeader title="Website" subtitle="Control your public shop — content, delivery, sales, coupons & when to go live"
+      <PageHeader title="Website" subtitle="Control your public shop — content, delivery, sales, categories, coupons & when to go live"
         action={
           <Button onClick={toggleLive} disabled={saving} style={settings.live ? { background: '#E24B4A' } : undefined}>
             {settings.live ? <><EyeOff size={15} /> Hide website</> : <><Rocket size={15} /> Publish website</>}
@@ -312,7 +315,8 @@ export default function Storefront() {
             <Button onClick={() => saveSettings()} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</Button>
           </div>
         </Card>
-      ) : tab === 'rules' ? (
+      ) : tab === 'categories' ? <Categories />
+      : tab === 'rules' ? (
         <>
           <SaleRules toast={toast} origin={origin} />
           <SaleSlideEditor slide={settings.sale_slide} onChange={v => set('sale_slide', v)} onSave={() => saveSettings()} saving={saving} />

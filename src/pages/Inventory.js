@@ -818,7 +818,7 @@ export default function Inventory() {
         return (
           <Modal title="Sort into shop categories" onClose={() => setSortCats(null)} width={680}>
             <div style={{ fontSize: 13, color: '#666', marginBottom: 12, lineHeight: 1.55 }}>
-              Each product has a suggestion from its name, chosen from the categories on the Categories page. Cars are sized by <b>pieces</b> (1,500+ big, 500–1,499 medium, under 500 small), or by price when pieces aren't filled in.
+              Each product has a suggestion from its name, chosen from the categories in Website, Categories. Cars are sized by <b>pieces</b> (1,500+ big, 500–1,499 medium, under 500 small), or by price when pieces aren't filled in.
               Change any that are wrong, untick ones to leave alone, then save. On the shop, each category becomes a tile shoppers can tap to swipe through.
             </div>
             <div style={{ maxHeight: 460, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>

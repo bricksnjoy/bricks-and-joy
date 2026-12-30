@@ -141,7 +141,7 @@ const GUIDES = [
     title: 'Organising categories',
     desc: 'Group products so they’re easy to filter and report on.',
     steps: [
-      { text: 'Open Categories to see all your product groups and how many products are in each.' },
+      { text: 'Open Website, then the Categories tab, to see all your product groups and how many products are in each.' },
       { text: 'Add a category and give it a colour so it’s easy to spot.' },
       { text: 'Assign products to a category from the product’s details in Inventory.' },
       { text: 'Categories are used across filters and the financial reports, so keep them tidy.' },

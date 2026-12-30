@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { PageHeader, Card, Button, Input, Modal, Spinner, useToast, Toasts } from '../components/UI'
+import { Card, Button, Input, Modal, Spinner, useToast, Toasts } from '../components/UI'
 import { Tag, Plus, Edit2, Trash2, Package, AlertTriangle, ArrowUp, ArrowDown } from 'lucide-react'
 import { categoryRank, orderCategories, KINDS } from '../lib/shopCategories'
 import { DEFAULT_SEARCH_WORDS } from '../lib/shopSearch'
@@ -9,6 +9,7 @@ const PRESET_COLORS = ['#FFA500','#7F77DD','#1D9E75','#378ADD','#E24B4A','#0F6E5
 
 const DEFAULT_CATS = ['Building & Blocks','Action Figures','Dolls & Plush','Board Games','Outdoor & Sports','Educational','Vehicles & RC','Arts & Crafts','Puzzles','Other']
 
+// A tab of the Website page
 export default function Categories() {
   const [categories, setCategories] = useState([])  // from categories table
   const [productCats, setProductCats] = useState([]) // unique cats used in products
@@ -220,18 +221,18 @@ export default function Categories() {
 
   return (
     <div>
-      <PageHeader
-        title="Product Categories"
-        subtitle="Manage categories used across inventory and sales reports"
-        action={
-          <div style={{ display: 'flex', gap: 8 }}>
-            {categories.length === 0 && (
-              <Button variant="ghost" onClick={seedDefaults}><Plus size={14} /> Seed defaults</Button>
-            )}
-            <Button onClick={openAdd}><Plus size={14} /> Add category</Button>
-          </div>
-        }
-      />
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+        <div>
+          <h2 style={{ fontSize: 16, fontWeight: 800, margin: 0, color: '#0d1b2a' }}>Product categories</h2>
+          <p style={{ margin: '3px 0 0', color: '#999', fontSize: 12.5 }}>The collections in your shop. Inventory and the reports use the same list.</p>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {categories.length === 0 && (
+            <Button variant="ghost" onClick={seedDefaults}><Plus size={14} /> Seed defaults</Button>
+          )}
+          <Button onClick={openAdd}><Plus size={14} /> Add category</Button>
+        </div>
+      </div>
 
       {loading ? <Spinner /> : (
         <>
