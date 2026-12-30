@@ -7,7 +7,7 @@ import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { supabase } from '../lib/supabase'
 import { uploadImage } from '../lib/uploadImage'
-import { money, num, Field, DateField, isPastDate, useShop, ProductImage } from './core'
+import { money, num, Field, DateField, isPastDate, useShop, ProductImage, pressable } from './core'
 import { netOf } from '../lib/money'
 import { CheckCircle2, Copy, Check, Gift, Package, ChevronRight, ChevronLeft, ChevronDown, Trash2, Star, MapPin, Clock, ShoppingBag, UserRound, Mail, Camera, Users } from 'lucide-react'
 import { TierBrick, TierCards, tierLook } from './tiers'
@@ -232,7 +232,7 @@ export function RewardsPage({ joy, name, navigate }) {
           <div className="rw-t">{title}</div>
           <div className="rw-s">
             {v.source === 'birthday' ? `Celebrate with ${vLabel(v)}: ` : `${vSource(v)} — `}
-            <span className="rw-code" onClick={() => copy(v.code, v.id)}>{v.code} {copied === v.id ? <Check size={11} /> : <Copy size={11} />}</span>
+            <span className="rw-code" {...pressable(() => copy(v.code, v.id), `Copy code ${v.code}`)}>{v.code} {copied === v.id ? <Check size={11} /> : <Copy size={11} />}</span>
           </div>
           <div className="rw-d">
             {v.status === 'reserved' ? `Held for order ${v.invoice}` : v.status === 'used' ? `Used${v.invoice ? ` on ${v.invoice}` : ''}` : v.status === 'active' ? `Use by ${day(v.expires_at)}` : v.status === 'expired' ? `Ran out ${day(v.expires_at)}` : 'Cancelled'}
@@ -322,7 +322,7 @@ export function ReferPage({ joy, navigate }) {
         <div className="rf-txt">
           <h2>BRING A FRIEND, GET {rules.actions.referral} {rules.points_name.toUpperCase()}.</h2>
           <p>Share your code. When your friend joins the {rules.club} and their first order is delivered, you get {rules.actions.referral} {rules.points_name} — and they start with {rules.actions.join} of their own.</p>
-          <div className="rf-code" onClick={() => copy(s.member.referral_code, 'code')}>{s.member.referral_code} {copied === 'code' ? <Check size={16} /> : <Copy size={16} />}</div>
+          <div className="rf-code" {...pressable(() => copy(s.member.referral_code, 'code'), `Copy code ${s.member.referral_code}`)}>{s.member.referral_code} {copied === 'code' ? <Check size={16} /> : <Copy size={16} />}</div>
           <button className="rf-btn" onClick={() => copy(link, 'link')}>{copied === 'link' ? 'LINK COPIED' : 'COPY MY INVITE LINK'}</button>
           <a className="rf-btn ghost" href={`https://wa.me/?text=${encodeURIComponent(`Join the Bricks & Joy ${rules.club} with my code ${s.member.referral_code}: ${link}`)}`} target="_blank" rel="noreferrer">SHARE ON WHATSAPP</a>
           <div className="rf-fine">Up to {rules.actions.referral_per_year} friends a year. Your friend needs a new phone number and a different delivery address.{s.referred > 0 ? ` ${s.referred} friend${s.referred === 1 ? ' has' : 's have'} joined with your code so far.` : ''}</div>

@@ -17,6 +17,8 @@ WORKDIR /app
 # component and this layer is still cached; change package.json and it is not.
 # That is the whole reason the copy is split in two.
 COPY package.json package-lock.json ./
+# xlsx comes from here: its maker no longer puts the fixed versions on npm
+COPY vendor ./vendor
 RUN npm ci --no-audit --no-fund
 
 COPY .eslintrc.undef.js ./

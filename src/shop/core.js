@@ -19,6 +19,12 @@ export const linkTo = (navigate, to) => ({
     e.preventDefault(); e.stopPropagation(); navigate(to)
   },
 })
+// For something that is pressed but is not a link or a button: it can also be
+// reached with Tab and pressed with Enter or Space, and is read out as a button.
+export const pressable = (fn, label) => ({
+  role: 'button', tabIndex: 0, 'aria-label': label, onClick: fn,
+  onKeyDown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fn(e) } },
+})
 export const BANK = { name: 'BRICKS & JOY', account: '7770000257209' }
 export const INSTAGRAM = 'https://www.instagram.com/bricksandjoy.mv/'
 export const FACEBOOK = 'https://www.facebook.com/profile.php?id=61591379162520'
@@ -393,9 +399,9 @@ export function ProductCard({ p }) {
 export function QtyStepper({ qty, onChange, min = 1, max = 99 }) {
   return (
     <div className="sh-qty">
-      <button onClick={() => onChange(Math.max(min, qty - 1))}><Minus size={13} /></button>
+      <button type="button" aria-label="One less" onClick={() => onChange(Math.max(min, qty - 1))}><Minus size={13} /></button>
       <span>{qty}</span>
-      <button onClick={() => onChange(Math.min(max, qty + 1))}><Plus size={13} /></button>
+      <button type="button" aria-label="One more" onClick={() => onChange(Math.min(max, qty + 1))}><Plus size={13} /></button>
     </div>
   )
 }

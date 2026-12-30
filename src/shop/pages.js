@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import {
   BANK, money, num, dropMissingCol, onSale, effPrice,
   useShop, usePageMeta, ProductImage, Stars, VideoEmbed, QtyStepper, Field, feeOrFree, Logo, readRecent, noteViewed, PayLogos,
-  isSoldOut, inStockFirst, instagramOf, facebookOf, INSTAGRAM, FACEBOOK, HANDLE, BRAND, linkTo
+  isSoldOut, inStockFirst, instagramOf, facebookOf, INSTAGRAM, FACEBOOK, HANDLE, BRAND, linkTo, pressable
 } from './core'
 import { printHtml } from '../lib/printWindow'
 import { escapeHtml } from '../lib/escapeHtml'
@@ -1113,7 +1113,7 @@ export function CheckoutPage() {
       <div className="co-top">
         {logoOk
           ? <Logo onClick={() => navigate('/')} onError={() => setLogoOk(false)} />
-          : <span onClick={() => navigate('/')} style={{ fontWeight: 900, fontSize: 20, letterSpacing: '-0.4px', cursor: 'pointer' }}>{BRAND}</span>}
+          : <span {...pressable(() => navigate('/'))} style={{ fontWeight: 900, fontSize: 20, letterSpacing: '-0.4px', cursor: 'pointer' }}>{BRAND}</span>}
       </div>
       <div className="co-body">
         {/* LEFT — form */}
@@ -1399,7 +1399,7 @@ export function CheckoutPage() {
             <div key={it.id} className="co-item">
               <div className="th" onClick={() => navigate(`/product/${it.id}`)} style={{ cursor: 'pointer' }}><ProductImage src={it.photo_url} name={it.name} style={{ width: 118, height: 118, borderRadius: 12, border: '1px solid #e6e0d6' }} /><span className="qb">{it.qty}</span></div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 14, fontWeight: 600, cursor: 'pointer' }} onClick={() => navigate(`/product/${it.id}`)}>{it.name}</div>
+                <a {...linkTo(navigate, `/product/${it.id}`)} style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'inherit', textDecoration: 'none' }}>{it.name}</a>
                 <button type="button" className="co-remove" onClick={() => removeFromOrder(it.id)}><Trash2 size={13} /> Remove</button>
               </div>
               <div style={{ fontWeight: 600, fontSize: 14 }}>{money(num(it.price) * it.qty)}</div>
