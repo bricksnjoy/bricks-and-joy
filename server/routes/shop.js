@@ -505,6 +505,7 @@ router.post('/checkout', placeLimit, async (req, res) => {
           slip_status: payLater ? null : 'review',
           review_until: reviewUntil, stock_deducted: true,
           fulfilment: 'delivery',
+          boat: boat ? { island: o.island, address: o.address, name: o.boatName, phone: o.boatPhone, spot: o.boatSpot, time: new Date(o.boatTime).toISOString() } : null,
           delivery_fee: 0, delivery_fee_covered: false,
           // The customer's note goes last: Orders reads it back from there for the driver
           special_request: i > 0 ? '' : [
@@ -905,10 +906,10 @@ async function expireStaleReviews() {
         if (!still.rows.length) return null
         const f = await invoiceFacts(client, inv)
         const held = await client.query(
-          `select product_id, sum(qty)::int as qty from orders
+          `select product_id, stock_place, sum(qty)::int as qty from orders
             where invoice_number = $1 and status = 'review' and stock_deducted = true and product_id is not null
-            group by product_id`, [inv])
-        for (const h of held.rows) await client.query('select * from adjust_stock($1::uuid, $2::int)', [h.product_id, h.qty])
+            group by product_id, stock_place`, [inv])
+        for (const h of held.rows) await client.query('select * from adjust_stock($1::uuid, $2::int, $3::text)', [h.product_id, h.qty, h.stock_place])
         const why = `Auto-cancelled: payment not confirmed within ${REVIEW_HOURS} hours`
         await client.query(
           `update orders set status = 'cancelled', stock_deducted = false,

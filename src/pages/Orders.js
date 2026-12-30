@@ -18,6 +18,8 @@ import { saleDay, listDay, byDelivery, paidDay, paidAtFor } from '../lib/orderDa
 import { logAudit } from '../lib/audit'
 import { blockedByLock, getLock, isLocked } from '../lib/periodLock'
 import { adjustStock, announceStock } from '../lib/stock'
+import { cleanSplit } from '../lib/stockLocations'
+import { EMPTY_BOAT, boatOf, boatNotes, boatPlace, boatWhen, timeToInput, inputToTime } from '../lib/boat'
 import { CAME_FROM, campaignOf } from '../lib/adLedger'
 import { ORDERS_CHANGED, NEW_ORDER } from '../lib/newOrders'
 
@@ -45,7 +47,7 @@ const LargeTag = ({ style }) => (
 
 const STATUSES = [{ value: 'review', label: 'Under review' },{ value: 'created', label: 'Order created' },{ value: 'transit', label: 'Dispatched' },{ value: 'delivered', label: 'Delivered' },{ value: 'cancelled', label: 'Cancelled' }]
 const PAY_METHODS = ['Cash','BML Transfer','Bank Transfer','Transfer Upon Delivery','Card','Other']
-const EMPTY_FORM = { customer_id:'', customer_name:'', channel:'Instagram', status:'created', order_date:'', notes:'', payment_status:'unpaid', payment_method:'', transfer_reference:'', invoice_number:'', fulfilment:'delivery', delivery_person:'', delivery_date:'', delivery_time:'', discount_value:0, discount_type:'amount', special_request:'', charges: [], came_from:'', paid_currency:'MVR', usd_rate:'', paid_usd:'' }
+const EMPTY_FORM = { customer_id:'', customer_name:'', channel:'Instagram', status:'created', order_date:'', notes:'', payment_status:'unpaid', payment_method:'', transfer_reference:'', invoice_number:'', fulfilment:'delivery', via:'door', boat: EMPTY_BOAT, delivery_person:'', delivery_date:'', delivery_time:'', discount_value:0, discount_type:'amount', special_request:'', charges: [], came_from:'', paid_currency:'MVR', usd_rate:'', paid_usd:'' }
 const today = localToday
 // Gift/special-request charges and customer-paid delivery fees live on their OWN
 // invoice rows (no product) so each appears as a separate transaction on receipts
@@ -72,7 +74,7 @@ function chargeCategory(label) {
   if (/gift|wrap|pack|box|card|ribbon|bag/.test(s)) return 'Packaging'
   return 'Other'
 }
-const EMPTY_ITEM = { product_id:'', product_name:'', qty:1, unit_price:0 }
+const EMPTY_ITEM = { product_id:'', product_name:'', qty:1, unit_price:0, stock_place:'' }
 
 // SMS segment math. Messages of only GSM-7 characters fit 160 per SMS (153 each
 // when split); any other character (×, —, emoji…) switches the whole message to
@@ -219,6 +221,7 @@ export default function Orders() {
     // Gift and delivery-fee charges are their own rows — keep them out of the product cart
     const chargeRows = allRows.filter(isChargeLine)
     const rows = allRows.filter(r => !isChargeLine(r))
+    const boat = boatOf(allRows)
     const totalDiscount = rows.reduce((s, r) => s + Number(r.discount || 0), 0)
     setForm({
       customer_id: order.customer_id || '',
@@ -236,6 +239,8 @@ export default function Orders() {
       invoice_number: order.invoice_number || '',
       came_from: allRows.map(r => r.came_from).find(Boolean) || '',
       fulfilment: order.fulfilment || (/pickup/i.test(order.notes || '') ? 'pickup' : 'delivery'),
+      via: boat ? 'boat' : 'door',
+      boat: boat ? { ...EMPTY_BOAT, ...boat, time: timeToInput(boat.time) } : EMPTY_BOAT,
       delivery_person: order.delivery_person || '',
       delivery_date: order.delivery_date || '',
       delivery_time: order.delivery_time || '',
@@ -258,7 +263,7 @@ export default function Orders() {
       ],
       special_request_expense: false,
     })
-    setCartItems(rows.map(r => ({ product_id: r.product_id || '', product_name: r.product_name || '', qty: r.qty || 1, unit_price: r.unit_price || 0 })))
+    setCartItems(rows.map(r => ({ product_id: r.product_id || '', product_name: r.product_name || '', qty: r.qty || 1, unit_price: r.unit_price || 0, stock_place: r.stock_place || '' })))
     setEditOrder(order)
     setEditOrderRows(rows)
     setEditChargeRows(chargeRows)
@@ -269,7 +274,7 @@ export default function Orders() {
   function handleScanResult(code, idx) {
     const found = products.find(p => p.barcode === code || p.sku === code)
     if (found) {
-      updateCartItem(idx, { product_id: found.id, product_name: found.name, unit_price: found.sell_price || 0 })
+      updateCartItem(idx, { product_id: found.id, product_name: found.name, unit_price: found.sell_price || 0, stock_place: '' })
       toast.success(`✅ ${found.name} scanned!`)
     } else {
       toast.error(`No product found for: ${code}`)
@@ -338,7 +343,56 @@ export default function Orders() {
 
   function handleProductChange(id, idx) {
     const prod = products.find(p => p.id === id)
-    updateCartItem(idx, { product_id: id, product_name: prod?.name || '', unit_price: prod?.sell_price || 0 })
+    updateCartItem(idx, { product_id: id, product_name: prod?.name || '', unit_price: prod?.sell_price || 0, stock_place: '' })
+  }
+
+  // Where a product can be taken from: its shelves in Inventory, plus what the
+  // order being edited already took from each of them.
+  function shelvesOf(productId) {
+    const left = new Map(cleanSplit(products.find(p => p.id === productId)?.locations).map(r => [r.place, r.qty]))
+    if (editOrder) for (const r of editOrderRows) {
+      if (r.product_id === productId && r.stock_place && holdsStock(r)) left.set(r.stock_place, (left.get(r.stock_place) || 0) + (Number(r.qty) || 0))
+    }
+    return [...left].map(([place, qty]) => ({ place, qty }))
+  }
+  // How many this order wants from one shelf, over all its lines
+  const wantedFrom = (productId, place) => cartItems.reduce((t, i) => t + (i.product_id === productId && i.stock_place === place ? parseInt(i.qty) || 0 : 0), 0)
+  const shelfShort = item => {
+    if (!item.product_id || !item.stock_place) return null
+    const have = shelvesOf(item.product_id).find(s => s.place === item.stock_place)?.qty || 0
+    return wantedFrom(item.product_id, item.stock_place) > have ? have : null
+  }
+
+  // The boat to save on the order's lines: null for the door, unless an order
+  // that had a boat was switched to it
+  const goesByBoat = form.fulfilment !== 'pickup' && form.via === 'boat'
+  function boatField() {
+    if (goesByBoat) {
+      const b = Object.fromEntries(Object.entries(form.boat).map(([k, v]) => [k, String(v || '').trim()]))
+      const time = inputToTime(b.time)
+      return { ...b, time, ...(time ? { when: undefined } : {}) }
+    }
+    const had = editOrder ? invoiceRows(editOrder) : []
+    return had.some(r => r.boat) || boatOf(had) ? { door: true } : null
+  }
+  const setBoat = k => e => { const v = e.target.value; setForm(p => ({ ...p, boat: { ...p.boat, [k]: v } })) }
+
+  // Boats this customer has used: saved on their shop account, or on earlier orders
+  const [savedBoats, setSavedBoats] = useState([])
+  useEffect(() => {
+    setSavedBoats([])
+    if (!modal || !form.customer_id) return
+    let live = true
+    supabase.from('customer_addresses').select('*').eq('user_id', form.customer_id).eq('kind', 'island')
+      .then(({ data }) => {
+        if (live) setSavedBoats((data || []).filter(a => a.boat_name).map(a => ({ island: a.island || '', address: a.address || '', name: a.boat_name, phone: a.boat_phone || '', spot: a.boat_spot || '' })))
+      }, () => {})
+    return () => { live = false }
+  }, [modal, form.customer_id])
+  const knownBoats = () => {
+    const seen = new Set()
+    return [...savedBoats, ...orders.filter(o => o.customer_id === form.customer_id && o.boat?.name).map(o => o.boat)]
+      .filter(b => { const k = [b.island, b.address, b.name].join('|').toLowerCase(); return !seen.has(k) && seen.add(k) }).slice(0, 4)
   }
 
   function addCartItem() { setCartItems(p => [...p, { ...EMPTY_ITEM }]) }
@@ -472,7 +526,7 @@ export default function Orders() {
       channel: form.channel,
       status: form.status,
       order_date: form.order_date,
-      notes: form.notes || '',
+      notes: boatNotes(form.notes || '', goesByBoat ? boatField() : null),
       payment_status: form.payment_status,
       payment_method: form.payment_method || '',
       transfer_reference: form.transfer_reference || '',
@@ -480,10 +534,12 @@ export default function Orders() {
       invoice_number: form.invoice_number || '',
       came_from: form.came_from || null,
       fulfilment: form.fulfilment || 'delivery',
+      boat: boatField(),
       delivery_person: form.fulfilment === 'pickup' ? '' : (form.delivery_person || ''),
       delivery_date: form.delivery_date || null,
       delivery_time: form.delivery_time || null,
       product_id: item.product_id,
+      stock_place: item.stock_place || null,
       product_name: item.product_name,
       qty: parseInt(item.qty) || 0,
       // Records whether this row's stock is currently out of inventory, so the
@@ -508,14 +564,22 @@ export default function Orders() {
     return false
   }
 
-  async function applyStockDelta(productId, delta) {
-    await adjustStock(productId, delta)
+  async function applyStockDelta(productId, delta, place) {
+    await adjustStock(productId, delta, place)
   }
 
   async function save() {
     if (!form.customer_id) { toast.error('Please select a customer'); return }
     const validItems = cartItems.filter(i => i.product_id && i.qty)
     if (validItems.length === 0) { toast.error('Add at least one product'); return }
+    const short = consumesStock(form.status) && validItems.find(i => shelfShort(i) != null)
+    if (short) { toast.error(`Only ${shelfShort(short)} of ${short.product_name} at ${short.stock_place}. Add the product again to take the rest from another location.`); return }
+    if (goesByBoat) {
+      // The same details the website asks for. An older order may be missing some.
+      const missing = [['island', 'island'], ['name', 'boat name'], ['phone', 'boat phone number'], ['time', 'departure time'], ['spot', 'boat location']]
+        .filter(([k]) => !String(form.boat[k] || '').trim() && !(k === 'time' && form.boat.when)).map(([, l]) => l)
+      if (missing.length) { toast.error(`Add the ${missing.join(', ')}`); return }
+    }
     // A new order needs a number. An older one without it can still be corrected.
     const typedNumber = (form.contact_number || '').trim()
     const noNumber = !hasNumber(customers.find(c => c.id === form.customer_id)?.phone)
@@ -559,19 +623,19 @@ export default function Orders() {
           let { error } = await supabase.from('orders').update(payload).eq('id', oldRow.id)
           while (error && dropMissingCol(error, payload)) { error = (await supabase.from('orders').update(payload).eq('id', oldRow.id)).error }
           if (error) { console.error(error); setSaving(false); toast.error('Failed to update: ' + error.message); return }
-          if (holdsStock(oldRow) && oldRow.product_id) await applyStockDelta(oldRow.product_id, parseInt(oldRow.qty) || 0)
-          if (newHold && newItem.product_id) await applyStockDelta(newItem.product_id, -(parseInt(newItem.qty) || 0))
+          if (holdsStock(oldRow) && oldRow.product_id) await applyStockDelta(oldRow.product_id, parseInt(oldRow.qty) || 0, oldRow.stock_place)
+          if (newHold && newItem.product_id) await applyStockDelta(newItem.product_id, -(parseInt(newItem.qty) || 0), newItem.stock_place)
         } else if (newItem && !oldRow) {
           // INSERT newly added row
           const payload = buildPayload(newItem, itemDiscount, idx === 0)
           let { error } = await supabase.from('orders').insert(payload)
           while (error && dropMissingCol(error, payload)) { error = (await supabase.from('orders').insert(payload)).error }
           if (error) { console.error(error); setSaving(false); toast.error('Failed to add item: ' + error.message); return }
-          if (newHold && newItem.product_id) await applyStockDelta(newItem.product_id, -(parseInt(newItem.qty) || 0))
+          if (newHold && newItem.product_id) await applyStockDelta(newItem.product_id, -(parseInt(newItem.qty) || 0), newItem.stock_place)
         } else if (!newItem && oldRow) {
           // DELETE removed row and restore whatever stock it was holding
           await supabase.from('orders').delete().eq('id', oldRow.id)
-          if (holdsStock(oldRow) && oldRow.product_id) await applyStockDelta(oldRow.product_id, parseInt(oldRow.qty) || 0)
+          if (holdsStock(oldRow) && oldRow.product_id) await applyStockDelta(oldRow.product_id, parseInt(oldRow.qty) || 0, oldRow.stock_place)
         }
       }
       // Extra costs — bring the invoice's cost lines in line with the form and
@@ -598,7 +662,7 @@ export default function Orders() {
       // Stock comes out as the order is created (unless it is created as cancelled).
       const deductNow = stockAtDispatch ? consumesStock(form.status) : true
       if (deductNow && item.product_id) {
-        const moved = await adjustStock(item.product_id, -(parseInt(item.qty) || 0))
+        const moved = await adjustStock(item.product_id, -(parseInt(item.qty) || 0), item.stock_place)
         announceStock(moved, -1, toast, getSettings().lowStockThreshold)
       }
     }
@@ -739,7 +803,7 @@ export default function Orders() {
     const order = returnModal
     // Put stock back only if this order was actually holding it out.
     if (order.product_id && holdsStock(order)) {
-      const moved = await adjustStock(order.product_id, Number(order.qty) || 0)
+      const moved = await adjustStock(order.product_id, Number(order.qty) || 0, order.stock_place)
       announceStock(moved, 1, toast)
     }
     const refund = parseFloat(returnForm.refund_amount) || 0
@@ -811,7 +875,7 @@ export default function Orders() {
         // same moment both read the same number and the second write erased the
         // first — stock creeping upward, the shop thinking it held toys it had
         // already sent out.
-        const prod = await adjustStock(row.product_id, want ? -qty : qty)
+        const prod = await adjustStock(row.product_id, want ? -qty : qty, row.stock_place)
         announceStock(prod, want ? -qty : qty, toast, getSettings().lowStockThreshold)
       }
     }
@@ -855,7 +919,7 @@ export default function Orders() {
     for (const row of rows) {
       if (holdsStock(row) && row.product_id) {
         // Atomic, for the same reason as dispatching above.
-        await supabase.rpc('adjust_stock', { p_product_id: row.product_id, p_delta: Number(row.qty) || 0 })
+        await supabase.rpc('adjust_stock', { p_product_id: row.product_id, p_delta: Number(row.qty) || 0, p_place: row.stock_place || null })
       }
       await supabase.from('orders').delete().eq('id', row.id)
     }
@@ -1577,6 +1641,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
               { label: 'Address', value: contactOf(viewModal).address || '—' },
               { label: 'Product', value: viewModal.product_name },
               { label: 'Quantity', value: viewModal.qty },
+              ...(viewModal.stock_place ? [{ label: 'Taken from', value: viewModal.stock_place }] : []),
               { label: 'Unit price', value: `MVR ${Number(viewModal.unit_price || 0).toFixed(2)}` },
               { label: 'Discount', value: viewModal.discount > 0 ? `MVR ${Number(viewModal.discount).toFixed(2)}` : '—' },
               { label: 'Total', value: `MVR ${Number(viewModal.total_price || 0).toFixed(2)}` },
@@ -1590,6 +1655,15 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
               { label: 'Pay method', value: viewModal.payment_method || '—' },
               ...(viewModal.paid_currency === 'USD' ? [{ label: 'Paid in dollars', value: `$${Number(viewModal.paid_usd || 0).toFixed(2)} at ${viewModal.usd_rate} (MVR ${(Number(viewModal.paid_usd || 0) * Number(viewModal.usd_rate || 0)).toFixed(2)})` }] : []),
               { label: 'Delivery', value: viewModal.delivery_person || '—' },
+              ...(() => {
+                const b = viewModal.fulfilment !== 'pickup' && boatOf([viewModal, ...invoiceRows(viewModal)])
+                return b ? [
+                  { label: 'Boat', value: b.name || '—' },
+                  { label: 'Boat phone', value: b.phone ? <a href={`tel:${b.phone}`} style={{ color: '#378ADD', textDecoration: 'none' }}>{b.phone}</a> : '—' },
+                  { label: 'Boat leaves', value: boatWhen(b) || '—' },
+                  { label: 'Boat location', value: b.spot || '—' },
+                ] : []
+              })(),
             ].map((item, i) => (
               <div key={i} style={{ background: '#f8f7f4', borderRadius: 8, padding: '10px 12px' }}>
                 <div style={{ fontSize: 11, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: 2 }}>{item.label}</div>
@@ -1907,6 +1981,23 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
                       </div>
                     </div>
                   )}
+                  {(() => {
+                    const shelves = shelvesOf(item.product_id)
+                    if (!item.product_id || (shelves.length < 2 && !item.stock_place)) return null
+                    const short = shelfShort(item)
+                    return (
+                      <div style={{ marginTop: 8 }}>
+                        <label style={{ fontSize: 10, color: '#aaa', textTransform: 'uppercase', display: 'block', marginBottom: 3 }}>Taken from</label>
+                        <select aria-label="Taken from" value={item.stock_place || ''} onChange={e => updateCartItem(idx, { stock_place: e.target.value })}
+                          style={{ width: '100%', padding: '8px 10px', border: `1px solid ${short != null ? '#c62828' : '#ddd'}`, borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', outline: 'none', boxSizing: 'border-box' }}>
+                          <option value="">— Choose location —</option>
+                          {shelves.map(s => <option key={s.place} value={s.place}>{s.place} ({s.qty} there)</option>)}
+                          {item.stock_place && !shelves.some(s => s.place === item.stock_place) && <option value={item.stock_place}>{item.stock_place} (0 there)</option>}
+                        </select>
+                        {short != null && <div style={{ fontSize: 11, color: '#c62828', marginTop: 4 }}>Only {short} at this location. Press "Add item" and choose the product again to take the rest from another one.</div>}
+                      </div>
+                    )
+                  })()}
                   {insufficient && <div style={{ fontSize: 11, color: '#c62828', marginTop: 4 }}>⚠️ Only {avail} in stock</div>}
                   {prod && !insufficient && <div style={{ fontSize: 11, color: '#1D9E75', marginTop: 4 }}>{avail} in stock → {avail - parseInt(item.qty||0)} after order</div>}
                 </div>
@@ -1985,6 +2076,43 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
                   style={{ width: '100%', padding: '8px 10px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', outline: 'none', boxSizing: 'border-box' }} />
               </div>
             </div>
+            )}
+            {form.fulfilment !== 'pickup' && (
+              <div style={{ marginTop: 14, borderTop: '1px dashed #d9e2ef', paddingTop: 12 }}>
+                <div style={{ display: 'inline-flex', border: '1px solid #d9e2ef', borderRadius: 8, overflow: 'hidden' }}>
+                  {[['door', '🏠 Within Malé area'], ['boat', '🚤 Boat']].map(([k, label]) => (
+                    <button key={k} type="button" aria-pressed={form.via === k} onClick={() => setForm(p => ({ ...p, via: k }))}
+                      style={{ padding: '8px 16px', border: 'none', cursor: 'pointer', fontSize: 12.5, fontWeight: 700, fontFamily: 'inherit', background: form.via === k ? '#378ADD' : '#fff', color: form.via === k ? '#fff' : '#888' }}>{label}</button>
+                  ))}
+                </div>
+                {form.via === 'boat' && (
+                  <div style={{ marginTop: 12 }}>
+                    {knownBoats().length > 0 && (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                        {knownBoats().map((b, i) => (
+                          <button key={i} type="button" onClick={() => setForm(p => ({ ...p, boat: { ...EMPTY_BOAT, island: b.island || '', address: b.address || '', name: b.name || '', phone: b.phone || '', spot: b.spot || '', time: p.boat.time } }))}
+                            style={{ padding: '6px 11px', border: '1px solid #d9e2ef', borderRadius: 99, background: '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: 'inherit', color: '#378ADD' }}>
+                            {b.name} · {boatPlace(b)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <FormRow>
+                      <Input label="Island *" value={form.boat.island} onChange={setBoat('island')} placeholder="e.g. Villimalé, Th. Vilufushi" />
+                      <Input label="Address on the island" value={form.boat.address} onChange={setBoat('address')} />
+                    </FormRow>
+                    <FormRow>
+                      <Input label="Boat name *" value={form.boat.name} onChange={setBoat('name')} placeholder="e.g. Vilu Express" />
+                      <Input label="Boat phone number *" value={form.boat.phone} onChange={setBoat('phone')} inputMode="tel" />
+                    </FormRow>
+                    <FormRow>
+                      <Input label="Time of departure *" type="datetime-local" value={form.boat.time} onChange={setBoat('time')} />
+                      <Input label="Boat location *" value={form.boat.spot} onChange={setBoat('spot')} placeholder="e.g. Jetty 5, North Harbour" />
+                    </FormRow>
+                    {!form.boat.time && form.boat.when && <div style={{ fontSize: 11, color: '#9aa7b8' }}>Departure on the order: {form.boat.when}</div>}
+                  </div>
+                )}
+              </div>
             )}
             {form.fulfilment !== 'pickup' && <div style={{ fontSize: 11, color: '#9aa7b8', marginTop: 8 }}>The sale counts on the delivery date on the Dashboard and in every report. Also editable from the Deliveries tab.</div>}
           </div>

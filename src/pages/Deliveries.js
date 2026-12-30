@@ -5,6 +5,7 @@ import { localToday } from '../lib/dates'
 import { saleDay, byDelivery } from '../lib/orderDates'
 import { blockedByLock, getLock, isLocked } from '../lib/periodLock'
 import { netOf } from '../lib/money'
+import { boatOf, boatPlace, boatLine } from '../lib/boat'
 import { PageHeader, Card, Spinner, useToast, Toasts, StatusBadge, MetricCard } from '../components/UI'
 import { Truck, User, Bike, CalendarDays, Package, CheckCircle, Search, Instagram, LayoutGrid, List, Award, Save, ChevronRight, X } from 'lucide-react'
 
@@ -114,6 +115,11 @@ export default function Deliveries() {
   }
 
   const customer = o => customers.find(c => c.id === o.customer_id)
+  // The website writes the boat on an order's first line, so all of them are read
+  const BoatNote = ({ o }) => {
+    const b = !isPickup(o) && boatOf(o.invoice_number ? [o, ...orders.filter(x => invKey(x) === invKey(o))] : o)
+    return b ? <div style={{ fontSize: 12, color: '#2337a8', marginTop: 2, lineHeight: 1.45 }}>🚤 {boatPlace(b)}<br />{boatLine(b)}</div> : null
+  }
   const customerName = o => customer(o)?.name || o.customer_name || 'Walk-in'
   const customerInsta = o => customer(o)?.instagram || ''
   const productPhoto = o => products.find(p => p.id === o.product_id)?.photo_url || ''
@@ -376,6 +382,7 @@ export default function Deliveries() {
                     <div>
                       <div className="dlv-cust" style={{ fontSize: 19, fontWeight: 700, color: '#0d1b2a' }}>{customerName(o)}</div>
                       {insta && <div style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#C13584', fontSize: 13, marginTop: 2 }}><Instagram size={13} /> @{insta.replace(/^@/, '')}</div>}
+                      {BoatNote({ o })}
                     </div>
                     <div style={{ fontSize: 14, color: '#555', fontWeight: 600 }}>{o.product_name} × {o.qty}</div>
                     {chargesFor(o).map(c => (
@@ -435,6 +442,7 @@ export default function Deliveries() {
                       <td style={{ padding: '10px 12px' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#555' }}><User size={13} /> {customerName(o)}</div>
                         {insta && <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: '#C13584', fontSize: 11.5, marginTop: 2 }}><Instagram size={11} /> @{insta.replace(/^@/, '')}</div>}
+                        {BoatNote({ o })}
                       </td>
                       <td style={{ padding: '10px 12px' }}><StatusBadge status={o.status} /></td>
                       <td style={{ padding: '10px 12px' }}><StaffInput o={o} /></td>

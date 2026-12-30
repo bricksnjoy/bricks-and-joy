@@ -2322,3 +2322,10 @@ end $$;
 drop trigger if exists books_closed on orders;
 create trigger books_closed before insert or update or delete on orders for each row
   execute function keep_orders_closed();
+
+-- Which shelf an order's toy was taken from (a name from products.locations),
+-- so a cancelled or deleted order puts it back on the same one
+alter table orders add column if not exists stock_place text;
+-- The boat an island order goes on: { island, address, name, phone, spot, time },
+-- or { door: true } when staff changed a boat order to door delivery
+alter table orders add column if not exists boat jsonb;
