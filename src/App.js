@@ -5,7 +5,7 @@ import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import ErrorBoundary from './components/ErrorBoundary'
 import StockAlerts from './components/StockAlerts'
-import { Spinner } from './components/UI'
+import { Spinner, RenamedPage } from './components/UI'
 import { pageNow } from './lib/openPage'
 import { fetchNewOrders, ORDERS_CHANGED, NEW_ORDER } from './lib/newOrders'
 import Orders from './pages/Orders'
@@ -107,6 +107,9 @@ const SORT_BINS = ['improve', 'waste']
 const homeOf = id => DEFAULT_NAV.find(s => s.items.includes(id))
 
 const NAV_KEY = 'bnj_nav_layout_v1'
+const NAMES_KEY = 'bnj_nav_names_v1'   // pages renamed in the menu: { page id: name }
+const readNames = v => Object.fromEntries(Object.entries(v && typeof v === 'object' && !Array.isArray(v) ? v : {})
+  .filter(([id, name]) => ITEMS[id] && typeof name === 'string' && name.trim()))
 
 const PRESENCE_COLORS = ['#7F77DD', '#1D9E75', '#FFA500', '#378ADD', '#E24B4A', '#0F6E56']
 const presenceColor = name => PRESENCE_COLORS[[...(name || '?')].reduce((a, c) => a + c.charCodeAt(0), 0) % PRESENCE_COLORS.length]
@@ -213,6 +216,11 @@ export default function App() {
   const [nav, setNav] = useState(() => {
     try { return normalizeNav(JSON.parse(localStorage.getItem(NAV_KEY))) } catch { return DEFAULT_NAV }
   })
+  const [names, setNames] = useState(() => {
+    try { return readNames(JSON.parse(localStorage.getItem(NAMES_KEY))) } catch { return {} }
+  })
+  const labelOf = id => names[id] || ITEMS[id]?.label || ''
+  const [renamingPage, setRenamingPage] = useState(null)   // { id, name } of the page being typed
   const [drag, setDrag] = useState(null) // { type:'item'|'section', id }
   const [dropAt, setDropAt] = useState(null)   // while a heading is dragged: the group it would land above, or 'end'
   const [renaming, setRenaming] = useState(null)   // { id, name } of the heading being typed
@@ -273,6 +281,13 @@ export default function App() {
         const fromDb = normalizeNav(data.value)
         setNav(fromDb)
         try { localStorage.setItem(NAV_KEY, JSON.stringify(fromDb)) } catch {}
+      })
+    supabase.from('app_settings').select('value').eq('key', 'nav_names').maybeSingle()
+      .then(({ data, error }) => {
+        if (!live || error || !data) return
+        const fromDb = readNames(data.value)
+        setNames(fromDb)
+        try { localStorage.setItem(NAMES_KEY, JSON.stringify(fromDb)) } catch {}
       })
     return () => { live = false }
   }, [session])
@@ -348,6 +363,14 @@ export default function App() {
     // Sync to every device — best-effort; the local copy already took effect.
     supabase.from('app_settings')
       .upsert({ key: 'nav_order', value: next, updated_at: new Date().toISOString() })
+      .then(() => {}, () => {})
+  }
+
+  function persistNames(next) {
+    setNames(next)
+    try { localStorage.setItem(NAMES_KEY, JSON.stringify(next)) } catch {}
+    supabase.from('app_settings')
+      .upsert({ key: 'nav_names', value: next, updated_at: new Date().toISOString() })
       .then(() => {}, () => {})
   }
 
@@ -444,6 +467,40 @@ export default function App() {
     persist(nav.map(s => s.id === group.id ? { ...s, section: name } : s))
   }
 
+  // --- pages: rename. An empty name, or the usual one, puts the usual one back ---
+  function startPageRename(id) {
+    dropRename.current = false
+    setRenamingPage({ id, name: labelOf(id) })
+  }
+
+  function savePageRename() {
+    if (!renamingPage) return
+    const { id } = renamingPage
+    const name = renamingPage.name.trim()
+    setRenamingPage(null)
+    if (dropRename.current || name === labelOf(id)) return
+    const { [id]: _, ...rest } = names
+    persistNames(!name || name === ITEMS[id].label ? rest : { ...rest, [id]: name })
+  }
+
+  const pageNameBox = () => (
+    <input autoFocus value={renamingPage.name} maxLength={30} aria-label="Page name" placeholder={ITEMS[renamingPage.id].label}
+      onFocus={e => e.target.select()}
+      onChange={e => setRenamingPage({ id: renamingPage.id, name: e.target.value })}
+      onKeyDown={e => {
+        if (e.key === 'Escape') dropRename.current = true
+        if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+      }}
+      onBlur={savePageRename}
+      style={{ width: '100%', padding: '7px 10px', margin: '2px 0', border: '1.5px solid #FFA500', borderRadius: 8, outline: 'none', fontFamily: 'inherit', fontSize: 16, fontWeight: 500, color: '#0d1b2a', background: '#fff' }} />
+  )
+  const pagePencil = id => (
+    <button type="button" title="Rename page" aria-label={`Rename page ${labelOf(id)}`} onClick={() => startPageRename(id)}
+      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 7, display: 'flex', flexShrink: 0 }}>
+      <Pencil size={14} color="#378ADD" />
+    </button>
+  )
+
   function removeHeading(id) {
     persist(nav.map(s => s.id === id ? { ...s, section: null, was: s.section } : s))
   }
@@ -480,7 +537,7 @@ export default function App() {
           box-shadow: 0 3px 10px rgba(255,165,0,0.3);
         }
         .nav-item.active svg { color: #fff !important; }
-        .nav-item.editing { cursor: grab; background: #fbfaf8; border: 1px dashed #e4ddd2; animation: wobble 0.4s ease-in-out infinite; }
+        .nav-item.editing { cursor: grab; padding: 9px 8px; gap: 6px; flex: 1; min-width: 0; overflow-wrap: anywhere; background: #fbfaf8; border: 1px dashed #e4ddd2; animation: wobble 0.4s ease-in-out infinite; }
         .nav-item.dragging { opacity: 0.4; }
         .sec-header.editing { cursor: grab; }
         .sec-header.editing:hover { background: #f5f4f1; }
@@ -577,11 +634,16 @@ export default function App() {
 
         {/* Nav */}
         <nav style={{ padding: '10px 10px', flex: 1 }}>
+          {editMode && renamingPage?.id === TOP_PAGE ? pageNameBox() : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           <button className={`nav-item ${page === TOP_PAGE && !editMode ? 'active' : ''}`} onClick={() => navigate(TOP_PAGE)}
             title={editMode ? 'Dashboard always stays at the top' : undefined} style={{ marginBottom: 6, cursor: editMode ? 'default' : 'pointer' }}>
             <LayoutDashboard size={15} color={page === TOP_PAGE && !editMode ? '#fff' : '#aaa'} style={{ flexShrink: 0 }} />
-            {ITEMS[TOP_PAGE].label}
+            {labelOf(TOP_PAGE)}
           </button>
+          {editMode && pagePencil(TOP_PAGE)}
+          </div>
+          )}
           {nav.map((group) => (
             <div key={group.id} data-group={group.id}
               style={{ marginBottom: group.section ? 6 : 2, opacity: draggingSection && drag.id === group.id ? 0.4 : 1, boxShadow: draggingSection && dropAt === group.id ? '0 -3px 0 #FFA500' : 'none' }}
@@ -619,7 +681,7 @@ export default function App() {
                     ) : (
                       <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 600, color: '#999' }}>
                         {draggingSection
-                          ? <><GripVertical size={11} color="#999" style={{ flexShrink: 0 }} /> {group.items.map(i => ITEMS[i].label).slice(0, 2).join(', ') || 'No heading'}{group.items.length > 2 && '…'}</>
+                          ? <><GripVertical size={11} color="#999" style={{ flexShrink: 0 }} /> {group.items.map(labelOf).slice(0, 2).join(', ') || 'No heading'}{group.items.length > 2 && '…'}</>
                           : <><Plus size={12} color="#999" /> Add heading</>}
                       </span>
                     )}
@@ -639,6 +701,7 @@ export default function App() {
               {!draggingSection && group.items.map(id => {
                 const item = ITEMS[id]
                 if (!item) return null
+                if (editMode && renamingPage?.id === id) return <div key={id}>{pageNameBox()}</div>
                 return (
                   <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                   <button
@@ -650,8 +713,8 @@ export default function App() {
                     onDrop={editMode && drag?.type === 'item' ? (e => { e.preventDefault(); e.stopPropagation(); moveItem(drag.id, group.id, id); setDrag(null) }) : undefined}
                     onClick={() => navigate(id)}>
                     {editMode && <GripVertical size={13} color="#d8cdbb" style={{ flexShrink: 0 }} />}
-                    <item.icon size={15} color={page === id && !editMode ? '#fff' : '#aaa'} style={{ flexShrink: 0 }} />
-                    {item.label}
+                    {!editMode && <item.icon size={15} color={page === id ? '#fff' : '#aaa'} style={{ flexShrink: 0 }} />}
+                    {labelOf(id)}
                     {id === 'orders' && newOrders > 0 && !editMode && (
                       <span title={`${newOrders} new website ${newOrders === 1 ? 'order' : 'orders'} to attend to`} style={{ marginLeft: 'auto', minWidth: 20, height: 20, padding: '0 5px', borderRadius: 99, background: page === id ? '#fff' : '#e74c3c', color: page === id ? '#c0392b' : '#fff', fontSize: 11, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                         {newOrders >= 100 ? '99+' : newOrders}
@@ -668,13 +731,14 @@ export default function App() {
                       </span>
                     )}
                   </button>
+                  {editMode && pagePencil(id)}
                   {editMode && [
                     // A bin whose heading was removed is no longer offered
                     ['improve', Wrench, '#378ADD', headingOf('improve')], ['waste', Trash2, '#e74c3c', headingOf('waste')],
                     ...(SORT_BINS.includes(group.id) ? [[homeOf(id)?.id, Undo2, '#1D9E75', headingOf(homeOf(id)?.id) || 'its usual place']] : []),
                   ].filter(([to, , , name]) => to && name && to !== group.id).map(([to, Icon, color, name]) => (
-                    <button key={to} type="button" title={`Move to ${name}`} aria-label={`Move ${item.label} to ${name}`} onClick={() => moveItem(id, to, null)}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, borderRadius: 7, display: 'flex', flexShrink: 0 }}>
+                    <button key={to} type="button" title={`Move to ${name}`} aria-label={`Move ${labelOf(id)} to ${name}`} onClick={() => moveItem(id, to, null)}
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 7, display: 'flex', flexShrink: 0 }}>
                       <Icon size={14} color={color} />
                     </button>
                   ))}
@@ -693,11 +757,11 @@ export default function App() {
         <div style={{ padding: '10px', borderTop: '1px solid #f5f5f5', position: 'relative' }}>
           {editMode ? (
             <>
-              <button className="nav-item" onClick={() => { setEditMode(false); setDrag(null); setRenaming(null) }}
+              <button className="nav-item" onClick={() => { setEditMode(false); setDrag(null); setRenaming(null); setRenamingPage(null) }}
                 style={{ color: '#1D9E75', fontWeight: 700 }}>
                 <Check size={15} color="#1D9E75" /> Done organizing
               </button>
-              <button className="nav-item" onClick={() => persist(DEFAULT_NAV)} style={{ color: '#999', fontSize: 12, paddingLeft: 12 }}>
+              <button className="nav-item" onClick={() => { persist(DEFAULT_NAV); persistNames({}) }} style={{ color: '#999', fontSize: 12, paddingLeft: 12 }}>
                 Reset to default
               </button>
             </>
@@ -751,9 +815,9 @@ export default function App() {
           <style>{`@media (max-width: 768px) { .mobile-menu-btn { display: flex !important; } }`}</style>
           {currentItem && <currentItem.icon size={16} color="#FFA500" />}
           <span style={{ fontSize: 14, fontWeight: 700, color: '#0d1b2a', letterSpacing: '-0.2px' }}>
-            {currentItem?.label || ''}
+            {labelOf(page)}
           </span>
-          <OnlineUsers session={session} pageLabel={currentItem?.label || 'Dashboard'} />
+          <OnlineUsers session={session} pageLabel={labelOf(page) || 'Dashboard'} />
 
           {/* Security alert. Sits in the header rather than only on the sidebar
               item, because the sidebar is hidden on a phone and this is the
@@ -787,8 +851,10 @@ export default function App() {
               key={page} is on the div above, which remounts the boundary on
               every navigation, so a crash on one page never follows you to
               the next. */}
-          <ErrorBoundary name={ITEMS[page]?.label || 'This page'}>
-            {page ? ITEMS[page]?.render || <Dashboard /> : <Spinner />}
+          <ErrorBoundary name={labelOf(page) || 'This page'}>
+            <RenamedPage.Provider value={names[page] ? { from: ITEMS[page].label, to: names[page] } : null}>
+              {page ? ITEMS[page]?.render || <Dashboard /> : <Spinner />}
+            </RenamedPage.Provider>
           </ErrorBoundary>
         </div>
       </div>

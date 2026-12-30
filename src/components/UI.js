@@ -36,7 +36,13 @@ export function ImageTile({ src, className, style, onClick, title, children }) {
 
 
 // ─── Page header ──────────────────────────────────────────────────────────────
+// A page renamed in the menu: its usual name and the new one. The title at the
+// top of the page follows when it is that usual name.
+export const RenamedPage = React.createContext(null)
+
 export function PageHeader({ title, subtitle, action }) {
+  const renamed = React.useContext(RenamedPage)
+  if (renamed && typeof title === 'string' && title.toLowerCase() === renamed.from.toLowerCase()) title = renamed.to
   return (
     <div className="page-header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 28, gap: 12, flexWrap: 'wrap' }}>
       <div>
