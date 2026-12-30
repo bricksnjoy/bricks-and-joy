@@ -59,9 +59,9 @@ function deviceOf(ua) {
 
 // Where a visit came from, in words the owner uses. A campaign tag in the
 // address (?utm_source=instagram) wins over the referrer, because Instagram's
-// own app usually sends no referrer at all.
+// own app usually sends no referrer at all. Instagram tags its own links "ig".
 const SOURCES = [
-  [/instagram/i, 'Instagram'], [/facebook|fb\.|^fb$|messenger/i, 'Facebook'],
+  [/instagram|^ig$/i, 'Instagram'], [/facebook|fb\.|^fb$|messenger/i, 'Facebook'],
   [/tiktok/i, 'TikTok'], [/whatsapp|wa\.me/i, 'WhatsApp'], [/viber/i, 'Viber'],
   [/google/i, 'Google'], [/bing|duckduckgo|yahoo|ecosia/i, 'Other search'],
   [/t\.co|twitter|x\.com/i, 'X / Twitter'], [/youtube|youtu\.be/i, 'YouTube'],

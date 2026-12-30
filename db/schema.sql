@@ -1411,6 +1411,10 @@ create index if not exists site_errors_last_idx on site_errors(last_seen desc);
 alter table site_events add column if not exists user_id uuid references app_users(id) on delete set null;
 create index if not exists site_events_visitor_idx on site_events(visitor, at desc);
 
+-- Links opened from Instagram are often tagged just "ig". Visits noted before the
+-- server knew that were saved as "Ig"; they count as Instagram too.
+update site_events set source = 'Instagram' where lower(source) = 'ig';
+
 -- ============================================================================
 -- JOY CLUB — the loyalty programme
 -- ============================================================================
