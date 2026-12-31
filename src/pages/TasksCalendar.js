@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react'
 import DateField from '../components/DateField'
 import { supabase } from '../lib/supabase'
-import { localToday } from '../lib/dates'
+import { localToday, toLocalISO } from '../lib/dates'
 import { PageHeader, Card, Button, Modal, Spinner, useToast, Toasts } from '../components/UI'
 import { Plus, Trash2, CheckCircle, Circle, ChevronLeft, ChevronRight, Calendar, ClipboardList, Square, Bike, User, Pin, CalendarDays, History } from 'lucide-react'
 
 const PRIORITIES = ['Low', 'Medium', 'High']
 const PRIORITY_COLORS = { Low: '#1D9E75', Medium: '#f57f17', High: '#c62828' }
-const TASK_EMPTY = { title: '', date: localToday(), priority: 'Medium', notes: '' }
+const TASK_EMPTY = { title: '', date: '', priority: 'Medium', notes: '' }
 
 // Pretty 24h "14:30" -> "2:30 PM"
 function fmtTime(t) {
@@ -20,7 +20,7 @@ function fmtTime(t) {
   return `${h12}:${(m || '00').padStart(2, '0')} ${ap}`
 }
 // The date a delivery is scheduled for (explicit delivery date, else the order date)
-const deliveryDay = o => o.delivery_date || o.order_date || (o.created_at ? o.created_at.split('T')[0] : '')
+const deliveryDay = o => o.delivery_date || o.order_date || (o.created_at ? toLocalISO(o.created_at) : '')
 
 function getDaysInMonth(year, month) {
   return new Date(year, month + 1, 0).getDate()
@@ -79,7 +79,7 @@ export default function TasksCalendar() {
 
   async function completeTask(id) {
     const { error } = await supabase.from('tasks').update({ done: true, completed_at: new Date().toISOString() }).eq('id', id)
-    if (error) { toast.error('Failed to update'); return }
+    if (error) { toast.error('Failed to update: ' + error.message); return }
     toast.success('Task completed!')
     load()
   }
@@ -87,14 +87,14 @@ export default function TasksCalendar() {
   async function deleteTask(id) {
     if (!window.confirm('Delete this task?')) return
     const { error } = await supabase.from('tasks').delete().eq('id', id)
-    if (error) { toast.error('Failed to delete'); return }
+    if (error) { toast.error('Failed to delete: ' + error.message); return }
     toast.success('Deleted')
     load()
   }
 
   async function deleteHistoryTask(id) {
     const { error } = await supabase.from('tasks').delete().eq('id', id)
-    if (error) { toast.error('Failed to delete'); return }
+    if (error) { toast.error('Failed to delete: ' + error.message); return }
     toast.success('Removed from history')
     load()
   }
@@ -119,7 +119,7 @@ export default function TasksCalendar() {
       title: form.title, task_date: form.date || null, priority: form.priority || 'Medium', notes: form.notes || null, done: false,
     })
     setSaving(false)
-    if (error) { toast.error('Failed to save'); return }
+    if (error) { toast.error('Failed to save: ' + error.message); return }
     setModal(false)
     toast.success('Task added!')
     load()
@@ -348,15 +348,17 @@ export default function TasksCalendar() {
                 // Group by date
                 (() => {
                   const grouped = {}
-                  pendingTasks.sort((a, b) => a.date.localeCompare(b.date)).forEach(t => {
-                    if (!grouped[t.date]) grouped[t.date] = []
-                    grouped[t.date].push(t)
+                  // A task may have no date: those come last, under "No date"
+                  ;[...pendingTasks].sort((a, b) => (a.date || '9').localeCompare(b.date || '9')).forEach(t => {
+                    const k = t.date || ''
+                    if (!grouped[k]) grouped[k] = []
+                    grouped[k].push(t)
                   })
                   return Object.entries(grouped).map(([date, dayTasks]) => (
                     <div key={date} style={{ marginBottom: 20 }}>
                       <div style={{ fontSize: 11, fontWeight: 700, color: date === today ? '#FFA500' : '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        {date === today && <Pin size={11} />}{new Date(date + 'T00:00:00').toLocaleDateString('en', { weekday: 'long', month: 'long', day: 'numeric' })}
-                        {date < today && <span style={{ color: '#c62828', fontSize: 10 }}>OVERDUE</span>}
+                        {date === today && <Pin size={11} />}{date ? new Date(date + 'T00:00:00').toLocaleDateString('en', { weekday: 'long', month: 'long', day: 'numeric' }) : 'No date'}
+                        {date && date < today && <span style={{ color: '#c62828', fontSize: 10 }}>OVERDUE</span>}
                       </div>
                       {dayTasks.map(t => (
                         <div key={t.id} style={{ display: 'flex', gap: 12, padding: '12px 14px', border: '1px solid #eee', borderRadius: 10, marginBottom: 8, alignItems: 'flex-start', borderLeft: `3px solid ${PRIORITY_COLORS[t.priority]}` }}>
@@ -417,7 +419,7 @@ export default function TasksCalendar() {
                   <div style={{ fontWeight: 600, fontSize: 14, color: '#0d1b2a', textDecoration: 'line-through', opacity: 0.7 }}>{t.title}</div>
                   {t.notes && <div style={{ fontSize: 12, color: '#888', marginTop: 3 }}>{t.notes}</div>}
                   <div style={{ display: 'flex', gap: 12, marginTop: 6, fontSize: 11, color: '#aaa', alignItems: 'center' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Calendar size={11} /> Due: {t.date}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Calendar size={11} /> Due: {t.date || 'no date'}</span>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle size={11} color="#1D9E75" /> Done: {t.completed_at ? new Date(t.completed_at).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}</span>
                     <span style={{ color: PRIORITY_COLORS[t.priority], fontWeight: 600 }}>{t.priority}</span>
                   </div>

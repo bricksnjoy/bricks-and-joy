@@ -22,9 +22,10 @@ export async function getLock({ force = false } = {}) {
       .from('period_locks').select('*').order('locked_through', { ascending: false }).limit(1)
     // No table yet, or nothing locked — nothing is closed
     const row = error ? null : (data || [])[0]
-    cached = { lockedThrough: row?.locked_through || null, note: row?.note || '', at: row?.created_at || null }
+    const lock = { lockedThrough: row?.locked_through || null, note: row?.note || '', at: row?.created_at || null }
+    if (!error) cached = lock     // a read that failed is tried again next time
     inflight = null
-    return cached
+    return lock
   })()
   return inflight
 }

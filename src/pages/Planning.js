@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react'
-import { supabase } from '../lib/supabase'
+import { supabase, missingTable } from '../lib/supabase'
 import { BNJ_EMAIL } from '../lib/email'
 import { sendEmail } from '../lib/emailer'
 import { PageHeader, Card, Button, Input, Modal, Spinner, useToast, Toasts } from '../components/UI'
@@ -108,7 +108,8 @@ export default function Planning() {
     ])
     setCatalog(cat.data || [])
     setInventoryNames(new Set((prod.data || []).map(p => (p.name || '').toLowerCase().trim()).filter(Boolean)))
-    if (c.error) { setUsingLocal(true); setCampaigns(readLocal()) }
+    if (c.error && !missingTable(c.error)) toast.error('Your plans could not be loaded: ' + c.error.message)
+    else if (c.error) { setUsingLocal(true); setCampaigns(readLocal()) }
     else {
       const rows = c.data || []
       const local = readLocal()
@@ -219,6 +220,7 @@ export default function Planning() {
       const payload = { ...changes }
       let { error } = await supabase.from('campaigns').update(payload).eq('id', camp.id)
       while (error && dropMissingCol(error, payload)) { error = (await supabase.from('campaigns').update(payload).eq('id', camp.id)).error }
+      if (error) { toast.error('Not saved: ' + error.message); return null }
       setCampaigns(cs => cs.map(c => c.id === camp.id ? next : c))
     }
     if (planModal && planModal.id === camp.id) setPlanModal(next)
@@ -271,7 +273,7 @@ export default function Planning() {
       plan,
     }
     if (editing) {
-      await patch(editing, rec)
+      if (!await patch(editing, rec)) { setSaving(false); return }
       toast.success('Plan updated')
     } else if (usingLocal) {
       const arr = [...campaigns, { id: 'local-' + Date.now(), created_at: new Date().toISOString(), last_notified_year: null, ...rec }]
@@ -282,8 +284,9 @@ export default function Planning() {
       let { error } = await supabase.from('campaigns').insert(payload)
       // Drop any columns an older schema is missing and retry before giving up.
       while (error && dropMissingCol(error, payload)) { error = (await supabase.from('campaigns').insert(payload)).error }
+      if (error && !missingTable(error)) { setSaving(false); toast.error('Not saved: ' + error.message); return }
       if (error) {
-        // Table missing or RLS blocks writes → fall back to local so it still works
+        // Table missing → fall back to local so it still works
         setUsingLocal(true)
         const arr = [...readLocal(), { id: 'local-' + Date.now(), created_at: new Date().toISOString(), last_notified_year: null, ...rec }]
         writeLocal(arr); setCampaigns(arr)
@@ -303,8 +306,9 @@ export default function Planning() {
     const plan = await buildPlan(camp.name, camp.occasion_date, camp.lead_days || 90)
     const doneByText = new Set((camp.plan?.checklist || []).filter(c => c.done).map(c => c.text))
     plan.checklist = plan.checklist.map(c => doneByText.has(c.text) ? { ...c, done: true } : c)
-    await patch(camp, { plan, emoji: plan.emoji })
+    const saved = await patch(camp, { plan, emoji: plan.emoji })
     setRegenId(null)
+    if (!saved) return
     toast.success(`Plan regenerated · ${SOURCE_LABEL[plan.source] || 'Built-in plan'}`)
   }
 
@@ -313,7 +317,8 @@ export default function Planning() {
     if (isLocalRec(camp)) {
       setCampaigns(cs => { const arr = cs.filter(c => c.id !== camp.id); writeLocal(arr); return arr })
     } else {
-      await supabase.from('campaigns').delete().eq('id', camp.id)
+      const { error } = await supabase.from('campaigns').delete().eq('id', camp.id)
+      if (error) { toast.error('Not deleted: ' + error.message); return }
       setCampaigns(cs => cs.filter(c => c.id !== camp.id))
     }
     toast.success('Deleted')

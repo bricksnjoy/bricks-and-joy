@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { SlipNote, RescanButton, useSlipScan } from '../components/SlipScan'
 import { supabase } from '../lib/supabase'
 import { uploadImages, SLIP } from '../lib/uploadImage'
-import { localToday } from '../lib/dates'
+import { localToday, localMonth } from '../lib/dates'
 import { logAudit } from '../lib/audit'
 import { blockedByLock } from '../lib/periodLock'
 import { PageHeader, Card, Button, Input, Select, Table, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
@@ -65,7 +65,7 @@ const CAT_COLORS = {
 }
 
 const isImageSlip = x => !!x?.url && !/pdf/i.test(x.type || '') && !/\.pdf(\?|$)/i.test(x.url) && ((x.type || '').startsWith('image/') || /^https?:|^data:image/.test(x.url))
-const EMPTY = { description: '', category: 'Meta Ads', amount: '', currency: 'MVR', expense_date: localToday(), reference: '', slips: [], paid_from: 'bank', ad_platform: 'Meta', ad_account: '', ad_payment_method: '', usd_credited: '', ad_rate: '', fx_rate: '', fx_mvr: '' }
+const EMPTY = { description: '', category: 'Meta Ads', amount: '', currency: 'MVR', expense_date: '', reference: '', slips: [], paid_from: 'bank', ad_platform: 'Meta', ad_account: '', ad_payment_method: '', usd_credited: '', ad_rate: '', fx_rate: '', fx_mvr: '' }
 
 // Categories that make sense for handing out physical products
 const GIVEAWAY_CATEGORIES = ['Giveaway', 'Sample Testing', 'Sponsorship', 'Promotions']
@@ -108,7 +108,7 @@ export default function CostManagement() {
     setProducts(data || [])
   }
 
-  function openAdd() { slip.clear(); setForm(EMPTY); setEditItem(null); setModal(true) }
+  function openAdd() { slip.clear(); setForm({ ...EMPTY, expense_date: localToday() }); setEditItem(null); setModal(true) }
   function openEdit(item) {
     slip.clear()
     const wasUsd = item.currency === 'USD' && Number(item.usd_amount) > 0
@@ -184,7 +184,7 @@ export default function CostManagement() {
       error = (await run(payload)).error
     }
     setSaving(false)
-    if (error) { toast.error('Failed to save'); return }
+    if (error) { toast.error('Failed to save: ' + error.message); return }
     logAudit(editItem ? 'update' : 'create', 'expense', `${payload.category} · ${payload.description}`,
       { amount: payload.amount, expense_date: payload.expense_date, paid_from: payload.paid_from, reference: payload.reference,
         ...(inUsd ? { usd_amount: payload.usd_amount, fx_rate: payload.fx_rate } : {}),
@@ -198,8 +198,10 @@ export default function CostManagement() {
   async function finishDelete(put) {
     const { id, row, back } = delAsk
     setDelAsk(null)
-    const { error } = await supabase.from('expenses').delete().eq('id', id)
+    const { data: gone, error } = await supabase.from('expenses').delete().eq('id', id).select('id')
     if (error) { toast.error('Could not delete: ' + error.message); return }
+    // Already deleted by somebody else, who was asked about the toys then
+    if (!gone?.length) { toast.info('This cost is already deleted'); load(); loadProducts(); return }
     logAudit('delete', 'expense', `${row?.category || 'Cost'} · ${row?.description || id}`, { amount: Number(row?.amount || 0), expense_date: row?.expense_date })
     if (put) {
       const moved = await adjustStock(back.id, back.qty, back.place)
@@ -229,7 +231,8 @@ export default function CostManagement() {
     }
     if (back) { setDelAsk({ id, row, back }); return }
     if (!window.confirm('Delete this cost?')) return
-    await supabase.from('expenses').delete().eq('id', id)
+    const { error } = await supabase.from('expenses').delete().eq('id', id)
+    if (error) { toast.error('Could not delete: ' + error.message); return }
     logAudit('delete', 'expense', `${row?.category || 'Cost'} · ${row?.description || id}`, { amount: Number(row?.amount || 0), expense_date: row?.expense_date })
     toast.success('Deleted'); load()
   }
@@ -273,7 +276,11 @@ export default function CostManagement() {
         amount: +(qty * unitCost).toFixed(2), expense_date: gaForm.expense_date,
         product_id: r.product_id, qty, stock_place: r.place || null,
       }).select().single()
-      if (error) { setSaving(false); toast.error('Failed to save: ' + error.message); return }
+      if (error) {
+        // The ones above are saved: only what is left stays in the form
+        setGaRows(gaValidRows.slice(gaValidRows.indexOf(r)))
+        setSaving(false); toast.error(`${prod?.name || 'This product'} was not saved: ${error.message}`); load(); loadProducts(); return
+      }
       // In one statement, so a giveaway and a dispatch at the same moment cannot
       // erase one another.
       const moved = await adjustStock(r.product_id, -qty, r.place)
@@ -324,11 +331,14 @@ export default function CostManagement() {
     })
     return [...m.values()].sort((a, b) => (b.rows[0]?.expense_date || '').localeCompare(a.rows[0]?.expense_date || ''))
   })()
-  const thisMonth = new Date().toISOString().slice(0, 7)
+  const thisMonth = localMonth()
   const thisMonthTotal = costs.filter(c => c.expense_date?.startsWith(thisMonth)).reduce((s, c) => s + Number(c.amount || 0), 0)
 
+  // Of the month being looked at. Not of the chosen category: that is one bar.
+  const inMonth = costs.filter(c => filterMonth === 'all' || c.expense_date?.startsWith(filterMonth))
+  const monthTotal = inMonth.reduce((s, c) => s + Number(c.amount || 0), 0)
   const byCat = {}
-  costs.forEach(c => { byCat[c.category] = (byCat[c.category] || 0) + Number(c.amount || 0) })
+  inMonth.forEach(c => { byCat[c.category] = (byCat[c.category] || 0) + Number(c.amount || 0) })
   const topCat = Object.entries(byCat).sort((a, b) => b[1] - a[1])[0]
 
   const formRate = form.currency === 'USD' ? (validRate(form.fx_rate) || MVR_RATE) : MVR_RATE
@@ -465,7 +475,7 @@ export default function CostManagement() {
           <h3 style={{ fontSize: 14, fontWeight: 600, color: '#0d1b2a', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 7 }}><PieChart size={15} color="#FFA500" /> By category</h3>
           {Object.keys(byCat).length === 0 ? <p style={{ color: '#aaa', fontSize: 13 }}>No data yet.</p>
             : Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([cat, amt]) => {
-              const pct = total > 0 ? (amt / total * 100).toFixed(0) : 0
+              const pct = monthTotal > 0 ? (amt / monthTotal * 100).toFixed(0) : 0
               return (
                 <div key={cat} style={{ marginBottom: 14 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 5 }}>

@@ -11,6 +11,7 @@
 
 const db = require('../db')
 const { sendEmail } = require('../lib/mail')
+const { monthProfit, netOf, isRevenue, isChargeLine, invoiceOf } = require('../lib/profit')
 
 const CURRENCY = 'MVR'
 const DAY = 86_400_000
@@ -48,32 +49,22 @@ async function buildReport(body = {}) {
   const incRestock = cfg.include_restock !== false
   const incSales = cfg.include_sales !== false
 
-  const [ordersRes, expensesRes, productsRes] = await Promise.all([
-    db.query('select id, order_date, status, qty, product_id, product_name, total_price, discount, payment_status, customer_name from orders'),
-    db.query('select expense_date, category, amount from expenses'),
-    db.query('select id, name, cost_price, stock_qty, discontinued, low_stock_threshold from products'),
-  ])
-  const O = ordersRes.rows, E = expensesRes.rows, P = productsRes.rows
-
-  const costById = {}
-  P.forEach(p => { costById[p.id] = Number(p.cost_price || 0) })
+  const [orders, expenses, products, loans, loanPays, cashMoves, campaigns, campaignMonths] = (await Promise.all([
+    'select id, invoice_number, order_date, status, qty, product_id, product_name, total_price, discount, unit_cost, refund_amount, payment_status, customer_name from orders',
+    'select * from expenses',
+    'select id, name, cost_price, stock_qty, discontinued, low_stock_threshold from products',
+    'select * from loans', 'select * from loan_payments', 'select * from cash_movements',
+    'select * from ad_campaigns', 'select * from ad_campaign_months',
+  ].map(q => db.query(q)))).map(r => r.rows)
+  const O = orders, E = expenses, P = products
 
   const asDay = d => (d instanceof Date ? ymd(d) : String(d || ''))
-  // total_price is qty x unit_price, before any discount. What the shop actually
-  // took is that less the discount — the same definition as src/lib/money.js,
-  // so the emailed report agrees with what the Financial Reports page shows.
-  const netSale = o => Math.max(0, Number(o.total_price || 0) - Number(o.discount || 0))
   const inMonth = d => { const s = asDay(d); return s && s >= start && s <= end }
-  const deliveredMonth = O.filter(o => o.status === 'delivered' && inMonth(o.order_date))
 
   // ── Financial summary ──
-  const revenue = deliveredMonth.reduce((s, o) => s + netSale(o), 0)
-  const cogs = deliveredMonth.reduce((s, o) => s + (costById[o.product_id] || 0) * Number(o.qty || 0), 0)
-  const gross = revenue - cogs
-  const expSum = E.filter(e => inMonth(e.expense_date)).reduce((s, e) => s + Number(e.amount || 0), 0)
-  const net = gross - expSum
-  const ar = O.filter(o => o.payment_status === 'unpaid' || o.payment_status === 'partial')
-    .reduce((s, o) => s + netSale(o), 0)
+  // The same figures as the Income Statement on the Financial Reports page
+  const p = monthProfit({ orders, products, expenses, loans, loanPays, cashMoves, campaigns, campaignMonths }, start.slice(0, 7))
+  const ar = O.filter(o => o.status !== 'cancelled' && o.payment_status !== 'paid').reduce((s, o) => s + netOf(o), 0)
 
   // ── Budget vs actual — only if a budgets table has been set up ──
   let budgetRows = []
@@ -114,14 +105,15 @@ async function buildReport(body = {}) {
     .sort((a, b) => a.daysLeft - b.daysLeft)
 
   // ── Sales highlights ──
-  const orderCount = O.filter(o => inMonth(o.order_date)).length
+  const sold = O.filter(o => isRevenue(o) && inMonth(o.order_date))
+  const orderCount = new Set(O.filter(o => o.status !== 'cancelled' && inMonth(o.order_date)).map(invoiceOf)).size
   const byKey = (rows, key) => {
     const m = {}
-    rows.forEach(o => { const k = o[key] || '—'; m[k] = (m[k] || 0) + netSale(o) })
+    rows.forEach(o => { const k = o[key] || '—'; m[k] = (m[k] || 0) + netOf(o) })
     return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 5)
   }
-  const topProducts = byKey(deliveredMonth, 'product_name')
-  const topCustomers = byKey(deliveredMonth, 'customer_name')
+  const topProducts = byKey(sold.filter(o => !isChargeLine(o)), 'product_name')
+  const topCustomers = byKey(sold, 'customer_name')
 
   // ── HTML ──
   const C = { navy: '#0d1b2a', orange: '#FFA500', green: '#1D9E75', red: '#E24B4A', grey: '#888' }
@@ -133,12 +125,14 @@ async function buildReport(body = {}) {
 
   let sections = ''
   if (incFin) sections += card('💰 Financial summary', `<table style="width:100%;border-collapse:collapse">
-    ${stat('Revenue', money(revenue), C.green)}
-    ${stat('Cost of goods sold', '−' + money(cogs))}
-    ${stat('Gross profit', money(gross))}
-    ${stat('Operating expenses', '−' + money(expSum), C.red)}
+    ${stat('Sales', money(p.revenue), C.green)}
+    ${stat('Cost of goods sold', '−' + money(p.goods))}
+    ${stat('Left after the goods', money(p.gross))}
+    ${stat('Running costs', '−' + money(p.running), C.red)}
+    ${Math.abs(p.finance) > 0.004 ? stat('Loan profit', (p.finance > 0 ? '−' : '+') + money(Math.abs(p.finance)), C.red) : ''}
+    ${Math.abs(p.cashDiff) > 0.004 ? stat('Cash count differences', (p.cashDiff < 0 ? '−' : '+') + money(Math.abs(p.cashDiff))) : ''}
     <tr><td colspan="2" style="border-top:1px solid #eee"></td></tr>
-    ${stat('Net profit', money(net), net >= 0 ? C.green : C.red)}
+    ${stat('Net profit', (p.net < 0 ? '−' : '') + money(Math.abs(p.net)), p.net >= 0 ? C.green : C.red)}
     ${stat('Outstanding (unpaid orders)', money(ar), C.orange)}
   </table>`)
 

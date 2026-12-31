@@ -10,7 +10,7 @@ import {
   Truck, Users, Megaphone, Search, AlertTriangle, Lightbulb, Calendar,
   CheckCircle, XCircle, ClipboardList, History, RefreshCw
 } from 'lucide-react'
-import { netOf } from '../lib/money'
+import { netOf, isChargeLine } from '../lib/money'
 
 const BNJ_NAME = "Brick's & Joy"
 
@@ -96,20 +96,22 @@ export default function MessageCenter() {
   const [contactForm, setContactForm] = useState({ name: '', email: '', role: '', phone: '' })
   const [editContact, setEditContact] = useState(null)
 
-  const tasks = (() => { try { return JSON.parse(localStorage.getItem('bj_tasks') || '[]') } catch { return [] } })()
+  const [tasks, setTasks] = useState([])       // open ones, from the Tasks page
 
   useEffect(() => { load() }, [])
 
   async function load() {
     setLoading(true)
-    const [o, p, c, ct] = await Promise.all([
+    const [o, p, c, ct, tk] = await Promise.all([
       supabase.from('orders').select('*').in('status', ['created', 'pending', 'transit']).order('created_at', { ascending: false }),
       supabase.from('products').select('*'),
       supabase.from('customers').select('*').order('name'),
       supabase.from('email_contacts').select('*').order('name'),
+      supabase.from('tasks').select('*').eq('done', false).order('task_date'),
     ])
-    // Charge lines (🚚 delivery fee / 🎁 gift) aren't deliverable items
-    setOrders((o.data || []).filter(r => !(!r.product_id && /^(🚚|🎁)/.test(String(r.product_name || '')))))
+    setTasks((tk.data || []).map(t => ({ ...t, date: t.task_date })))
+    // Extra costs (delivery, gift wrap) aren't deliverable items
+    setOrders((o.data || []).filter(r => !isChargeLine(r)))
     setProducts(p.data || [])
     setCustomers(c.data || [])
     setContacts(ct.data || [])
@@ -353,7 +355,7 @@ Please confirm once delivered.
     const res = editContact
       ? await supabase.from('email_contacts').update(trimmed).eq('id', editContact.id)
       : await supabase.from('email_contacts').insert(trimmed)
-    if (res.error) { toast.error('Failed to save'); return }
+    if (res.error) { toast.error('Failed to save: ' + res.error.message); return }
     toast.success(editContact ? 'Contact updated!' : 'Contact saved!')
     setContactModal(false); setEditContact(null); setContactForm({ name: '', email: '', role: '', phone: '' })
     const { data } = await supabase.from('email_contacts').select('*').order('name')
@@ -361,7 +363,8 @@ Please confirm once delivered.
   }
   async function deleteContact(c) {
     if (!window.confirm('Delete this contact?')) return
-    await supabase.from('email_contacts').delete().eq('id', c.id)
+    const { error } = await supabase.from('email_contacts').delete().eq('id', c.id)
+    if (error) { toast.error('Not deleted: ' + error.message); return }
     setContacts(prev => prev.filter(x => x.id !== c.id))
     toast.success('Deleted')
   }
@@ -555,7 +558,7 @@ Please confirm once delivered.
               <div key={t.id} className="mc-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '10px 8px', borderTop: '1px solid #f5f5f5', borderRadius: 8, maxWidth: 640 }}>
                 <div>
                   <div style={{ fontWeight: 600, fontSize: 13, color: '#0d1b2a' }}>{t.title}</div>
-                  <div style={{ fontSize: 11, color: '#aaa', display: 'flex', alignItems: 'center', gap: 4 }}><Calendar size={11} /> {t.date} · {t.priority}</div>
+                  <div style={{ fontSize: 11, color: '#aaa', display: 'flex', alignItems: 'center', gap: 4 }}><Calendar size={11} /> {t.date || 'No date'} · {t.priority}</div>
                 </div>
                 <Button variant="ghost" size="sm" onClick={() => openTask(t)}><Send size={12} /> Send</Button>
               </div>

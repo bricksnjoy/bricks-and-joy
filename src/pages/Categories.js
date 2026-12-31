@@ -90,12 +90,12 @@ export default function Categories() {
     setSaving(true)
     if (modal === 'add') {
       const { error } = await supabase.from('categories').insert({ name: form.name.trim(), color: form.color })
-      if (error) { toast.error(error.message.includes('unique') ? 'Category already exists' : 'Failed to save'); setSaving(false); return }
+      if (error) { toast.error(error.message.includes('unique') ? 'Category already exists' : 'Failed to save: ' + error.message); setSaving(false); return }
       toast.success('Category added!')
     } else {
       const oldName = modal.name
       const { error } = await supabase.from('categories').update({ name: form.name.trim(), color: form.color }).eq('id', modal.id)
-      if (error) { toast.error('Failed to update'); setSaving(false); return }
+      if (error) { toast.error('Failed to update: ' + error.message); setSaving(false); return }
       // Rename in products if name changed.
       //
       // Checked, because the message below says it happened. It used to be sent
@@ -172,7 +172,8 @@ export default function Categories() {
   async function deleteCat(cat) {
     const count = productCounts[cat.name] || 0
     if (count > 0) { setDeleteConfirm({ cat, count }); return }
-    await supabase.from('categories').delete().eq('id', cat.id)
+    const { error } = await supabase.from('categories').delete().eq('id', cat.id)
+    if (error) { toast.error('Not deleted: ' + error.message); return }
     toast.success('Deleted')
     load()
   }
@@ -201,7 +202,7 @@ export default function Categories() {
   async function importLegacy(name) {
     const color = PRESET_COLORS[Math.floor(Math.random() * PRESET_COLORS.length)]
     const { error } = await supabase.from('categories').insert({ name, color })
-    if (error) { toast.error('Failed to import'); return }
+    if (error) { toast.error('Failed to import: ' + error.message); return }
     toast.success(`"${name}" added to managed categories`)
     load()
   }
@@ -212,7 +213,8 @@ export default function Categories() {
     const toAdd = DEFAULT_CATS.filter(n => !managedNames.has(n))
     if (toAdd.length === 0) { toast.info('All defaults already exist'); return }
     const records = toAdd.map((name, i) => ({ name, color: PRESET_COLORS[i % PRESET_COLORS.length] }))
-    await supabase.from('categories').insert(records)
+    const { error } = await supabase.from('categories').insert(records)
+    if (error) { toast.error('Not added: ' + error.message); return }
     toast.success(`Added ${records.length} default categories`)
     load()
   }

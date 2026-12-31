@@ -5,6 +5,7 @@ import { localToday } from '../lib/dates'
 import { logAudit } from '../lib/audit'
 import { PageHeader, Card, Button, Input, Select, Modal, Spinner, FormRow, useToast, Toasts, MetricCard, SearchSelect } from '../components/UI'
 import { adjustStock, announceStock } from '../lib/stock'
+import { blockedByLock } from '../lib/periodLock'
 import {
   PartyPopper, Plus, Trash2, Edit2, Gift, Lightbulb, CalendarClock, CheckCircle2,
   Eye, Radio, Heart, MessageCircle, Share2, Bookmark, TrendingUp, Wallet, UserPlus,
@@ -68,6 +69,7 @@ export default function Events() {
   const [form, setForm] = useState(EMPTY_EVENT)
   const [gaRows, setGaRows] = useState([])
   const [gaOriginal, setGaOriginal] = useState([]) // committed giveaways as loaded, for reconciliation
+  const [gaReady, setGaReady] = useState(true)    // an event opened for editing waits for its giveaways
   const [cashRows, setCashRows] = useState([])
   const [cashOriginal, setCashOriginal] = useState([]) // cash lines as loaded, for reconciliation
   const [images, setImages] = useState([])
@@ -103,6 +105,7 @@ export default function Events() {
     setGaRows([]); setGaOriginal([])
     setCashRows([]); setCashOriginal([])
     setImages([])
+    setGaReady(true)
     setEditItem(null)
     setModal(true)
   }
@@ -128,10 +131,14 @@ export default function Events() {
     setEditItem(ev)
     setModal(true)
     // Load this event's committed giveaways
-    const { data } = await supabase.from('event_giveaways').select('*').eq('event_id', ev.id)
+    setGaRows([]); setGaOriginal([])
+    setGaReady(false)
+    const { data, error } = await supabase.from('event_giveaways').select('*').eq('event_id', ev.id)
+    if (error) { toast.error('Its giveaways could not be loaded: ' + error.message); setModal(false); return }
     const rows = (data || []).map(r => ({ id: r.id, product_id: r.product_id || '', qty: r.qty, unit_cost: r.unit_cost ?? '', expense_id: r.expense_id }))
     setGaRows(rows)
     setGaOriginal(rows.map(r => ({ ...r })))
+    setGaReady(true)
   }
 
   const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
@@ -170,8 +177,9 @@ export default function Events() {
   const cashTotal = cashValid.reduce((s, r) => s + num(r.amount), 0)
   const grandTotal = cashTotal + gaTotal
 
-  // Adjust one product's stock by delta (positive = give back, negative = take out)
-  async function adjustStock(productId, delta, reason) {
+  // Move one product's stock by delta (positive = give back, negative = take out).
+  // One that can't be made shows the red stock banner, like everywhere else.
+  async function moveStock(productId, delta, reason) {
     if (!productId || !delta) return
     const fresh = await adjustStock(productId, delta)
     if (!fresh) return
@@ -179,13 +187,31 @@ export default function Events() {
     logAudit('stock', 'product', `${fresh.name} ${delta < 0 ? '−' : '+'}${Math.abs(delta)} (${reason})`, { delta })
   }
 
+  // The answer of a write, or its error thrown, so nothing is called saved that isn't
+  const must = res => { if (res.error) throw res.error; return res.data }
+
+  // What the event costs and when, to tell whether an edit touches the books
+  const costsOf = (cash, ga, date) => JSON.stringify([date || null,
+    cash.filter(r => num(r.amount) > 0).map(r => [r.expense_id || null, num(r.amount), r.category || '']),
+    ga.filter(r => r.product_id && int(r.qty) > 0).map(r => [r.id || null, r.product_id, int(r.qty), num(r.unit_cost)])])
+
   async function saveEvent() {
     if (!form.name.trim()) { toast.error('Give the event a name'); return }
+    const eventDate = form.event_date || null
+    const oldCosts = gaOriginal.length || cashOriginal.length
+    if ((gaValid.length || cashValid.length || oldCosts) && costsOf(cashOriginal, gaOriginal, editItem?.event_date) !== costsOf(cashValid, gaValid, eventDate)) {
+      if (eventDate && await blockedByLock(eventDate, { action: 'save its costs' })) return
+      if (oldCosts && editItem?.event_date && editItem.event_date !== eventDate && await blockedByLock(editItem.event_date, { action: 'change its costs' })) return
+    }
     setSaving(true)
+    // What is already saved. After a failure the form carries on from here, so
+    // pressing Save again doesn't make the event and its costs a second time.
+    let event = editItem
+    let ga = gaRows, gaDone = gaOriginal, cash = cashRows, cashDone = cashOriginal
     try {
       const base = {
         name: form.name.trim(), status: form.status, platform: form.platform || null,
-        event_date: form.event_date || null, prep_date: form.prep_date || null,
+        event_date: eventDate, prep_date: form.prep_date || null,
         description: form.description || null,
         impressions: int(form.impressions), reach: int(form.reach), likes: int(form.likes),
         comments: int(form.comments), shares: int(form.shares), saves: int(form.saves),
@@ -196,73 +222,73 @@ export default function Events() {
       }
 
       // 1. Upsert the event so we have an id to hang costs off
-      let eventId = editItem?.id
-      if (editItem) {
-        const { error } = await supabase.from('events').update(base).eq('id', eventId)
-        if (error) throw error
-      } else {
-        const { data, error } = await supabase.from('events').insert(base).select('id').single()
-        if (error) throw error
-        eventId = data.id
-      }
+      if (event) must(await supabase.from('events').update(base).eq('id', event.id))
+      else event = { ...base, id: must(await supabase.from('events').insert(base).select('id').single()).id }
+      const eventId = event.id
 
       const eventLabel = `Event: ${base.name}`
+      // A cost follows the event's date. Without one it stays on the day it was
+      // recorded: an edit must not move it to today.
+      const dated = eventDate ? { expense_date: eventDate } : {}
+      const newDate = { expense_date: eventDate || localToday() }
 
       // 2. Reconcile product giveaways (accounting + inventory) ------------------
-      const curById = new Map(gaValid.filter(r => r.id).map(r => [r.id, r]))
-      // 2a. removed giveaways → give stock back, delete their expense
-      for (const orig of gaOriginal) {
-        if (!curById.has(orig.id)) {
-          await adjustStock(orig.product_id, int(orig.qty), 'giveaway removed')
-          if (orig.expense_id) await supabase.from('expenses').delete().eq('id', orig.expense_id)
-          await supabase.from('event_giveaways').delete().eq('id', orig.id)
-        }
+      const kept = new Set(gaValid.map(r => r.id).filter(Boolean))
+      // 2a. removed giveaways → delete their expense, give stock back
+      for (const orig of gaOriginal.filter(o => !kept.has(o.id))) {
+        if (orig.expense_id) must(await supabase.from('expenses').delete().eq('id', orig.expense_id))
+        must(await supabase.from('event_giveaways').delete().eq('id', orig.id))
+        gaDone = gaDone.filter(o => o.id !== orig.id)
+        await moveStock(orig.product_id, int(orig.qty), 'giveaway removed')
       }
-      // 2b. existing giveaways that changed → adjust stock delta + update expense
+      // 2b. existing giveaways → update expense, adjust stock by the difference
       for (const row of gaValid.filter(r => r.id)) {
         const orig = gaOriginal.find(o => o.id === row.id)
         if (!orig) continue
         const prod = products.find(p => p.id === row.product_id)
         const qty = int(row.qty), unit = num(row.unit_cost)
-        const sameProduct = orig.product_id === row.product_id
-        if (sameProduct) {
-          const delta = int(orig.qty) - qty // gave 5, now 3 → +2 back to stock
-          if (delta !== 0) await adjustStock(row.product_id, delta, 'giveaway edited')
-        } else {
-          await adjustStock(orig.product_id, int(orig.qty), 'giveaway product changed')
-          await adjustStock(row.product_id, -qty, 'giveaway product changed')
-        }
         if (orig.expense_id) {
-          await supabase.from('expenses').update({
-            description: `${eventLabel} — ${prod?.name || 'Product'} ×${qty}`, amount: +(qty * unit).toFixed(2),
-          }).eq('id', orig.expense_id)
+          must(await supabase.from('expenses').update({
+            description: `${eventLabel} — ${prod?.name || 'Product'} ×${qty}`, amount: +(qty * unit).toFixed(2), ...dated,
+          }).eq('id', orig.expense_id))
         }
-        await supabase.from('event_giveaways').update({
+        must(await supabase.from('event_giveaways').update({
           product_id: row.product_id, product_name: prod?.name || null, qty, unit_cost: unit,
-        }).eq('id', row.id)
+        }).eq('id', row.id))
+        gaDone = gaDone.map(o => (o.id === row.id ? { ...row, expense_id: orig.expense_id } : o))
+        if (orig.product_id === row.product_id) {
+          await moveStock(row.product_id, int(orig.qty) - qty, 'giveaway edited') // gave 5, now 3 → +2 back to stock
+        } else {
+          await moveStock(orig.product_id, int(orig.qty), 'giveaway product changed')
+          await moveStock(row.product_id, -qty, 'giveaway product changed')
+        }
       }
-      // 2c. brand-new giveaways → deduct stock, create expense, insert link row
+      // 2c. brand-new giveaways → create expense, insert link row, deduct stock
       for (const row of gaValid.filter(r => !r.id)) {
         const prod = products.find(p => p.id === row.product_id)
         const qty = int(row.qty), unit = num(row.unit_cost)
-        const { data: exp } = await supabase.from('expenses').insert({
+        const exp = must(await supabase.from('expenses').insert({
           description: `${eventLabel} — ${prod?.name || 'Product'} ×${qty}`,
-          category: 'Giveaway', amount: +(qty * unit).toFixed(2), expense_date: base.event_date || localToday(),
-        }).select('id').single()
-        await supabase.from('event_giveaways').insert({
+          category: 'Giveaway', amount: +(qty * unit).toFixed(2), ...newDate,
+        }).select('id').single())
+        const link = await supabase.from('event_giveaways').insert({
           event_id: eventId, product_id: row.product_id, product_name: prod?.name || null,
-          qty, unit_cost: unit, expense_id: exp?.id || null,
-        })
-        await adjustStock(row.product_id, -qty, 'given away')
+          qty, unit_cost: unit, expense_id: exp.id,
+        }).select('id').single()
+        if (link.error) { await supabase.from('expenses').delete().eq('id', exp.id); throw link.error }
+        const saved = { ...row, id: link.data.id, expense_id: exp.id }
+        ga = ga.map(r => (r === row ? saved : r))
+        gaDone = [...gaDone, saved]
+        await moveStock(row.product_id, -qty, 'given away')
       }
 
       // 3. Reconcile the cash cost lines (each = one expense row) ----------------
-      const expDate = base.event_date || localToday()
       const keptIds = new Set(cashValid.map(r => r.expense_id).filter(Boolean))
       // removed cash lines → delete their expense
       for (const orig of cashOriginal) {
         if (orig.expense_id && !keptIds.has(orig.expense_id)) {
-          await supabase.from('expenses').delete().eq('id', orig.expense_id)
+          must(await supabase.from('expenses').delete().eq('id', orig.expense_id))
+          cashDone = cashDone.filter(o => o !== orig)
         }
       }
       // add / update each current cash line, capturing its expense id
@@ -271,25 +297,30 @@ export default function Events() {
         const amt = +num(row.amount).toFixed(2)
         const payload = {
           description: `${eventLabel}${row.label ? ` — ${row.label}` : ' (cash)'}`,
-          category: row.category || 'Promotions', amount: amt, expense_date: expDate,
+          category: row.category || 'Promotions', amount: amt,
         }
         let expId = row.expense_id
-        if (expId) {
-          await supabase.from('expenses').update(payload).eq('id', expId)
-        } else {
-          const { data: exp } = await supabase.from('expenses').insert(payload).select('id').single()
-          expId = exp?.id || null
+        if (expId) must(await supabase.from('expenses').update({ ...payload, ...dated }).eq('id', expId))
+        else {
+          expId = must(await supabase.from('expenses').insert({ ...payload, ...newDate }).select('id').single()).id
+          const saved = { ...row, expense_id: expId }
+          cash = cash.map(r => (r === row ? saved : r))
+          cashDone = [...cashDone, saved]
         }
         finalCashItems.push({ label: row.label || '', amount: amt, category: row.category || 'Promotions', expense_id: expId })
       }
-      await supabase.from('events').update({ cash_items: finalCashItems.length ? finalCashItems : null, cash_expense_id: null }).eq('id', eventId)
+      must(await supabase.from('events').update({ cash_items: finalCashItems.length ? finalCashItems : null, cash_expense_id: null }).eq('id', eventId))
 
       logAudit(editItem ? 'update' : 'create', 'event', base.name, { total: grandTotal, giveaways: gaValid.length })
       toast.success(editItem ? 'Event updated!' : 'Event saved!')
       setModal(false)
       load(); loadProducts()
     } catch (err) {
-      toast.error('Failed to save: ' + (err.message || err))
+      setEditItem(event)
+      setGaRows(ga); setGaOriginal(gaDone)
+      setCashRows(cash); setCashOriginal(cashDone)
+      toast.error(`${event && !editItem ? 'The event is saved, but not all of its costs' : 'Failed to save'}: ${err.message || err}`)
+      if (event) load()
     } finally {
       setSaving(false)
     }
@@ -297,16 +328,24 @@ export default function Events() {
 
   async function del(ev) {
     if (!window.confirm(`Delete "${ev.name}"?\n\nThis also removes its logged costs from Cost Management and adds any given-away products back to stock.`)) return
-    const { data: gas } = await supabase.from('event_giveaways').select('*').eq('event_id', ev.id)
-    for (const g of gas || []) {
-      await adjustStock(g.product_id, int(g.qty), 'event deleted')
-      if (g.expense_id) await supabase.from('expenses').delete().eq('id', g.expense_id)
-    }
     const cashExpIds = [...(Array.isArray(ev.cash_items) ? ev.cash_items.map(c => c.expense_id) : []), ev.cash_expense_id].filter(Boolean)
-    for (const id of cashExpIds) await supabase.from('expenses').delete().eq('id', id)
-    await supabase.from('events').delete().eq('id', ev.id)
-    logAudit('delete', 'event', ev.name)
-    toast.success('Event deleted')
+    try {
+      const gas = must(await supabase.from('event_giveaways').select('*').eq('event_id', ev.id)) || []
+      if (ev.event_date && (gas.length || cashExpIds.length) && await blockedByLock(ev.event_date, { action: 'delete its costs' })) return
+      // The cost and the giveaway go before the stock comes back, so trying
+      // again after a failure can't put the same toys back twice.
+      for (const g of gas) {
+        if (g.expense_id) must(await supabase.from('expenses').delete().eq('id', g.expense_id))
+        must(await supabase.from('event_giveaways').delete().eq('id', g.id))
+        await moveStock(g.product_id, int(g.qty), 'event deleted')
+      }
+      for (const id of cashExpIds) must(await supabase.from('expenses').delete().eq('id', id))
+      must(await supabase.from('events').delete().eq('id', ev.id))
+      logAudit('delete', 'event', ev.name)
+      toast.success('Event deleted')
+    } catch (err) {
+      toast.error('Not deleted: ' + (err.message || err))
+    }
     load(); loadProducts()
   }
 
@@ -629,7 +668,7 @@ export default function Events() {
 
           <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
             <Button variant="ghost" onClick={() => setModal(false)}>Cancel</Button>
-            <Button onClick={saveEvent} disabled={saving || !form.name.trim()}>{saving ? 'Saving…' : editItem ? 'Save changes' : 'Save event'}</Button>
+            <Button onClick={saveEvent} disabled={saving || !gaReady || !form.name.trim()}>{saving ? 'Saving…' : editItem ? 'Save changes' : 'Save event'}</Button>
           </div>
         </Modal>
       )}

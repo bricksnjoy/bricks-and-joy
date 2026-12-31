@@ -647,7 +647,8 @@ export default function SupplierCatalog() {
 
   async function del(item) {
     if (!window.confirm(`Delete "${item.product_name}" from catalog?`)) return
-    await supabase.from('supplier_products').delete().eq('id', item.id)
+    const { error } = await supabase.from('supplier_products').delete().eq('id', item.id)
+    if (error) { toast.error('Not deleted: ' + error.message); return }
     toast.success('Deleted')
     load()
   }
@@ -655,7 +656,8 @@ export default function SupplierCatalog() {
   async function deleteSelected() {
     if (selectedIds.size === 0) return
     if (!window.confirm(`Delete ${selectedIds.size} product(s)?`)) return
-    await supabase.from('supplier_products').delete().in('id', [...selectedIds])
+    const { error } = await supabase.from('supplier_products').delete().in('id', [...selectedIds])
+    if (error) { toast.error('Not deleted: ' + error.message); return }
     toast.success(`Deleted ${selectedIds.size} products`)
     setSelectedIds(new Set())
     load()

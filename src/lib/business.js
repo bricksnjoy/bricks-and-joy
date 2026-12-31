@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { localToday } from './dates'
-import { netOf, isRevenue, costOfRow } from './money'
+import { netOf, isRevenue, isReturned, costOfRow } from './money'
 import { buildLedger, isTopup, topupInfo } from './adLedger'
 import { SHEET_GROUPS, sheetGroupOf } from './costCategories'
 import { loanState } from './loans'
@@ -43,16 +43,19 @@ export function computeBusiness(data) {
   // — unpaid, possibly about to be cancelled — was already being reported as
   // revenue, and the two tabs of the Profit & Loss page never agreed.
   const liveOrders = orders.filter(isRevenue)
+  // With what was sold and brought back: its refund is among the costs below
+  const soldOrders = orders.filter(o => isRevenue(o) || isReturned(o))
 
   // monthly
   const keys = new Set()
-  liveOrders.forEach(o => o.order_date && keys.add(o.order_date.slice(0, 7)))
+  soldOrders.forEach(o => o.order_date && keys.add(o.order_date.slice(0, 7)))
   expenses.forEach(e => e.expense_date && keys.add(e.expense_date.slice(0, 7)))
   loanPays.forEach(lp => lp.paid_on && keys.add(lp.paid_on.slice(0, 7)))
   const monthly = [...keys].sort().map(m => {
     const mo = liveOrders.filter(o => (o.order_date || '').startsWith(m))
-    const invoices = new Set(mo.map(o => o.invoice_number || o.id))
-    const revenue = mo.reduce((s, o) => s + netOf(o), 0)
+    const sold = soldOrders.filter(o => (o.order_date || '').startsWith(m))
+    const invoices = new Set(sold.map(o => o.invoice_number || o.id))
+    const revenue = sold.reduce((s, o) => s + netOf(o), 0)
     const cogs = mo.reduce((s, o) => s + costOfRow(o, costOf), 0)
     const exps = expenses.filter(e => (e.expense_date || '').startsWith(m))
     const ad = exps.filter(e => AD_CATS.includes(e.category)).reduce((s, e) => s + num(e.amount), 0)
@@ -188,6 +191,8 @@ export function computeSummary(data, opening = getOpening(), rate = 15.42) {
   const { orders, products, expenses, purchases, loanPays, campaigns = [], campaignMonths = [] } = data
   const costOf = {}; products.forEach(p => { costOf[p.id] = num(p.cost_price) })
   const liveOrders = orders.filter(o => o.status !== 'cancelled')
+  // With what was sold and brought back: its refund is in the Returns column
+  const soldOrders = orders.filter(o => o.status !== 'cancelled' || isReturned(o))
 
   const ledger = buildLedger({ expenses, campaigns, months: campaignMonths })
   const campName = Object.fromEntries(campaigns.map(c => [c.id, c.name]))
@@ -202,14 +207,15 @@ export function computeSummary(data, opening = getOpening(), rate = 15.42) {
   })
 
   const keys = new Set()
-  liveOrders.forEach(o => o.order_date && keys.add(o.order_date.slice(0, 7)))
+  soldOrders.forEach(o => o.order_date && keys.add(o.order_date.slice(0, 7)))
   expenses.forEach(e => e.expense_date && keys.add(e.expense_date.slice(0, 7)))
   loanPays.forEach(lp => lp.paid_on && keys.add(lp.paid_on.slice(0, 7)))
   Object.keys(adByMonth).forEach(m => keys.add(m))
   const months = [...keys].sort().map(m => {
     const mo = liveOrders.filter(o => (o.order_date || '').startsWith(m))
-    const orderCount = new Set(mo.map(o => o.invoice_number || o.id)).size
-    const revenue = mo.reduce((s, o) => s + netOf(o), 0)
+    const sold = soldOrders.filter(o => (o.order_date || '').startsWith(m))
+    const orderCount = new Set(sold.map(o => o.invoice_number || o.id)).size
+    const revenue = sold.reduce((s, o) => s + netOf(o), 0)
     const cogs = mo.reduce((s, o) => s + costOfRow(o, costOf), 0)
     const row = zeroRow()
     row.cos = cogs
@@ -257,7 +263,7 @@ export function computeSummary(data, opening = getOpening(), rate = 15.42) {
   // Advertising, split by sales channel — orders and revenue come straight from the
   // orders; ad spend can't be attributed per channel, so it sits only in the total.
   const chan = {}
-  liveOrders.forEach(o => {
+  soldOrders.forEach(o => {
     const name = (o.channel || 'Other').trim() || 'Other'
     if (!chan[name]) chan[name] = { channel: name, invoices: new Set(), revenue: 0 }
     chan[name].invoices.add(o.invoice_number || o.id)

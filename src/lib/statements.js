@@ -16,7 +16,7 @@
 //
 // Balance Sheet — see lib/balanceSheet.js; its profit and ad money come from here.
 
-import { netOf, isRevenue, costOfRow } from './money'
+import { netOf, isRevenue, isReturned, costOfRow } from './money'
 import { buildLedger, isTopup, topupInfo } from './adLedger'
 import { SHEET_GROUPS, sheetGroupOf, MARKETING_CATS } from './costCategories'
 import { dollarUses } from './dollars'
@@ -27,8 +27,7 @@ const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 const sum = (rows, f) => rows.reduce((s, x) => s + num(f(x)), 0)
 const groupLabel = Object.fromEntries(SHEET_GROUPS.map(g => [g.key, g.label]))
 
-/** A returned order: cancelled after a refund was given. */
-export const isReturned = o => !!o && o.status === 'cancelled' && num(o.refund_amount) > 0
+export { isReturned }
 
 /** Does a date (or a 'YYYY-MM' month) fall in the period ('all', 'YYYY' or 'YYYY-MM')? */
 export const inPeriodOf = (period, date) => period === 'all' || String(date || '').startsWith(period)

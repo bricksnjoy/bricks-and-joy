@@ -35,7 +35,7 @@
 // Dates are 'YYYY-MM-DD' strings, with the arithmetic from salesReport.js.
 
 import { addDays, daysBetween, startOfMonth, endOfMonth, addMonths, isISODate } from './salesReport'
-import { netOf } from './money'
+import { netOf, isChargeLine } from './money'
 
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 const normName = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim()
@@ -91,7 +91,7 @@ export const avgIndex = (a, b, idx) => {
   return days > 0 ? sumIndex(a, b, idx) / days : 1
 }
 
-const isChargeOf = byName => o => !o.product_id && !byName.has(normName(o.product_name))
+const isChargeOf = byName => o => isChargeLine(o) && !byName.has(normName(o.product_name))
 
 /**
  * Which toy an order line is for: by id, or by name for lines typed by hand.
@@ -150,7 +150,7 @@ export function recentWeeks(orders, products, today, n = 8) {
  */
 export function monthlyHistory(orders, products, today) {
   const byName = new Set(products.map(p => normName(p.name)))
-  const isCharge = o => !o.product_id && !byName.has(normName(o.product_name))
+  const isCharge = isChargeOf(byName)
   const by = {}
   let first = null
   for (const o of orders) {

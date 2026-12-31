@@ -1919,9 +1919,20 @@ create trigger products_first_cost_extras before insert or update of cost_price 
   for each row execute function products_first_cost_extras();
 
 -- A new sale records the share for the batch it came from.
+-- A line changed to another toy takes that toy's cost, instead of keeping the
+-- cost of the one it replaced. (A closed month keeps the cost it was closed with.)
 create or replace function orders_record_unit_cost() returns trigger
 language plpgsql as $$
 begin
+  if tg_op = 'UPDATE' then
+    -- Its product was deleted. A line with no cost recorded reads as an extra
+    -- cost (delivery, gift wrap), and this one is still a toy.
+    if new.product_id is null and old.product_id is not null and new.unit_cost is null then new.unit_cost := 0; end if;
+    if new.product_id is not distinct from old.product_id or old.order_date <= books_locked_through() then
+      return new;
+    end if;
+    if new.product_id is not null then new.unit_cost := null; end if;
+  end if;
   if new.product_id is not null then
     new.extra_cost := batch_share_for(new.product_id, new.order_date);
     if new.unit_cost is null then
@@ -1930,6 +1941,22 @@ begin
   end if;
   return new;
 end $$;
+
+drop trigger if exists orders_unit_cost on orders;
+create trigger orders_unit_cost before insert or update of product_id on orders
+  for each row execute function orders_record_unit_cost();
+
+-- Old sales with no cost of their own are costed at what the product costs
+-- today. Deleting the product would lose that, so they take it with them.
+create or replace function products_leave_cost() returns trigger
+language plpgsql as $$
+begin
+  update orders set unit_cost = old.cost_price where product_id = old.id and unit_cost is null;
+  return old;
+end $$;
+drop trigger if exists products_leave_cost on products;
+create trigger products_leave_cost before delete on products
+  for each row execute function products_leave_cost();
 
 -- Once: share out the charges already on every batch.
 do $$

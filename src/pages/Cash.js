@@ -67,7 +67,7 @@ export default function Cash() {
     const borrowed = loans.reduce((s, l) => s + num(l.amount), 0)
     const repaid = loanPays.reduce((s, p) => s + num(p.amount), 0)
     const lastCount = moves.filter(m => m.kind === 'count')
-      .sort((a, b) => String(b.occurred_on).localeCompare(String(a.occurred_on)))[0] || null
+      .sort((a, b) => String(b.occurred_on).localeCompare(String(a.occurred_on)) || String(b.created_at).localeCompare(String(a.created_at)))[0] || null
     return {
       sales, salesCount: salesRows.length, costs, costCount: costRows.length,
       banked, adjust, lastCount, borrowed, repaid,
@@ -147,9 +147,13 @@ export default function Cash() {
 
   async function del(m) {
     if (!window.confirm(`Delete this ${m.kind} entry?`)) return
-    await supabase.from('cash_movements').delete().eq('id', m.id)
+    const { error } = await supabase.from('cash_movements').delete().eq('id', m.id)
+    if (error) { toast.error('Not deleted: ' + error.message); return }
     toast.success('Deleted'); load()
   }
+
+  // How a count's correction is known again, so it is offered only once
+  const correctionNote = m => `Correction after the count on ${m.occurred_on}`
 
   // Turn a count's shortfall into a correction, so the expected figure matches
   // what is really there instead of drifting further each month.
@@ -159,7 +163,7 @@ export default function Cash() {
     if (!window.confirm(`Record a correction of ${money(v)} so the expected cash matches the ${money(m.amount)} you counted on ${m.occurred_on}?`)) return
     const { error } = await supabase.from('cash_movements').insert({
       kind: 'adjustment', amount: v, occurred_on: m.occurred_on,
-      note: `Correction after the count on ${m.occurred_on}`,
+      note: correctionNote(m),
     })
     if (error) { toast.error('Failed: ' + error.message); return }
     toast.success('Correction recorded'); load()
@@ -169,6 +173,7 @@ export default function Cash() {
 
   const lc = position.lastCount
   const drift = lc ? num(lc.variance) : 0
+  const corrected = !!lc && moves.some(m => m.kind === 'adjustment' && m.note === correctionNote(lc) && String(m.created_at) > String(lc.created_at))
 
   return (
     <div>
@@ -224,8 +229,9 @@ export default function Cash() {
                 {drift > 0 && ' — usually a cash sale recorded twice, or money put in from elsewhere'}
               </div>
             </div>
-            {Math.abs(drift) >= 0.01 && (
-              <Button size="sm" variant="ghost" onClick={() => applyVariance(lc)}>Record the difference</Button>
+            {Math.abs(drift) >= 0.01 && (corrected
+              ? <span style={{ fontSize: 12, fontWeight: 700, color: '#1D9E75' }}>Difference recorded</span>
+              : <Button size="sm" variant="ghost" onClick={() => applyVariance(lc)}>Record the difference</Button>
             )}
           </div>
         </Card>

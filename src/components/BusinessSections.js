@@ -4,6 +4,7 @@ import { TrendingUp, Wallet, Boxes, Package, CheckCircle2, XCircle, Download, Me
 import { supabase } from '../lib/supabase'
 import { logAudit } from '../lib/audit'
 import { blockedByLock } from '../lib/periodLock'
+import { localToday } from '../lib/dates'
 import { COST_CATEGORY_NAMES, SHEET_GROUPS } from '../lib/costCategories'
 import { loadBusinessData, computeBusiness, computeSummary, exportBusinessExcel, exportBusinessSummary, monthLabel, num, getOpening, setOpening } from '../lib/business'
 
@@ -152,7 +153,7 @@ function SavedSnapshots({ months, columns, show = money, usdView = false, rate =
 
   async function saveToday() {
     if (!months.length) return
-    const today = new Date().toISOString().slice(0, 10)
+    const today = localToday()
     const title = window.prompt('Name this snapshot', `Month by month, as of ${dayText(today)}`)
     if (!title) return
     setBusy(true); setErr('')

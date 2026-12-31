@@ -89,7 +89,8 @@ export default function Vendors() {
 
   async function del(id) {
     if (!window.confirm('Delete this vendor?')) return
-    await supabase.from('suppliers').delete().eq('id', id)
+    const { error } = await supabase.from('suppliers').delete().eq('id', id)
+    if (error) { toast.error('Not deleted: ' + error.message); return }
     toast.success('Deleted'); load()
   }
 

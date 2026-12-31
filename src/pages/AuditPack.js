@@ -17,7 +17,7 @@ import { FileDown, Download, AlertTriangle, CheckCircle2, RefreshCw, Pencil, Che
 import { supabase } from '../lib/supabase'
 import { Spinner, Modal, Button, useToast, Toasts } from '../components/UI'
 import { getSettings } from '../lib/settings'
-import { localToday } from '../lib/dates'
+import { localToday, toLocalISO } from '../lib/dates'
 import { getLock } from '../lib/periodLock'
 import { readLocalSettled } from '../lib/reconStore'
 import { netOf } from '../lib/money'
@@ -393,7 +393,7 @@ function exportExcel(pack, data, suppliers, info) {
   sheet(salesSchedule(pack).map(o => ({
     Date: o.order_date, Invoice: o.invoice_number || '', Customer: o.customer_name || '', Item: o.product_name || '',
     Qty: Number(o.qty) || 0, 'Unit price': r2(o.unit_price), Discount: r2(o.discount), 'Net (MVR)': r2(netOf(o)),
-    Status: o.status, Payment: o.payment_status || '', 'Paid on': String(o.paid_at || '').slice(0, 10), Method: o.payment_method || '',
+    Status: o.status, Payment: o.payment_status || '', 'Paid on': o.paid_at ? toLocalISO(o.paid_at) : '', Method: o.payment_method || '',
     Returned: o.status === 'cancelled' ? 'Yes' : '',
   })), `Sales ${y1}`, 'No sales')
 

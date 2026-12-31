@@ -18,6 +18,7 @@ import { groupAdjacent, familyRuns, sizeOf, splitName } from '../lib/variants'
 import { loadCategories, ensureCategory } from '../lib/categories'
 import { suggestCategory } from '../lib/shopCategories'
 import { adjustStock } from '../lib/stock'
+import { newInvoiceNo, freeInvoiceNo } from '../lib/invoiceNo'
 import { loadLocations, cleanSplit, DEFAULT_LOCATIONS } from '../lib/stockLocations'
 import ProductForm from '../components/ProductForm'
 
@@ -141,7 +142,8 @@ export default function Inventory() {
   }
 
   async function toggleDiscontinued(product) {
-    await supabase.from('products').update({ discontinued: !product.discontinued }).eq('id', product.id)
+    const { error } = await supabase.from('products').update({ discontinued: !product.discontinued }).eq('id', product.id)
+    if (error) { toast.error('Not changed: ' + error.message); return }
     toast.success(product.discontinued ? `${product.name} marked active` : `${product.name} marked discontinued`)
     load()
   }
@@ -158,7 +160,9 @@ export default function Inventory() {
     setLabelQty(1)
     if (!p.barcode) {
       const bc = genBarcode(p.name, p.id)
-      supabase.from('products').update({ barcode: bc }).eq('id', p.id).then(() => {
+      supabase.from('products').update({ barcode: bc }).eq('id', p.id).then(({ error }) => {
+        // A label nobody can scan later is worse than none
+        if (error) { toast.error('Its barcode was not saved: ' + error.message); return }
         setBarcodeModal({ ...p, barcode: bc })
         load()
       })
@@ -270,7 +274,7 @@ export default function Inventory() {
       const retry = await run(); data = retry.data; error = retry.error
     }
     setCustSaving(false)
-    if (error || !data) { toast.error('Failed to add customer'); return }
+    if (error || !data) { toast.error('Failed to add customer' + (error ? ': ' + error.message : '')); return }
     setCustomers(prev => [...prev, { id: data.id, name: data.name, phone: data.phone }].sort((a, b) => (a.name || '').localeCompare(b.name || '')))
     setOrderForm(p => ({ ...p, customer_id: data.id, customer_name: data.name || '' }))
     setCustModal(false)
@@ -303,7 +307,7 @@ export default function Inventory() {
       stock_deducted: true,
       order_date: localToday(),
       payment_status: orderForm.payment_status,
-      invoice_number: `INV-${Date.now().toString().slice(-6)}`,
+      invoice_number: await freeInvoiceNo(newInvoiceNo()),
       product_id: p.id,
       product_name: p.name,
       qty,
@@ -323,10 +327,21 @@ export default function Inventory() {
     load()
   }
 
+  // Old orders keep the toy's name and cost once it is deleted, but lose the link:
+  // its sales history, and its stock coming back from a return or a cancelled order
+  async function deleteQuestion(ids, question) {
+    const { data } = await supabase.from('orders').select('product_id').in('product_id', ids)
+    const sold = new Set((data || []).map(r => r.product_id)).size
+    if (!sold) return question
+    const [has, it] = ids.length === 1 ? ['This toy has', 'it'] : [`${sold} of these ${sold === 1 ? 'has' : 'have'}`, 'them']
+    return `${question}\n\n${has} past orders. Marking ${it} discontinued hides ${it} from the shop and keeps the sales history. Deleting can't be undone.\n\nDelete anyway?`
+  }
+
   async function del(id) {
-    if (!window.confirm('Delete this product?')) return
+    if (!window.confirm(await deleteQuestion([id], 'Delete this product?'))) return
     const prod = products.find(p => p.id === id)
-    await supabase.from('products').delete().eq('id', id)
+    const { error } = await supabase.from('products').delete().eq('id', id)
+    if (error) { toast.error('Not deleted: ' + error.message); return }
     logAudit('delete', 'product', prod?.name || id, { stock: prod?.stock_qty })
     toast.success('Deleted'); load()
   }
@@ -614,15 +629,17 @@ export default function Inventory() {
 
   async function bulkDelete() {
     if (!selected.size) return
-    if (!window.confirm(`Delete ${selected.size} product(s)?`)) return
-    for (const id of selected) { await supabase.from('products').delete().eq('id', id) }
+    if (!window.confirm(await deleteQuestion([...selected], `Delete ${selected.size} product(s)?`))) return
+    const { error } = await supabase.from('products').delete().in('id', [...selected])
+    if (error) { toast.error('Not deleted: ' + error.message); return }
     toast.success(`Deleted ${selected.size} product(s)`)
     setSelected(new Set()); setSelectMode(false); load()
   }
 
   async function bulkRetire() {
     if (!selected.size) return
-    for (const id of selected) { await supabase.from('products').update({ discontinued: true }).eq('id', id) }
+    const { error } = await supabase.from('products').update({ discontinued: true }).in('id', [...selected])
+    if (error) { toast.error('Not changed: ' + error.message); return }
     toast.success(`Retired ${selected.size} product(s)`)
     setSelected(new Set()); setSelectMode(false); load()
   }
@@ -1313,6 +1330,7 @@ function ProductGrid({ products, onView, onEdit, onBarcode, onDelete, onToggle, 
         /* slide-out kebab */
         .kebab-wrap { position:absolute; top:12px; right:12px; display:flex; align-items:center; gap:7px; opacity:0; transition: opacity 0.2s; }
         .prod-card:hover .kebab-wrap, .kebab-wrap.pinned { opacity:1; }
+        @media (hover: none) { .kebab-wrap { opacity:1; } }     /* a phone has no hover to show it */
         .kebab-tray { display:flex; align-items:center; gap:7px; max-width:0; opacity:0; overflow:hidden; transition: max-width 0.32s cubic-bezier(.2,.7,.3,1), opacity 0.22s; }
         .kebab-tray.open { max-width:160px; opacity:1; }
         .prod-act {

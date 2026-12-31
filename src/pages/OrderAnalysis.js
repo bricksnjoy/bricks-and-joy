@@ -332,7 +332,8 @@ export default function OrderAnalysis() {
           }
           return it
         })
-        keptChanged.forEach(([iid, nc]) => supabase.from('order_analysis_items').update({ unit_cost: nc }).eq('id', iid))
+        const savePrices = list => Promise.all(list.map(([iid, nc]) => supabase.from('order_analysis_items').update({ unit_cost: nc }).eq('id', iid).then(r => r)))
+        await savePrices(keptChanged)
         const ids = [...new Set(list.filter(i => !kept.has(i.id)).map(i => i.supplier_product_id).filter(Boolean))]
         if (ids.length) {
           // Pull the dollar cost too so a USD-priced product uses THIS draft's rate,
@@ -360,7 +361,7 @@ export default function OrderAnalysis() {
             return it
           })
           // Persist the reconciled costs (best-effort — display already reflects them).
-          changed.forEach(([iid, nc]) => supabase.from('order_analysis_items').update({ unit_cost: nc }).eq('id', iid))
+          await savePrices(changed)
         }
       }
     } catch { /* the reconcile is best-effort; never block showing the analysis */ }
@@ -556,9 +557,10 @@ export default function OrderAnalysis() {
         for (const it of (cur || [])) {
           if (it.cost_override || it.supplier_product_id) continue
           const usd = num(it.unit_cost) / oldRate
-          await supabase.from('order_analysis_items').update({
+          const { error: lineErr } = await supabase.from('order_analysis_items').update({
             unit_usd: Math.round(usd * 10000) / 10000, cost_override: true, unit_cost: Math.round(usd * newRate * 100) / 100,
           }).eq('id', it.id)
+          if (lineErr) { toast.error('Not every price was changed: ' + lineErr.message); break }
         }
       }
       await loadItems(id)
@@ -717,7 +719,8 @@ export default function OrderAnalysis() {
   async function clearItems() {
     if (!items.length || isConverted) return
     if (!window.confirm(`Remove all ${items.length} products from this analysis?`)) return
-    await supabase.from('order_analysis_items').delete().eq('analysis_id', open.id)
+    const { error } = await supabase.from('order_analysis_items').delete().eq('analysis_id', open.id)
+    if (error) { toast.error('Not removed: ' + error.message); return }
     setItems([])
     setSelected(new Set())
     toast.success('Cleared')
@@ -859,7 +862,7 @@ export default function OrderAnalysis() {
 
     // Each vendor becomes its own batch order — separate batch number, separate
     // invoice, arrives on its own.
-    const batchIds = [], batchNos = []
+    const batchIds = [], batchNos = [], all = []
     for (const [gi, g] of groups.entries()) {
       const batchId = (window.crypto?.randomUUID?.() || `b${Date.now()}${Math.random().toString(36).slice(2, 8)}`)
       const batchNo = numbers[gi]
@@ -897,17 +900,26 @@ export default function OrderAnalysis() {
           }
         }).filter(Boolean)
 
-      const { error } = await insertStrip('purchase_orders', [...records, ...costRecords])
-      if (error) { setSaving(false); toast.error(`Failed on ${g.label}: ${error.message}`); return }
+      all.push(...records, ...costRecords)
       batchIds.push(batchId); batchNos.push(batchNo)
-      logAudit('create', 'purchase_order', `${batchNo} — ${g.label} from analysis "${open.name}" (${g.rows.length} items)`, { total: g.totals.landed })
     }
+    // Every vendor's order goes in together: all of them are made, or none.
+    const { error } = await insertStrip('purchase_orders', all)
+    if (error) { setSaving(false); toast.error('No order was made: ' + error.message); return }
 
     const patch = {
       status: 'converted', batch_id: batchIds.join(','), batch_no: batchNos.join(', '),
       converted_at: new Date().toISOString(),
     }
-    await supabase.from('order_analyses').update(patch).eq('id', open.id)
+    // Marked only if nobody has done it meanwhile, or the same order exists twice
+    const { data: marked, error: markErr } = await supabase.from('order_analyses').update(patch).eq('id', open.id).neq('status', 'converted').select('id')
+    if (markErr || !marked?.length) {
+      await supabase.from('purchase_orders').delete().in('batch_id', batchIds)
+      setSaving(false)
+      toast.error(markErr ? 'No order was made: ' + markErr.message : 'This analysis is already a batch order. Somebody else has just made it.')
+      load(); return
+    }
+    for (const [gi, g] of groups.entries()) logAudit('create', 'purchase_order', `${batchNos[gi]} — ${g.label} from analysis "${open.name}" (${g.rows.length} items)`, { total: g.totals.landed })
     setAnalyses(prev => prev.map(a => (a.id === open.id ? { ...a, ...patch } : a)))
     // From here on the analysis and its orders are kept the same; this first
     // pull ties each extra cost to the cost line it became.

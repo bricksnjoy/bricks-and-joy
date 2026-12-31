@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { localToday, toLocalISO } from '../lib/dates'
+import { localToday, toLocalISO, monthBefore } from '../lib/dates'
 import { byDelivery } from '../lib/orderDates'
 import { StockBadge, StatusBadge, Spinner } from '../components/UI'
 import {
@@ -12,6 +12,7 @@ import {
 import { actionItems, generateInsights, restockPredictions } from '../lib/insights'
 import { loyaltyProfile } from '../lib/loyalty'
 import { netOf, isRevenue } from '../lib/money'
+import { profitTables, profitFor } from '../lib/netProfit'
 
 const AVATAR_COLORS = ['#7F77DD','#1D9E75','#FFA500','#378ADD','#E24B4A','#0F6E56']
 
@@ -196,13 +197,14 @@ export default function Dashboard() {
 
   async function loadDashboard() {
     setLoading(true)
-    const [products, orders, customers, expenses, restockPlan] = await Promise.all([
+    const [products, orders, customers, expenses, restockPlan, books] = await Promise.all([
       supabase.from('products').select('*'),
       supabase.from('orders').select('*').order('created_at', { ascending: false }),
       supabase.from('customers').select('*').order('created_at', { ascending: false }),
-      supabase.from('expenses').select('amount, category, expense_date'),
+      supabase.from('expenses').select('*'),
       // The Restock Planner's alert settings: after how long, and what is snoozed
       supabase.from('app_settings').select('value').eq('key', 'restock_plan').maybeSingle(),
+      profitTables(),
     ])
     const prods = products.data || []
     const ords = orders.data || []
@@ -211,17 +213,12 @@ export default function Dashboard() {
     // Count revenue for all paid orders (even if not yet delivered) + all delivered orders
     const revenueOrders = ords.filter(isRevenue)
     const revenue = revenueOrders.reduce((s, o) => s + netOf(o), 0)
-    const cogs = delivered.reduce((s, o) => {
-      const p = prods.find(p => p.id === o.product_id)
-      return s + (p ? (Number(o.qty) || 0) * Number(p.cost_price || 0) : 0)
-    }, 0)
-    const totalExp = (expenses.data || []).reduce((s, e) => s + Number(e.amount || 0), 0)
-    const netProfit = revenue - cogs - totalExp
+    // The same figure Financial Reports shows for all time
+    const { netProfit } = profitFor({ orders: ords, products: prods, expenses: expenses.data || [] }, books)('all')
 
     const todayStr = localToday()
     const thisMonthStr = todayStr.slice(0, 7)
-    const lastMonthDate = new Date(); lastMonthDate.setMonth(lastMonthDate.getMonth() - 1)
-    const lastMonthStr = `${lastMonthDate.getFullYear()}-${String(lastMonthDate.getMonth() + 1).padStart(2, '0')}`
+    const lastMonthStr = monthBefore(thisMonthStr)
     const todaySales = revenueOrders.filter(o => o.order_date === todayStr).reduce((s, o) => s + netOf(o), 0)
     const thisMonthSales = revenueOrders.filter(o => o.order_date?.startsWith(thisMonthStr)).reduce((s, o) => s + netOf(o), 0)
     const lastMonthSales = revenueOrders.filter(o => o.order_date?.startsWith(lastMonthStr)).reduce((s, o) => s + netOf(o), 0)
@@ -238,7 +235,7 @@ export default function Dashboard() {
       revByDay[k].orders += 1
     })
     const custByDay = {}
-    custs.forEach(c => { const k = (c.created_at || '').slice(0, 10); if (k) custByDay[k] = (custByDay[k] || 0) + 1 })
+    custs.forEach(c => { const k = c.created_at ? toLocalISO(c.created_at) : ''; if (k) custByDay[k] = (custByDay[k] || 0) + 1 })
     const dayRows = []
     for (let i = 364; i >= 0; i--) {
       const dt = new Date(); dt.setHours(0, 0, 0, 0); dt.setDate(dt.getDate() - i)
@@ -267,7 +264,7 @@ export default function Dashboard() {
     setBestSellers(sellers)
 
     // New customers last 30 days
-    const newCusts = custs.filter(c => c.created_at && c.created_at.split('T')[0] >= since30Str)
+    const newCusts = custs.filter(c => c.created_at && toLocalISO(c.created_at) >= since30Str)
     setNewCustomers30(newCusts)
 
     // Action center + AI insights + restock predictions

@@ -243,7 +243,7 @@ export default function PurchaseOrders() {
         newItems[idx] = { ...newItems[idx], product_id: value, product_name: cp?.product_name || '', unit_cost: cp?.cost_price || 0, current_stock: '—', image_url: cp?.image_url || '' }
       } else {
         const p = products.find(p => p.id === value)
-        newItems[idx] = { ...newItems[idx], product_id: value, product_name: p?.name || '', unit_cost: p?.cost_price || 0, current_stock: p?.stock_qty || 0, image_url: p?.image_url || '' }
+        newItems[idx] = { ...newItems[idx], product_id: value, product_name: p?.name || '', unit_cost: p?.cost_price || 0, current_stock: p?.stock_qty || 0, image_url: p?.photo_url || '' }
       }
     } else {
       newItems[idx] = { ...newItems[idx], [key]: value }
@@ -320,7 +320,7 @@ export default function PurchaseOrders() {
 
     const { error } = await insertStrip('purchase_orders', [...records, ...costRecords])
     setSaving(false)
-    if (error) { toast.error('Failed to save'); return }
+    if (error) { toast.error('Failed to save: ' + error.message); return }
     toast.success(`Batch order created! ${validItems.length} item${validItems.length > 1 ? 's' : ''}${costRecords.length ? ` + ${costRecords.length} cost${costRecords.length > 1 ? 's' : ''}` : ''}`)
     setBatchModal(false)
     load()
@@ -332,7 +332,7 @@ export default function PurchaseOrders() {
     const ids = group.rows.map(r => r.id)
     const { data: currentRows, error: fetchErr } = await supabase
       .from('purchase_orders')
-      .select('id, product_id, product_name, qty, unit_cost, total_cost, image_url, cost_type, stock_added')
+      .select('id, product_id, product_name, qty, unit_cost, total_cost, image_url, sell_price, cost_type, stock_added')
       .in('id', ids)
     if (fetchErr) { toast.error('Failed to load order lines'); return 0 }
 
@@ -341,80 +341,91 @@ export default function PurchaseOrders() {
 
     let synced = 0
     for (const row of productRows) {
-      let ok = false
-      // Unit cost, falling back to total ÷ qty if unit_cost wasn't stored
-      const unitCost = Number(row.unit_cost) > 0
-        ? Number(row.unit_cost)
-        : (Number(row.qty) > 0 ? Number(row.total_cost || 0) / Number(row.qty) : 0)
-      if (row.product_id) {
-        // One statement in the database. Receiving a shipment while somebody
-        // dispatches an order is the same race as two dispatches at once.
-        const moved = await adjustStock(row.product_id, Number(row.qty))
-        if (moved) {
-          toast.success(`${moved.name}: +${row.qty} units in stock`)
-          ok = true
-        }
-      }
-      if (!ok && row.product_name) {
-        const { data: found } = await supabase.from('products').select('id, stock_qty, name, cost_price').ilike('name', row.product_name).limit(1)
-        const existing = found?.[0]
-        if (existing) {
-          await adjustStock(existing.id, Number(row.qty))
-          // Record cost from this purchase if not already set. Stock moved above,
-          // in its own statement; this is only the price, and only when there is
-          // one to write — an empty update is a round trip that changes nothing.
-          if ((!existing.cost_price || Number(existing.cost_price) === 0) && unitCost > 0) {
-            await supabase.from('products').update({ cost_price: unitCost }).eq('id', existing.id)
-          }
-          toast.success(`${existing.name}: +${row.qty} added to stock`)
-          ok = true
-        } else {
-          // Pull extra details from matching catalog item if we have it
-          const cat = supplierCatalog.find(c => c.product_name?.toLowerCase() === row.product_name?.toLowerCase())
-          const cost = unitCost || Number(cat?.cost_price) || 0
-          const insertPayload = {
-            name: row.product_name,
-            category: cat?.category || 'Building & Blocks',
-            age_range: cat?.age_range || 'All ages',
-            brand: cat?.brand || null,
-            pieces: cat?.pieces ?? null,
-            sizes: cat?.sizes || null,
-            weight: cat?.weight || null,
-            dimensions: cat?.dimensions || null,
-            description: cat?.description || null,
-            tags: cat?.tags || null,
-            stock_qty: Number(row.qty),
-            low_stock_threshold: 1,
-            cost_price: cost,
-            sell_price: Number(row.sell_price) > 0 ? Number(row.sell_price) : (cat?.sell_price || parseFloat((cost * 1.3).toFixed(2))),
-            sku: cat?.sku || null,
-            barcode: cat?.barcode || null,
-            photo_url: row.image_url || cat?.image_url || null,
-            // Every photo the catalog has for it, main one first.
-            images: (() => {
-              const main = row.image_url || cat?.image_url
-              const all = [main, ...(Array.isArray(cat?.images) ? cat.images : [])].filter(Boolean)
-              return all.length ? [...new Set(all)] : null
-            })(),
-          }
-          let { error: insErr } = await supabase.from('products').insert(insertPayload)
-          // Drop columns the products table may not have yet, then retry
-          while (insErr && /column .* does not exist|could not find/i.test(insErr.message || '')) {
-            const col = (insErr.message.match(/column "?([a-z_]+)"?/i) || [])[1]
-            if (!col || !(col in insertPayload)) break
-            delete insertPayload[col]
-            const retry = await supabase.from('products').insert(insertPayload); insErr = retry.error
-          }
-          if (insErr) { toast.error(`Could not add ${row.product_name}: ${insErr.message}`) }
-          else { toast.success(`${row.product_name}: created in inventory`); ok = true }
-        }
-      }
-      if (ok) {
-        await supabase.from('purchase_orders').update({ stock_added: true }).eq('id', row.id)
-        synced++
-      }
+      // Marked first, and only by whoever finds it still unmarked: a second press,
+      // or a second person, can't add the same toys twice. Taken back if it fails.
+      const claim = supabase.from('purchase_orders').update({ stock_added: true }).eq('id', row.id)
+      const { data: mine, error: claimErr } = await (row.stock_added == null ? claim.is('stock_added', null) : claim.eq('stock_added', false)).select('id')
+      if (claimErr) { toast.error(`${row.product_name}: not added to stock. ${claimErr.message}`); continue }
+      if (!mine?.length) continue
+      if (await addLineToStock(row)) synced++
+      else await supabase.from('purchase_orders').update({ stock_added: false }).eq('id', row.id)
     }
     return synced
+  }
+
+  // One received line into inventory: onto the product it names, else a new product
+  async function addLineToStock(row) {
+    // Unit cost, falling back to total ÷ qty if unit_cost wasn't stored
+    const unitCost = Number(row.unit_cost) > 0
+      ? Number(row.unit_cost)
+      : (Number(row.qty) > 0 ? Number(row.total_cost || 0) / Number(row.qty) : 0)
+    const COLS = 'id, name, cost_price'
+    let existing = null, readErr = null
+    if (row.product_id) {
+      const r = await supabase.from('products').select(COLS).eq('id', row.product_id).maybeSingle()
+      existing = r.data; readErr = r.error
+    }
+    if (!existing && !readErr && row.product_name) {
+      const r = await supabase.from('products').select(COLS).ilike('name', row.product_name).limit(1)
+      existing = r.data?.[0] || null; readErr = r.error
+    }
+    // Not knowing whether we have it is no reason to make it a second time
+    if (readErr) { toast.error(`${row.product_name}: not added to stock. ${readErr.message}`); return false }
+    if (existing) {
+      // One statement in the database. Receiving a shipment while somebody
+      // dispatches an order is the same race as two dispatches at once.
+      const moved = await adjustStock(existing.id, Number(row.qty))
+      if (!moved) return false
+      // Record cost from this purchase if not already set. Stock moved above,
+      // in its own statement; this is only the price, and only when there is
+      // one to write — an empty update is a round trip that changes nothing.
+      if (!(Number(existing.cost_price) > 0) && unitCost > 0) {
+        const { error } = await supabase.from('products').update({ cost_price: unitCost }).eq('id', existing.id)
+        if (error) toast.error(`${existing.name}: its cost price was not saved. ${error.message}`)
+      }
+      toast.success(`${existing.name}: +${row.qty} added to stock`)
+      return true
+    }
+    if (!row.product_name) return false
+    // Pull extra details from matching catalog item if we have it
+    const cat = supplierCatalog.find(c => c.product_name?.toLowerCase() === row.product_name?.toLowerCase())
+    const cost = unitCost || Number(cat?.cost_price) || 0
+    const insertPayload = {
+      name: row.product_name,
+      category: cat?.category || 'Building & Blocks',
+      age_range: cat?.age_range || 'All ages',
+      brand: cat?.brand || null,
+      pieces: cat?.pieces ?? null,
+      sizes: cat?.sizes || null,
+      weight: cat?.weight || null,
+      dimensions: cat?.dimensions || null,
+      description: cat?.description || null,
+      tags: cat?.tags || null,
+      stock_qty: Number(row.qty),
+      low_stock_threshold: 1,
+      cost_price: cost,
+      sell_price: Number(row.sell_price) > 0 ? Number(row.sell_price) : (cat?.sell_price || parseFloat((cost * 1.3).toFixed(2))),
+      sku: cat?.sku || null,
+      barcode: cat?.barcode || null,
+      photo_url: row.image_url || cat?.image_url || null,
+      // Every photo the catalog has for it, main one first.
+      images: (() => {
+        const main = row.image_url || cat?.image_url
+        const all = [main, ...(Array.isArray(cat?.images) ? cat.images : [])].filter(Boolean)
+        return all.length ? [...new Set(all)] : null
+      })(),
+    }
+    let { error: insErr } = await supabase.from('products').insert(insertPayload)
+    // Drop columns the products table may not have yet, then retry
+    while (insErr && /column .* does not exist|could not find/i.test(insErr.message || '')) {
+      const col = (insErr.message.match(/column "?([a-z_]+)"?/i) || [])[1]
+      if (!col || !(col in insertPayload)) break
+      delete insertPayload[col]
+      const retry = await supabase.from('products').insert(insertPayload); insErr = retry.error
+    }
+    if (insErr) { toast.error(`Could not add ${row.product_name}: ${insErr.message}`); return false }
+    toast.success(`${row.product_name}: created in inventory`)
+    return true
   }
 
   async function updateBatchStatus(group, newStatus) {
@@ -422,7 +433,7 @@ export default function PurchaseOrders() {
     // The day a batch arrives, so the Restock Planner can learn each supplier's lead time
     const patch = newStatus === 'received' ? { status: newStatus, received_at: new Date().toISOString() } : { status: newStatus, received_at: null }
     const { error: statusErr } = await supabase.from('purchase_orders').update(patch).in('id', ids)
-    if (statusErr) { toast.error('Failed to update status'); return }
+    if (statusErr) { toast.error('The status was not changed: ' + statusErr.message); return false }
 
     if (newStatus === 'received') {
       await syncGroupToStock(group)
@@ -431,6 +442,7 @@ export default function PurchaseOrders() {
     }
     logAudit(newStatus === 'received' ? 'stock' : 'update', 'purchase_order', `${group.batchLabel || group.rows[0]?.supplier_name || ''} (${group.rows.length} items)`, { status: newStatus, total: group.total })
     load()
+    return true
   }
 
   async function manualSyncStock(group) {
@@ -439,8 +451,15 @@ export default function PurchaseOrders() {
   }
 
   async function delGroup(group) {
-    if (!window.confirm('Delete this order? This will delete all line items including fees.')) return
-    await supabase.from('purchase_orders').delete().in('id', group.rows.map(r => r.id))
+    const ids = group.rows.map(r => r.id)
+    const paid = payments.filter(p => ids.includes(p.purchase_order_id))
+    const inStock = group.rows.filter(r => r.stock_added && r.cost_type !== 'extra').reduce((s, r) => s + (parseInt(r.qty) || 0), 0)
+    if (!window.confirm(['Delete this order? This will delete all line items including fees.',
+      paid.length && `Its ${paid.length === 1 ? 'payment' : `${paid.length} payments`} of MVR ${paidForGroup(group).toFixed(2)} will be deleted from your books too.`,
+      inStock && `The ${inStock} item${inStock === 1 ? '' : 's'} it added to stock stay in Inventory. Change them there if they never came.`,
+    ].filter(Boolean).join('\n\n'))) return
+    const { error } = await supabase.from('purchase_orders').delete().in('id', ids)
+    if (error) { toast.error('Not deleted: ' + error.message); return }
     logAudit('delete', 'purchase_order', `${group.batchLabel || group.rows[0]?.supplier_name || ''} (${group.rows.length} items)`, { total: group.total })
     toast.success('Order deleted')
     load()
@@ -463,9 +482,9 @@ export default function PurchaseOrders() {
   async function markAllReceived() {
     if (!window.confirm('Mark all pending orders as received? This will update stock.')) return
     for (const g of poGroups.filter(g => g.rows[0]?.status === 'pending' || g.rows[0]?.status === 'ordered')) {
-      await updateBatchStatus(g, 'received')
+      if (!await updateBatchStatus(g, 'received')) return
     }
-    toast.success('All orders received and stock updated')
+    toast.success('All orders marked as received')
   }
 
   async function saveSupplier() {
@@ -473,7 +492,7 @@ export default function PurchaseOrders() {
     setSaving(true)
     const { error } = await supabase.from('suppliers').insert(supplierForm)
     setSaving(false)
-    if (error) { toast.error('Failed to save supplier'); return }
+    if (error) { toast.error('Failed to save supplier: ' + error.message); return }
     toast.success('Supplier added!')
     setSupplierModal(false)
     setSupplierForm({ name: '', contact_name: '', email: '', phone: '', address: '' })
@@ -525,6 +544,7 @@ export default function PurchaseOrders() {
   }
 
   async function recordPayment() {
+    if (saving) return
     if (!payForm.amount || Number(payForm.amount) <= 0) { toast.error('Enter a valid amount'); return }
     if (await blockedByLock(payForm.payment_date, { action: 'record this payment' })) return
     const refList = (payForm.references || []).map(s => (s || '').trim()).filter(Boolean)
@@ -544,7 +564,9 @@ export default function PurchaseOrders() {
       ...(payForm.slips && payForm.slips.length ? { slips: payForm.slips } : {}),
     }
     // insertStrip drops any columns the table doesn't have yet (slips / batch_no)
+    setSaving(true)
     const { error } = await insertStrip('supplier_payments', row)
+    setSaving(false)
     if (error) { toast.error('Failed to record payment: ' + error.message); return }
     const recorded = parseFloat(payForm.amount)
     logAudit('payment', 'supplier_payment', `MVR ${recorded.toFixed(2)} to ${payModal.supplier_name || 'supplier'}`,
@@ -620,11 +642,16 @@ export default function PurchaseOrders() {
   async function saveEditPayment() {
     if (!editPayModal) return
     if (!editPayForm.amount || Number(editPayForm.amount) <= 0) { toast.error('Enter a valid amount'); return }
+    const was = editPayModal
+    if (Number(was.amount) !== Number(editPayForm.amount) || String(was.payment_date || '').slice(0, 10) !== editPayForm.payment_date) {
+      if (await blockedByLock(was.payment_date, { action: 'change this payment' })) return
+      if (await blockedByLock(editPayForm.payment_date, { action: 'move this payment there' })) return
+    }
     setSaving(true)
 
-    // Add any extra cost lines to this order's batch (same transaction)
+    // Extra cost lines for this order's batch, added once the payment is saved
     const validCosts = (editPayForm.newCosts || []).filter(c => Number(c.amount) > 0)
-    if (validCosts.length > 0) {
+    const addCosts = () => {
       const po = pos.find(o => o.id === editPayModal.purchase_order_id)
       const batchId = po?.batch_id || po?.id || editPayModal.purchase_order_id
       const costRecords = validCosts.map(c => ({
@@ -641,7 +668,7 @@ export default function PurchaseOrders() {
         batch_id: batchId,
         batch_no: po?.batch_no || editPayModal.batch_no || null,
       }))
-      await insertStrip('purchase_orders', costRecords)
+      return insertStrip('purchase_orders', costRecords)
     }
 
     // Update the payment record itself
@@ -669,8 +696,12 @@ export default function PurchaseOrders() {
       delete payload[col]
       res = await supabase.from('supplier_payments').update(payload).eq('id', editPayModal.id)
     }
+    if (res.error) { setSaving(false); toast.error('Failed to update payment: ' + res.error.message); return }
+    logAudit('update', 'supplier_payment', `MVR ${base.amount.toFixed(2)} to ${was.supplier_name || 'supplier'}`,
+      { amount: { from: Number(was.amount), to: base.amount }, payment_date: { from: was.payment_date, to: base.payment_date } })
+    const costs = validCosts.length ? await addCosts() : {}
     setSaving(false)
-    if (res.error) { toast.error('Failed to update payment: ' + res.error.message); return }
+    if (costs.error) { toast.error('The payment is saved, but the extra costs are not: ' + costs.error.message); return }
     toast.success('Payment updated')
     setEditPayModal(null)
     load()
@@ -678,19 +709,24 @@ export default function PurchaseOrders() {
 
   async function deletePaymentRecord(payment) {
     if (!window.confirm('Delete this payment? The order will become payable again.')) return
+    if (await blockedByLock(payment.payment_date, { action: 'delete this payment' })) return
     const { error } = await supabase.from('supplier_payments').delete().eq('id', payment.id)
-    if (error) { toast.error('Failed to delete payment'); return }
+    if (error) { toast.error('Failed to delete payment: ' + error.message); return }
+    logAudit('delete', 'supplier_payment', `MVR ${Number(payment.amount).toFixed(2)} to ${payment.supplier_name || 'supplier'}`, { amount: Number(payment.amount), payment_date: payment.payment_date })
     toast.success('Payment deleted — order is payable again')
     setEditPayModal(null)
     load()
+    return true
   }
 
   // Delete the whole batch's payment transaction (all underlying payment records)
   async function deletePaymentGroup(group) {
     const ids = group.payments.map(p => p.id)
     if (!window.confirm(`Delete this payment of MVR ${group.totalPaid.toFixed(2)}${ids.length > 1 ? ` (${ids.length} records)` : ''}? The order will become payable again.`)) return
+    if (await blockedByLock(group.payments.map(p => p.payment_date).filter(Boolean).sort()[0], { action: 'delete this payment' })) return
     const { error } = await supabase.from('supplier_payments').delete().in('id', ids)
-    if (error) { toast.error('Failed to delete payment'); return }
+    if (error) { toast.error('Failed to delete payment: ' + error.message); return }
+    logAudit('delete', 'supplier_payment', `MVR ${group.totalPaid.toFixed(2)} to ${group.payments[0]?.supplier_name || 'supplier'}`, { amount: group.totalPaid, records: ids.length })
     toast.success('Payment deleted — order is payable again')
     load()
   }
@@ -760,15 +796,21 @@ export default function PurchaseOrders() {
   async function saveEditGroup() {
     if (!editGroupModal) return
     setSaving(true)
-    const { batchId, batchNo, supplier_id, supplier_name, order_date, expected_date, newItems, existingItems, removedIds } = editGroupModal
-    // If the batch is received, its stock is in inventory — qty edits must flow back to stock.
-    const received = (editGroupModal.group.anchor.status || '') === 'received'
+    const { batchId, batchNo, supplier_id, supplier_name, order_date, expected_date, newItems, group } = editGroupModal
+    const status = group.anchor.status || 'pending'
     let stockApplied = 0, stockNet = 0, stockMissed = 0
+    const moveStock = async (it, delta) => {
+      if (!delta) return
+      if (await applyStockDelta(it.product_id, it.product_name, delta)) { stockApplied++; stockNet += delta } else stockMissed++
+    }
+    // The form as it stands after what has been saved so far. If something is
+    // refused it carries on from here, so pressing Save again adds nothing twice.
+    const left = { ...editGroupModal, existingItems: [...editGroupModal.existingItems], extraCosts: [...(editGroupModal.extraCosts || [])] }
+    const stop = message => { toast.error(message); setEditGroupModal(left); setSaving(false); load() }
     // Lines deleted so far in this save, so a payment is never moved onto one.
-    const gone = new Set()
     const removeLines = async ids => {
-      const res = await deleteOrderLines(ids, editGroupModal.group.rows.filter(r => !gone.has(r.id)))
-      ids.forEach(id => gone.add(id))
+      const res = await deleteOrderLines(ids, left.group.rows)
+      if (!res.error) left.group = { ...left.group, rows: left.group.rows.filter(r => !ids.includes(r.id)) }
       return res
     }
 
@@ -779,8 +821,8 @@ export default function PurchaseOrders() {
       product_id: item.product_id?.startsWith('cat:') ? null : (item.product_id || null),
       product_name: item.product_name,
       qty: parseInt(item.qty),
-      unit_cost: parseFloat(item.unit_cost),
-      status: editGroupModal.group.anchor.status || 'pending',
+      unit_cost: parseFloat(item.unit_cost) || 0,
+      status,
       order_date,
       expected_date: expected_date || null,
       image_url: item.image_url || null,
@@ -789,49 +831,48 @@ export default function PurchaseOrders() {
     }))
     if (newRecords.length > 0) {
       const { error } = await insertStrip('purchase_orders', newRecords)
-      if (error) { toast.error('Failed to add items: ' + error.message); setSaving(false); return }
+      if (error) return stop('Failed to add items: ' + error.message)
+      left.newItems = []
     }
 
     // Update quantity and unit cost on existing rows. total_cost is worked out
     // by the database from the two, so it is never written.
-    for (const it of existingItems) {
+    for (const [i, it] of left.existingItems.entries()) {
       const qty = Math.max(1, parseInt(it.qty) || 1)
       const unitCost = Math.round(Number(it.unit_cost || 0) * 100) / 100
       const { error: updErr } = await supabase
         .from('purchase_orders')
         .update({ qty, unit_cost: unitCost })
         .eq('id', it.id)
-      if (updErr) { toast.error(`Could not update ${it.product_name}: ${updErr.message}`); setSaving(false); return }
-      // If this line's stock is in inventory (batch received or already synced),
-      // push the qty correction to stock.
-      if (received || it._stockAdded) {
-        const delta = qty - (parseInt(it._origQty) || 0)
-        if (delta !== 0) { const ok = await applyStockDelta(it.product_id, it.product_name, delta); if (ok) { stockApplied++; stockNet += delta } else { stockMissed++ } }
-      }
+      if (updErr) return stop(`Could not update ${it.product_name}: ${updErr.message}`)
+      left.existingItems[i] = { ...it, qty, _origQty: qty }
+      // If this line's stock is in inventory, push the qty correction to stock.
+      // One not added yet goes in whole, with its new quantity.
+      if (it._stockAdded) await moveStock(it, qty - (parseInt(it._origQty) || 0))
     }
 
     // Remove deleted line items (pull their stock back out if it was in inventory)
-    if (removedIds.length > 0) {
-      const removedRows = editGroupModal.group.rows.filter(r => removedIds.includes(r.id) && r.cost_type !== 'extra' && (received || r.stock_added))
-      for (const r of removedRows) { const d = -(parseInt(r.qty) || 0); const ok = await applyStockDelta(r.product_id, r.product_name, d); if (ok) { stockApplied++; stockNet += d } else { stockMissed++ } }
+    const removedRows = left.group.rows.filter(r => left.removedIds.includes(r.id))
+    if (removedRows.length > 0) {
       // A payment hangs off one line of the order; deleting that line would take
       // the payment with it, so it moves to a line that stays first.
-      await removeLines(removedIds)
+      const { error } = await removeLines(removedRows.map(r => r.id))
+      if (error) return stop('Not removed: ' + error.message)
+      left.removedIds = []
+      for (const r of removedRows) if (r.cost_type !== 'extra' && r.stock_added) await moveStock(r, -(parseInt(r.qty) || 0))
     }
 
     // Extra costs: update existing fee rows, insert new ones, delete removed/zeroed
-    const status = editGroupModal.group.anchor.status || 'pending'
-    for (const c of (editGroupModal.extraCosts || [])) {
+    const goneCosts = [...(left.removedCostIds || [])]
+    for (const [i, c] of left.extraCosts.entries()) {
       const amount = parseFloat(c.amount || 0)
       const name = c.type === 'Other' ? (c.label || 'Other cost') : c.type
       if (c._id) {
-        if (amount > 0) {
-          await supabase.from('purchase_orders').update({ product_name: name, qty: 1, unit_cost: amount }).eq('id', c._id)
-        } else {
-          await removeLines([c._id])
-        }
+        if (!(amount > 0)) { goneCosts.push(c._id); continue }
+        const { error } = await supabase.from('purchase_orders').update({ product_name: name, qty: 1, unit_cost: amount }).eq('id', c._id)
+        if (error) return stop(`Could not update ${name}: ${error.message}`)
       } else if (amount > 0) {
-        await insertStrip('purchase_orders', {
+        const { data, error } = await insertStrip('purchase_orders', {
           supplier_id: supplier_id || null,
           supplier_name,
           product_id: null,
@@ -844,17 +885,22 @@ export default function PurchaseOrders() {
           cost_type: 'extra',
           batch_id: batchId,
           batch_no: batchNo,
-        })
+        }, true)
+        if (error) return stop(`Could not add ${name}: ${error.message}`)
+        left.extraCosts[i] = { ...c, _id: data?.[0]?.id }
       }
     }
-    if ((editGroupModal.removedCostIds || []).length > 0) {
-      await removeLines(editGroupModal.removedCostIds)
+    if (goneCosts.length > 0) {
+      const { error } = await removeLines(goneCosts)
+      if (error) return stop('Cost not removed: ' + error.message)
+      left.removedCostIds = []
     }
 
     // Update expected_date on all remaining group rows
-    const remainingIds = editGroupModal.group.rows.map(r => r.id).filter(id => !removedIds.includes(id))
+    const remainingIds = left.group.rows.map(r => r.id)
     if (remainingIds.length > 0) {
-      await supabase.from('purchase_orders').update({ expected_date: expected_date || null }).in('id', remainingIds)
+      const { error } = await supabase.from('purchase_orders').update({ expected_date: expected_date || null }).in('id', remainingIds)
+      if (error) return stop('The expected date was not saved: ' + error.message)
     }
 
     // The order analysis this came from, if any, takes in the change.
@@ -865,6 +911,7 @@ export default function PurchaseOrders() {
     if (stockApplied) msg += ` · inventory ${stockNet >= 0 ? '+' : ''}${stockNet}`
     if (stockMissed) msg += ` · ${stockMissed} item(s) not matched to inventory`
     if (stockMissed) toast.error(msg); else toast.success(msg)
+    if (newRecords.length && status === 'received') toast.info('Press Add to stock on this order to put the new items in inventory')
     setEditGroupModal(null)
     load()
   }
@@ -877,7 +924,7 @@ export default function PurchaseOrders() {
     // Store slip on the anchor row ID
     const { error } = await supabase.from('purchase_orders').update({ slip_url: url }).eq('id', slipModal._anchorId || slipModal.id)
     setSlipUploading(false)
-    if (error) { toast.error('Failed to save slip'); return }
+    if (error) { toast.error('Failed to save slip: ' + error.message); return }
     const saved = savingLabel(before, after)
     toast.success(saved ? `Payment slip saved · ${saved}` : 'Payment slip saved')
     setSlipModal(prev => ({ ...prev, slip_url: url }))
@@ -1773,7 +1820,7 @@ export default function PurchaseOrders() {
                           <Paperclip size={11} /> {p.slips.length}
                         </button>
                       )}
-                      <button onClick={async () => { if (window.confirm('Delete this payment?')) { await supabase.from('supplier_payments').delete().eq('id', p.id); load(); setPayModal(null) } }}
+                      <button onClick={async () => { if (await deletePaymentRecord(p)) setPayModal(null) }}
                         style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#E24B4A', padding: 4 }}>
                         <Trash2 size={12} />
                       </button>
@@ -1844,7 +1891,7 @@ export default function PurchaseOrders() {
 
           <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
             <Button variant="ghost" onClick={() => setPayModal(null)}>Done</Button>
-            <Button onClick={recordPayment}><CreditCard size={13} /> Record Payment</Button>
+            <Button onClick={recordPayment} disabled={saving}><CreditCard size={13} /> {saving ? 'Saving…' : 'Record Payment'}</Button>
           </div>
         </Modal>
         )
@@ -2133,7 +2180,7 @@ export default function PurchaseOrders() {
                     <input type="file" accept="image/*" style={{ display: 'none' }} onChange={e => uploadSlip(e.target.files[0])} />
                     <Button variant="ghost" as="span">Replace</Button>
                   </label>
-                  <Button variant="danger" onClick={async () => { await supabase.from('purchase_orders').update({ slip_url: null }).eq('id', slipModal.id); toast.success('Slip removed'); setSlipModal(null); load() }}>Remove</Button>
+                  <Button variant="danger" onClick={async () => { const { error } = await supabase.from('purchase_orders').update({ slip_url: null }).eq('id', slipModal._anchorId || slipModal.id); if (error) { toast.error('Not removed: ' + error.message); return } toast.success('Slip removed'); setSlipModal(null); load() }}>Remove</Button>
                 </div>
               </div>
             </div>
@@ -2269,7 +2316,7 @@ export default function PurchaseOrders() {
                               {invItems.length > 0 && <div style={{padding:'4px 10px',fontSize:10,fontWeight:700,color:'#378ADD',textTransform:'uppercase',letterSpacing:'0.5px',borderBottom:'1px solid #f5f5f5'}}>Inventory</div>}
                               {invItems.map(p => (
                                 <div key={p.id} onClick={() => {
-                                  setEditGroupModal(prev => ({ ...prev, newItems: prev.newItems.map((x,i) => i===idx ? {...x, product_id: p.id, product_name: p.name, unit_cost: p.cost_price || 0, current_stock: p.stock_qty || 0, image_url: p.image_url || ''} : x) }))
+                                  setEditGroupModal(prev => ({ ...prev, newItems: prev.newItems.map((x,i) => i===idx ? {...x, product_id: p.id, product_name: p.name, unit_cost: p.cost_price || 0, current_stock: p.stock_qty || 0, image_url: p.photo_url || ''} : x) }))
                                   setItemSearch(s=>({...s,[`edit_${idx}`]:''}))
                                 }} style={{display:'flex',alignItems:'center',gap:8,padding:'7px 10px',cursor:'pointer',fontSize:12,borderBottom:'1px solid #f9f9f9'}}
                                 onMouseEnter={e=>e.currentTarget.style.background='#f0f7ff'}

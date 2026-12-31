@@ -1,5 +1,5 @@
-import { localToday, localDaysAgo } from './dates'
-import { sumNet, isRevenue } from './money'
+import { localToday, localDaysAgo, localMonth, monthBefore } from './dates'
+import { sumNet, isRevenue, isChargeLine } from './money'
 import { buildVelocity } from './velocity'
 import { promotionAlerts, cleanPlan } from './restock'
 // Lightweight, rule-based analytics — no external AI calls.
@@ -142,9 +142,7 @@ export function actionItems({ orders, products, customers, loyaltyProfiles = [],
 // ── Plain-English insights ───────────────────────────────────────────────────
 export function generateInsights({ orders, products, customers, restock = [], loyaltyProfiles = [] }) {
   const out = []
-  const thisMonth = new Date().toISOString().slice(0, 7)
-  const lastMonthD = new Date(); lastMonthD.setMonth(lastMonthD.getMonth() - 1)
-  const lastMonth = lastMonthD.toISOString().slice(0, 7)
+  const thisMonth = localMonth(), lastMonth = monthBefore()
   const delivered = orders.filter(o => o.status === 'delivered')
   const revenueOrders = orders.filter(isRevenue)
 
@@ -165,8 +163,7 @@ export function generateInsights({ orders, products, customers, restock = [], lo
   const since30 = daysAgo(30)
   const sold30 = {}
   delivered.filter(o => o.order_date >= since30).forEach(o => {
-    // skip charge lines (🚚 delivery fee / 🎁 gift) — they're not products
-    if (!o.product_id && /^(🚚|🎁)/.test(String(o.product_name || ''))) return
+    if (isChargeLine(o)) return      // delivery, gift wrap: not products
     if (o.product_name) sold30[o.product_name] = (sold30[o.product_name] || 0) + Number(o.qty || 0)
   })
   const topSeller = Object.entries(sold30).sort((a, b) => b[1] - a[1])[0]

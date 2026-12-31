@@ -145,7 +145,7 @@ export default function Customers() {
       const retry = await run(); data = retry.data; error = retry.error
     }
     setSaving(false)
-    if (error) { toast.error('Failed to save'); return }
+    if (error) { toast.error('Failed to save: ' + error.message); return }
     logAudit(modal === 'add' ? 'create' : 'update', 'customer', form.name, null)
     toast.success(modal === 'add' ? 'Customer added!' : 'Updated!')
     setModal(null)

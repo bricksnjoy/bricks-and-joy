@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { toLocalISO } from '../lib/dates'
 import { PageHeader, Card, Spinner, useToast, Toasts } from '../components/UI'
 import { History, Search, ShoppingCart, Package, Truck, Users, RefreshCw } from 'lucide-react'
 
@@ -67,7 +68,7 @@ export default function AuditLog() {
   // Group rows by calendar day for scannable headers
   const byDay = []
   filtered.forEach(r => {
-    const day = (r.at || '').slice(0, 10)
+    const day = r.at ? toLocalISO(r.at) : ''
     const last = byDay[byDay.length - 1]
     if (last && last.day === day) last.rows.push(r)
     else byDay.push({ day, rows: [r] })

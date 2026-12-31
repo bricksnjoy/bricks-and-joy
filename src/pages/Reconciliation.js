@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import DateField from '../components/DateField'
 import * as XLSX from 'xlsx'
-import { supabase } from '../lib/supabase'
+import { supabase, missingTable } from '../lib/supabase'
 import { loanInCash, payInCash } from '../lib/loans'
 import { PageHeader, Card, Button, Spinner, useToast, Toasts, Modal } from '../components/UI'
 import { Upload, CheckCircle, AlertTriangle, X, Plus, FileSpreadsheet, EyeOff, RefreshCw, Lock, History, Settings, Undo2 } from 'lucide-react'
@@ -179,6 +179,7 @@ export default function Reconciliation() {
   const [usdMoves, setUsdMoves] = useState([])
   const [history, setHistory] = useState([])
   const [usingLocal, setUsingLocal] = useState(false)
+  const [loadError, setLoadError] = useState('')   // the books could not be read
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
 
@@ -257,6 +258,11 @@ export default function Reconciliation() {
     setUsdMoves(um.data || [])
     // reconciliation history — supabase table with localStorage fallback
     const r = await supabase.from('reconciliations').select('*').order('created_at', { ascending: false })
+    // Books that didn't arrive must not look like books with nothing in them:
+    // every line would find no match, and the past would look unreconciled.
+    const failed = [o, e, sp, ln, lp, cm, um, r].map(x => x.error).find(err => err && !missingTable(err))
+    setLoadError(failed ? failed.message || 'no connection' : '')
+    if (failed) { setLoading(false); return }
     if (r.error) { setUsingLocal(true); setHistory(readLocal()) }
     else {
       const rows = r.data || []
@@ -703,6 +709,7 @@ export default function Reconciliation() {
 
   async function readStatement(file) {
     if (!file) return
+    if (loadError) { toast.error('Your books are not loaded yet. Press Try again first.'); return }
     if (!/\.(csv|ods|xlsx?)$/i.test(file.name)) { toast.error('Choose a CSV, Excel or ODS file from your bank'); return }
     setFileName(file.name)
     try {
@@ -1059,13 +1066,16 @@ export default function Reconciliation() {
       // Any other column the table has not caught up with yet — drop it and
       // save the rest, rather than losing the whole reconciliation to Supabase
       // over one extra figure.
-      while (error) {
+      while (error && /column .* does not exist|'[a-z_]+' column/i.test(error.message || '')) {
         const m = (error.message || '').match(/'([a-z_]+)' column/i) || (error.message || '').match(/column "?([a-z_]+)"?/i)
         const col = m && m[1]
         if (!col || !(col in rec)) break
         delete rec[col]
         error = (await supabase.from('reconciliations').insert(rec)).error
       }
+      // Only a missing table is a reason to keep it on this device. After a dropped
+      // connection the review stays open, to be finished when it is back.
+      if (error && !missingTable(error)) { setSaving(false); toast.error('Not saved, nothing is lost. Try again: ' + error.message); return }
       if (error) {
         setUsingLocal(true)
         const arr = [{ id: 'local-' + Date.now(), ...rec }, ...readLocal()]
@@ -1087,7 +1097,8 @@ export default function Reconciliation() {
     if (usingLocal || String(rec.id).startsWith('local-')) {
       const arr = history.filter(h => h.id !== rec.id); writeLocal(arr); setHistory(arr)
     } else {
-      await supabase.from('reconciliations').delete().eq('id', rec.id)
+      const { error } = await supabase.from('reconciliations').delete().eq('id', rec.id)
+      if (error) { toast.error('Not removed: ' + error.message); return }
       setHistory(h => h.filter(x => x.id !== rec.id))
     }
     toast.success('Reconciliation removed')
@@ -1453,6 +1464,13 @@ export default function Reconciliation() {
       )}
       <input ref={fileRef} type="file" accept=".csv,.ods,.xlsx,.xls" style={{ display: 'none' }} onChange={handleUpload} />
 
+      {loadError && (
+        <div style={{ background: '#fffaf2', border: '1px solid #f3e4c8', borderRadius: 12, padding: '11px 15px', marginBottom: 16, fontSize: 13, color: '#8a6a2a', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+          <span style={{ flex: '1 1 220px' }}>Your books could not be loaded, so nothing can be matched yet. Nothing is lost. <span style={{ color: '#a9a094' }}>({loadError})</span></span>
+          <Button size="sm" onClick={load}>Try again</Button>
+        </div>
+      )}
       {usingLocal && (
         <div style={{ background: '#EAF2FD', border: '1px solid #cfe0f5', borderRadius: 12, padding: '11px 15px', marginBottom: 16, fontSize: 12.5, color: '#2f6fc0', display: 'flex', gap: 9, alignItems: 'flex-start' }}>
           <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} />

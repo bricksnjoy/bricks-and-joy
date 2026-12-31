@@ -114,14 +114,23 @@ export default function Storefront() {
     })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
-  async function toggleCoupon(c) { await supabase.from('coupons').update({ active: !c.active }).eq('id', c.id); loadCoupons() }
+  async function toggleCoupon(c) {
+    const { error } = await supabase.from('coupons').update({ active: !c.active }).eq('id', c.id)
+    if (error) toast.error('Not changed: ' + error.message)
+    loadCoupons()
+  }
   async function giveBack(u, c) {
     if (!window.confirm(`Let ${u.name || u.phone} use ${c.code} again?\n\nOrder ${u.invoice} keeps the discount it already has.`)) return
     const { error } = await supabase.from('coupon_uses').update({ given_back_at: new Date().toISOString() }).eq('id', u.id)
     if (error) toast.error(error.message); else toast.success(`${c.code} given back to ${u.name || u.phone}`)
     loadCoupons()
   }
-  async function delCoupon(c) { if (!window.confirm(`Delete coupon ${c.code}?`)) return; await supabase.from('coupons').delete().eq('id', c.id); loadCoupons() }
+  async function delCoupon(c) {
+    if (!window.confirm(`Delete coupon ${c.code}?`)) return
+    const { error } = await supabase.from('coupons').delete().eq('id', c.id)
+    if (error) toast.error('Not deleted: ' + error.message)
+    loadCoupons()
+  }
 
   const LinkRow = ({ label, url, hint, primary }) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', border: '1px solid #eee', borderRadius: 12, background: primary ? '#FFF8EC' : '#fff', marginBottom: 10, flexWrap: 'wrap' }}>

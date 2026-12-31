@@ -4,8 +4,9 @@ import { PageHeader, Card, Spinner } from '../components/UI'
 import { AnalyticsMonthly, AnalyticsProducts, AnalyticsCategories } from '../components/BusinessSections'
 import { BarChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend, AreaChart, Area, ComposedChart } from 'recharts'
 import { TrendingUp, TrendingDown, Package, ShoppingCart, Users, AlertTriangle, BarChart3, PieChart as PieIcon, LineChart as LineIcon, Activity, Trophy, Medal, Award, Flame, ArrowUpRight, ArrowDownRight, ArrowRight, CheckCircle, Minus, Coins, Tag, Rocket, Wallet, Target, RotateCcw, CalendarDays, CalendarRange } from 'lucide-react'
-import { toLocalISO } from '../lib/dates'
-import { netOf, isRevenue } from '../lib/money'
+import { toLocalISO, localMonth } from '../lib/dates'
+import { netOf, isRevenue, isChargeLine, costOfRow } from '../lib/money'
+import { profitTables, profitFor } from '../lib/netProfit'
 
 const COLORS = ['#FFA500','#0d1b2a','#1D9E75','#378ADD','#f57f17','#7F77DD','#c62828','#29b6f6']
 
@@ -82,11 +83,12 @@ export default function Statistics() {
 
   async function load() {
     setLoading(true)
-    const [orders, products, customers, expenses] = await Promise.all([
+    const [orders, products, customers, expenses, books] = await Promise.all([
       supabase.from('orders').select('*').order('order_date'),
       supabase.from('products').select('*'),
       supabase.from('customers').select('id, name'),
-      supabase.from('expenses').select('amount, category, expense_date'),
+      supabase.from('expenses').select('*'),
+      profitTables(),
     ])
     const ords = orders.data || []
     const prods = products.data || []
@@ -115,27 +117,22 @@ export default function Statistics() {
     // carries costs, profit and the change on the month before, so a month can
     // be read on its own rather than only compared by eye.
     const r2 = v => parseFloat(Number(v).toFixed(2))
-    const prodById = Object.fromEntries(prods.map(p => [p.id, p]))
-    const costByMonth = {}
-    exps.forEach(e => {
-      const m = (e.expense_date || '').slice(0, 7)
-      if (m) costByMonth[m] = (costByMonth[m] || 0) + Number(e.amount || 0)
-    })
-    const cogsByMonth = {}
+    const costOfId = Object.fromEntries(prods.map(p => [p.id, Number(p.cost_price || 0)]))
+    // Profit as Financial Reports has it, all time and for each month
+    const statement = profitFor({ orders: ords, products: prods, expenses: exps }, books)
+    const costMonths = exps.map(e => (e.expense_date || '').slice(0, 7))
     const invByMonth = {}
     revenueOrders.forEach(o => {
       const m = o.order_date?.slice(0, 7)
       if (!m) return
-      const p = prodById[o.product_id]
-      cogsByMonth[m] = (cogsByMonth[m] || 0) + (p ? (Number(o.qty) || 0) * Number(p.cost_price || 0) : 0)
       ;(invByMonth[m] || (invByMonth[m] = new Set())).add(invoiceKey(o))
     })
-    const allMonths = [...new Set([...Object.keys(revByMonth), ...Object.keys(costByMonth)])]
+    const allMonths = [...new Set([...Object.keys(revByMonth), ...costMonths])]
       .filter(m => m && m !== 'Unknown').sort()
     const monthlyDetail = allMonths.map((m, i) => {
-      const revenue = revByMonth[m] || 0
-      const costs = costByMonth[m] || 0
-      const mCogs = cogsByMonth[m] || 0
+      const s = statement(m)
+      const revenue = revByMonth[m] || 0, mCogs = s.goods
+      const costs = revenue - mCogs - s.netProfit      // everything that isn't the goods
       const prev = i > 0 ? (revByMonth[allMonths[i - 1]] || 0) : null
       const invoices = invByMonth[m]?.size || 0
       return {
@@ -152,17 +149,18 @@ export default function Statistics() {
     })
 
     // Product performance (with profit = revenue − COGS)
-    // Charge lines (🚚 delivery fee / 🎁 gift) aren't products — keep them out of rankings
-    const isChargeLine = o => !o.product_id && /^(🚚|🎁)/.test(String(o.product_name || ''))
+    // Extra costs (delivery, gift wrap) aren't products — keep them out of rankings.
+    // A line typed by hand is one unless it carries a product's name.
+    const productNames = new Set(prods.map(p => p.name))
+    const isCharge = o => isChargeLine(o) && !productNames.has(o.product_name)
     const productPerf = {}
     ords.forEach(o => {
-      if (isChargeLine(o)) return
+      if (isCharge(o)) return
       if (!productPerf[o.product_name]) productPerf[o.product_name] = { name: o.product_name, revenue: 0, units: 0, orders: 0, cancelled: 0, cogs: 0 }
       if (isRevenue(o)) {
         productPerf[o.product_name].revenue += netOf(o)
         productPerf[o.product_name].units += o.qty
-        const p = prodById[o.product_id]
-        productPerf[o.product_name].cogs += p ? o.qty * Number(p.cost_price || 0) : 0
+        productPerf[o.product_name].cogs += costOfRow(o, costOfId)
       }
       if (o.status === 'cancelled') productPerf[o.product_name].cancelled++
       productPerf[o.product_name].orders++
@@ -231,7 +229,7 @@ export default function Statistics() {
     // Product forecast — which products will sell most next month based on trend
     const productTrend = {}
     months.slice(-3).forEach(m => {
-      ords.filter(o => !isChargeLine(o) && isRevenue(o) && o.order_date?.startsWith(m)).forEach(o => {
+      ords.filter(o => !isCharge(o) && isRevenue(o) && o.order_date?.startsWith(m)).forEach(o => {
         if (!productTrend[o.product_name]) productTrend[o.product_name] = { name: o.product_name, recent: 0, older: 0 }
         const isRecent = m === months[months.length - 1]
         if (isRecent) productTrend[o.product_name].recent += o.qty
@@ -283,9 +281,7 @@ export default function Statistics() {
 
     // KPIs
     const revenue = revenueOrders.reduce((s, o) => s + netOf(o), 0)
-    const cogs = delivered.reduce((s, o) => { const p = prods.find(p => p.id === o.product_id); return s + (p ? (Number(o.qty) || 0) * Number(p.cost_price || 0) : 0) }, 0)
-    const totalExp = exps.reduce((s, e) => s + Number(e.amount), 0)
-    const netProfit = revenue - cogs - totalExp
+    const { goods: cogs, netProfit } = statement('all')
     const revenueInvoices = countInvoices(revenueOrders)
     const totalInvoices = countInvoices(ords)
     const deliveredInvoices = countInvoices(delivered)
@@ -296,7 +292,7 @@ export default function Statistics() {
     const avgMonthlyRevenue = revenue / monthsCount
     const netMargin = revenue > 0 ? netProfit / revenue * 100 : 0
 
-    setData({ revenueChart, monthlyDetail, productChart, channelChart, forecastData, forecastMeta, hotProducts, topCustomers, expChart, statusCount, revenue, cogs, netProfit, netMargin, avgMonthlyRevenue, avgOrderValue, returnRate, totalOrders: totalInvoices, deliveredOrders: deliveredInvoices, fulfilmentRate: totalInvoices > 0 ? (deliveredInvoices / totalInvoices * 100).toFixed(0) : 0, totalCustomers: custs.length, lowStockCount: prods.filter(p => p.stock_qty <= (p.low_stock_threshold ?? 10)).length, _allDelivered: deliveredWithCat, _catPeriod: 'all', _exps: exps, _revenueOrders: revenueOrders, _prodById: prodById })
+    setData({ revenueChart, monthlyDetail, productChart, channelChart, forecastData, forecastMeta, hotProducts, topCustomers, expChart, statusCount, revenue, cogs, netProfit, netMargin, avgMonthlyRevenue, avgOrderValue, returnRate, totalOrders: totalInvoices, deliveredOrders: deliveredInvoices, fulfilmentRate: totalInvoices > 0 ? (deliveredInvoices / totalInvoices * 100).toFixed(0) : 0, totalCustomers: custs.length, lowStockCount: prods.filter(p => p.stock_qty <= (p.low_stock_threshold ?? 10)).length, _allDelivered: deliveredWithCat, _catPeriod: 'all', _exps: exps, _revenueOrders: revenueOrders })
     setMonth(m => m || allMonths[allMonths.length - 1] || '')
     setLoading(false)
   }
@@ -669,7 +665,7 @@ export default function Statistics() {
         const [catPeriod, setCatPeriod] = [data._catPeriod || 'all', v => setData(d => ({ ...d, _catPeriod: v }))]
         const since30 = new Date(); since30.setDate(since30.getDate() - 30)
         const since30Str = toLocalISO(since30)
-        const thisMonth = new Date().toISOString().slice(0, 7)
+        const thisMonth = localMonth()
         const delivered = data._allDelivered || []
         const filtered = catPeriod === 'month' ? delivered.filter(o => o.order_date?.startsWith(thisMonth))
           : catPeriod === '30d' ? delivered.filter(o => o.order_date >= since30Str)
@@ -845,7 +841,7 @@ export default function Statistics() {
         const setPct = (key, v) => setAlloc(a => a.map(x => x.key === key ? { ...x, pct: v === '' ? '' : Math.max(0, Math.min(100, Number(v))) } : x))
 
         // Actual spend this month per alloc key
-        const thisMonth = new Date().toISOString().slice(0, 7)
+        const thisMonth = localMonth()
         const actualByKey = {}
         for (const key of Object.keys(ALLOC_CATS)) {
           actualByKey[key] = (t._exps || [])
@@ -1063,14 +1059,15 @@ export default function Statistics() {
               <Card>
                 <ChartTitle icon={BarChart3} color="#1D9E75">Cost vs Revenue</ChartTitle>
                 {(() => {
-                  const totalExp = t.expChart.reduce((s, e) => s + e.value, 0)
-                  const gross = t.revenue - totalExp
+                  const share = v => (t.revenue > 0 ? v / t.revenue * 100 : 0)
+                  const running = t.revenue - t.cogs - t.netProfit
                   return (
                     <div>
                       {[
                         { label: 'Revenue', value: t.revenue, color: '#1D9E75', pct: 100 },
-                        { label: 'Total costs', value: totalExp, color: '#c62828', pct: t.revenue > 0 ? totalExp / t.revenue * 100 : 0 },
-                        { label: 'Net profit', value: gross, color: gross >= 0 ? '#0d1b2a' : '#c62828', pct: t.revenue > 0 ? Math.abs(gross) / t.revenue * 100 : 0 },
+                        { label: 'Cost of goods sold', value: t.cogs, color: '#f57f17', pct: share(t.cogs) },
+                        { label: 'Running costs', value: running, color: '#c62828', pct: share(Math.abs(running)) },
+                        { label: 'Net profit', value: t.netProfit, color: t.netProfit >= 0 ? '#0d1b2a' : '#c62828', pct: share(Math.abs(t.netProfit)) },
                       ].map(item => (
                         <div key={item.label} style={{ marginBottom: 16 }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 5 }}>

@@ -23,7 +23,7 @@
 // UTC on those strings, so the shop's timezone (or the browser's) can never move
 // an order into the wrong day.
 
-import { netOf, isRevenue, costOfRow } from './money'
+import { netOf, isRevenue, isChargeLine, costOfRow } from './money'
 
 const DAY = 86400000
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
@@ -213,7 +213,7 @@ export function buildSalesReport({ orders = [], products = [], from, to, grain =
 
   // What product a line is, or null for a charge (delivery, gift wrap…)
   const productOf = o => (o.product_id ? (byId.get(o.product_id) || null) : (byName.get(normName(o.product_name)) || null))
-  const isCharge = o => !o.product_id && !byName.has(normName(o.product_name))
+  const isCharge = o => isChargeLine(o) && !byName.has(normName(o.product_name))
   const keyOf = o => {
     const p = productOf(o)
     return p ? p.id : (o.product_id || 'name:' + normName(o.product_name))

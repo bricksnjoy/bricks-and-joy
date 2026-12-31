@@ -7,6 +7,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 import StockAlerts from './components/StockAlerts'
 import { Spinner, RenamedPage } from './components/UI'
 import { pageNow } from './lib/openPage'
+import { getLock } from './lib/periodLock'
 import { fetchNewOrders, ORDERS_CHANGED, NEW_ORDER } from './lib/newOrders'
 import Orders from './pages/Orders'
 import Inventory from './pages/Inventory'
@@ -296,6 +297,10 @@ export default function App() {
     const role = session?.user?.role || session?.user?.user_metadata?.role
     if (role === 'staff' && !session.user.shop_only) markStaffBrowser()
   }, [session])
+
+  // Which months are closed is read now, so the check before a save answers at
+  // once and a second press on Save can't slip in while it is being looked up.
+  useEffect(() => { if (session) getLock().catch(() => {}) }, [session])
 
   // How many security reports nobody has looked at yet.
   //

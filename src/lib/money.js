@@ -45,6 +45,22 @@ export const sumNet = rows => (rows || []).reduce((s, r) => s + netOf(r), 0)
 export const isRevenue = row =>
   !!row && row.status !== 'cancelled' && (row.status === 'delivered' || row.payment_status === 'paid')
 
+/**
+ * Whether a line is a charge (delivery, gift wrap) and not a toy.
+ *
+ * A toy is always chosen from Inventory, so it carries a product. When that
+ * product is later deleted the link goes with it, but the cost recorded on the
+ * line stays — and a charge never has one.
+ */
+export const isChargeLine = row => !row?.product_id && row?.unit_cost == null
+
+/**
+ * A returned order: cancelled after a refund was given. The refund is a cost of
+ * its own, so the sale it undoes has to be counted too — leaving the sale out
+ * and taking the refund off would lose the same money twice.
+ */
+export const isReturned = row => !!row && row.status === 'cancelled' && num(row.refund_amount) > 0
+
 /** Revenue over a set of rows — the rule above, netted. */
 export const sumRevenue = rows => (rows || []).filter(isRevenue).reduce((s, r) => s + netOf(r), 0)
 

@@ -266,6 +266,9 @@ class QueryBuilder {
   finally(onFinally) { return this._run().finally(onFinally) }
 }
 
+// The table isn't in the database, as opposed to a dropped connection or a refusal
+export const missingTable = e => e?.code === '42P01' || /relation .* does not exist|schema cache/i.test(e?.message || '')
+
 // ─────────────────────────────────────────────────────────────────────────────
 // .storage — Cloudflare R2
 // ─────────────────────────────────────────────────────────────────────────────

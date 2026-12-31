@@ -2,10 +2,10 @@ import React, { useEffect, useState } from 'react'
 import DateField from '../components/DateField'
 import { supabase } from '../lib/supabase'
 import { startView } from '../lib/openPage'
-import { localToday } from '../lib/dates'
+import { localToday, toLocalISO } from '../lib/dates'
 import { saleDay, byDelivery } from '../lib/orderDates'
 import { blockedByLock, getLock, isLocked } from '../lib/periodLock'
-import { netOf } from '../lib/money'
+import { netOf, isChargeLine } from '../lib/money'
 import { boatOf, boatPlace, boatLine } from '../lib/boat'
 import { PageHeader, Card, Spinner, useToast, Toasts, StatusBadge, MetricCard } from '../components/UI'
 import { Truck, User, Bike, CalendarDays, Package, CheckCircle, Search, Instagram, LayoutGrid, List, Award, Save, ChevronRight, X } from 'lucide-react'
@@ -17,7 +17,7 @@ import { Truck, User, Bike, CalendarDays, Package, CheckCircle, Search, Instagra
 // used to also demand an emoji at the front of the name, a convention the order
 // form stopped writing long ago — so every charge a person typed in by hand was
 // invisible here, and so were the ones the website now writes.
-const isChargeRow = r => !r.product_id
+const isChargeRow = isChargeLine
 
 // What kind of charge, read from what it is called rather than from a prefix.
 // The same words Orders files expenses under, so the two agree on a given line.
@@ -124,7 +124,7 @@ export default function Deliveries() {
   const customerName = o => customer(o)?.name || o.customer_name || 'Walk-in'
   const customerInsta = o => customer(o)?.instagram || ''
   const productPhoto = o => products.find(p => p.id === o.product_id)?.photo_url || ''
-  const orderDate = o => o.order_date || (o.created_at ? o.created_at.split('T')[0] : '')
+  const orderDate = o => o.order_date || (o.created_at ? toLocalISO(o.created_at) : '')
   // Use the unsaved draft if present (even when cleared to empty), else the
   // saved value, else fall back to the order's creation date.
   const effectiveDate = o => {
@@ -192,11 +192,13 @@ export default function Deliveries() {
     orders.forEach(o => {
       const name = (o.delivery_person || '').trim()
       if (!name) return
-      if (!map[name]) map[name] = { name, total: 0, delivered: 0, pending: 0, rows: [] }
-      map[name].total += 1
+      if (!map[name]) map[name] = { name, rows: [] }
       map[name].rows.push(o)
-      if (o.status === 'delivered') map[name].delivered += 1
-      else map[name].pending += 1
+    })
+    Object.values(map).forEach(s => {
+      s.total = trips(s.rows)
+      s.pending = trips(s.rows.filter(o => o.status !== 'delivered'))
+      s.delivered = s.total - s.pending     // done once everything on it is
     })
     // Newest first within each person, so the last run is at the top
     Object.values(map).forEach(s => s.rows.sort((a, b) =>
@@ -210,9 +212,12 @@ export default function Deliveries() {
     const byDay = {}
     staff.rows.forEach(o => {
       const d = effectiveDate(o) || 'No date'
-      if (!byDay[d]) byDay[d] = { day: d, rows: [], delivered: 0 }
+      if (!byDay[d]) byDay[d] = { day: d, rows: [] }
       byDay[d].rows.push(o)
-      if (o.status === 'delivered') byDay[d].delivered += 1
+    })
+    Object.values(byDay).forEach(d => {
+      d.drops = trips(d.rows)
+      d.delivered = d.drops - trips(d.rows.filter(o => o.status !== 'delivered'))
     })
     return Object.values(byDay).sort((a, b) => String(b.day).localeCompare(String(a.day)))
   }
@@ -301,8 +306,8 @@ export default function Deliveries() {
       )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 14, marginBottom: 20 }}>
-        <MetricCard label="Orders" value={orders.length} icon={Package} />
-        <MetricCard label="Assigned" value={assignedCount} sub={`${orders.filter(o => !o.delivery_person).length} unassigned`} color="#378ADD" icon={Bike} />
+        <MetricCard label="Orders" value={trips(orders)} icon={Package} />
+        <MetricCard label="Assigned" value={assignedCount} sub={`${unassignedCount} unassigned`} color="#378ADD" icon={Bike} />
         <MetricCard label="Delivered" value={deliveredCount} color="#1D9E75" icon={CheckCircle} />
         <MetricCard label="Scheduled today" value={todayCount} color="#FFA500" icon={CalendarDays} />
       </div>
@@ -401,7 +406,7 @@ export default function Deliveries() {
                     <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginTop: 4 }}>
                       <label style={{ fontSize: 11, color: '#999', fontWeight: 600 }}>
                         <span style={{ display: 'block', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Delivery staff</span>
-                        <StaffInput o={o} width={180} />
+                        {StaffInput({ o, width: 180 })}
                       </label>
                       <label style={{ fontSize: 11, color: '#999', fontWeight: 600 }}>
                         <span style={{ display: 'block', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Delivery date</span>
@@ -448,7 +453,7 @@ export default function Deliveries() {
                         {BoatNote({ o })}
                       </td>
                       <td style={{ padding: '10px 12px' }}><StatusBadge status={o.status} /></td>
-                      <td style={{ padding: '10px 12px' }}><StaffInput o={o} /></td>
+                      <td style={{ padding: '10px 12px' }}>{StaffInput({ o })}</td>
                       <td style={{ padding: '10px 12px' }}>{DateInput({ o })}</td>
                       <td style={{ padding: '10px 12px' }}>{TimeInput({ o })}</td>
                       <td style={{ padding: '10px 12px', width: 80 }}>
@@ -491,7 +496,7 @@ export default function Deliveries() {
                       {d.day === 'No date' ? 'No date set' : d.day}
                     </span>
                     <span style={{ flex: 1, height: 1, background: '#f2f0ec' }} />
-                    <span style={{ fontSize: 11, color: '#bbb' }}>{d.rows.length} drop{d.rows.length > 1 ? 's' : ''} · {d.delivered} done</span>
+                    <span style={{ fontSize: 11, color: '#bbb' }}>{d.drops} drop{d.drops > 1 ? 's' : ''} · {d.delivered} done</span>
                   </div>
                   {d.rows.map(o => (
                     <div key={o.id} style={{ display: 'flex', alignItems: 'center', gap: 10, border: '1px solid #f2f2f2', borderRadius: 9, padding: '9px 12px', marginBottom: 6, flexWrap: 'wrap' }}>

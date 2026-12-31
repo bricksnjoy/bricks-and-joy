@@ -10,7 +10,7 @@ import BarcodeScanner from '../components/BarcodeScanner'
 import { FormStyles, Section, Segmented } from '../components/FormKit'
 import { SlipNote, RescanButton, useSlipScan } from '../components/SlipScan'
 import { sendSMS } from '../lib/sms'
-import { netOf, sumNet, sumDiscount, sumGross, sumRevenue, isRevenue } from '../lib/money'
+import { netOf, sumNet, sumDiscount, sumGross, sumRevenue, isRevenue, isChargeLine } from '../lib/money'
 import { getSettings } from '../lib/settings'
 import { printHtml } from '../lib/printWindow'
 import { escObj } from '../lib/escapeHtml'
@@ -19,6 +19,8 @@ import { saleDay, listDay, byDelivery, paidDay, paidAtFor } from '../lib/orderDa
 import { logAudit } from '../lib/audit'
 import { blockedByLock, getLock, isLocked } from '../lib/periodLock'
 import { adjustStock, announceStock } from '../lib/stock'
+import { insertStrip } from '../lib/insertStrip'
+import { newInvoiceNo, freeInvoiceNo } from '../lib/invoiceNo'
 import { cleanSplit } from '../lib/stockLocations'
 import { EMPTY_BOAT, boatOf, boatNotes, boatPlace, boatWhen, timeToInput, inputToTime } from '../lib/boat'
 import { CAME_FROM, campaignOf } from '../lib/adLedger'
@@ -57,7 +59,7 @@ const today = localToday
 // items are always chosen from inventory and so always carry a product_id;
 // anything on an invoice without one is a cost line. The old emoji-prefixed
 // gift and delivery rows are the same shape, so they read correctly too.
-const isChargeLine = r => !r.product_id
+// (isChargeLine in lib/money.js)
 // The label as it should read, with the old emoji prefixes tidied away
 const chargeLabel = r => String(r.product_name || 'Extra cost')
   .replace(/^🎁\s*Gift \/ special request\s*(—\s*)?/, m => 'Gift / special request' + (m.includes('—') ? ' — ' : ''))
@@ -101,7 +103,7 @@ export default function Orders() {
   // True once the orders table has the `stock_deducted` column (after running the
   // migration). Until then we keep the old behaviour — stock leaves at creation —
   // so nothing breaks in the window before the column exists.
-  const [stockAtDispatch, setStockAtDispatch] = useState(false)
+  const [stockAtDispatch, setStockAtDispatch] = useState(true)
   const [customers, setCustomers] = useState([])
   const [adCampaigns, setAdCampaigns] = useState([])
   const cameFromLabel = v => {
@@ -197,7 +199,8 @@ export default function Orders() {
     // Does the table track when stock was taken out? Decides create-time vs
     // dispatch-time deduction. A missing column makes the probe error.
     const probe = await supabase.from('orders').select('stock_deducted').limit(1)
-    setStockAtDispatch(!probe.error)
+    // Only that: a dropped connection says nothing about the column.
+    setStockAtDispatch(!/column|could not find/i.test(probe.error?.message || ''))
     setLoading(false)
     window.dispatchEvent(new Event(ORDERS_CHANGED))
   }
@@ -210,7 +213,7 @@ export default function Orders() {
   function openAdd() {
     editingRef.current = null; setEditCovered([])
     const { invoicePrefix } = getSettings()
-    const num = `${invoicePrefix || 'INV'}-${Date.now().toString().slice(-6)}`
+    const num = newInvoiceNo(invoicePrefix)
     setForm({ ...EMPTY_FORM, order_date: today(), delivery_date: today(), invoice_number: num })
     setCartItems([{ ...EMPTY_ITEM }])
     setEditOrder(null)
@@ -243,10 +246,7 @@ export default function Orders() {
 
   function openEdit(order) {
     // Load all rows belonging to this invoice (multi-item support)
-    const siblings = order.invoice_number
-      ? orders.filter(o => o.customer_id === order.customer_id && o.invoice_number === order.invoice_number)
-      : [order]
-    const allRows = siblings.length ? siblings : [order]
+    const allRows = invoiceRows(order)
     // Gift and delivery-fee charges are their own rows — keep them out of the product cart
     const chargeRows = allRows.filter(isChargeLine)
     const rows = allRows.filter(r => !isChargeLine(r))
@@ -292,7 +292,8 @@ export default function Orders() {
       ],
       special_request_expense: false,
     })
-    setCartItems(rows.map(r => ({ product_id: r.product_id || '', product_name: r.product_name || '', qty: r.qty || 1, unit_price: r.unit_price || 0, stock_place: r.stock_place || '' })))
+    // gone: a toy since deleted from Inventory. The line stays, only without its stock.
+    setCartItems(rows.map(r => ({ product_id: r.product_id || '', gone: !r.product_id, product_name: r.product_name || '', qty: r.qty || 1, unit_price: r.unit_price || 0, stock_place: r.stock_place || '' })))
     setEditOrder(order)
     setEditOrderRows(rows)
     setEditChargeRows(chargeRows)
@@ -314,7 +315,7 @@ export default function Orders() {
   function handleScanResult(code, idx) {
     const found = products.find(p => p.barcode === code || p.sku === code)
     if (found) {
-      updateCartItem(idx, { product_id: found.id, product_name: found.name, unit_price: found.sell_price || 0, stock_place: '' })
+      updateCartItem(idx, { product_id: found.id, gone: false, product_name: found.name, unit_price: found.sell_price || 0, stock_place: '' })
       toast.success(`✅ ${found.name} scanned!`)
     } else {
       toast.error(`No product found for: ${code}`)
@@ -369,7 +370,7 @@ export default function Orders() {
       const retry = await run(); data = retry.data; error = retry.error
     }
     setCustSaving(false)
-    if (error || !data) { toast.error('Failed to add customer'); return }
+    if (error || !data) { toast.error('Failed to add customer' + (error ? ': ' + error.message : '')); return }
     // Add to the local list and auto-select for this order
     setCustomers(prev => [...prev, { id: data.id, name: data.name, phone: data.phone, address: data.address, instagram: data.instagram, landmark: data.landmark }].sort((a, b) => (a.name || '').localeCompare(b.name || '')))
     setForm(p => ({ ...p, customer_id: data.id, customer_name: data.name || '' }))
@@ -383,7 +384,7 @@ export default function Orders() {
 
   function handleProductChange(id, idx) {
     const prod = products.find(p => p.id === id)
-    updateCartItem(idx, { product_id: id, product_name: prod?.name || '', unit_price: prod?.sell_price || 0, stock_place: '' })
+    updateCartItem(idx, { product_id: id, gone: false, product_name: prod?.name || '', unit_price: prod?.sell_price || 0, stock_place: '' })
   }
 
   // Where a product can be taken from: its shelves in Inventory, plus what the
@@ -507,8 +508,8 @@ export default function Orders() {
   // the wrapping — whether or not the customer pays it back. So each one is
   // recorded in Cost Management against its invoice, where the invoice number
   // both groups them and stops the same cost being logged twice on an edit.
-  async function logChargeExpenses() {
-    const inv = form.invoice_number || form.customer_name || ''
+  async function logChargeExpenses(invoiceNo) {
+    const inv = invoiceNo || form.invoice_number || form.customer_name || ''
     for (const c of liveCharges()) {
       if (c.expenseId) continue     // already there: syncCoveredCosts keeps it up to date
       const desc = `${c.label} — ${inv}`
@@ -614,7 +615,7 @@ export default function Orders() {
       delivery_person: form.fulfilment === 'pickup' ? '' : (form.delivery_person || ''),
       delivery_date: form.delivery_date || null,
       delivery_time: form.delivery_time || null,
-      product_id: item.product_id,
+      product_id: item.product_id || null,
       stock_place: item.stock_place || null,
       product_name: item.product_name,
       qty: parseInt(item.qty) || 0,
@@ -644,9 +645,34 @@ export default function Orders() {
     await adjustStock(productId, delta, place)
   }
 
+  // These rows as they are in the database now. A page can stay open for hours
+  // while somebody else moves, cancels or deletes the same order.
+  async function readRows(ids) {
+    const { data, error } = await supabase.from('orders').select('*').in('id', ids)
+    if (error) { toast.error('Could not check the order: ' + error.message); return null }
+    const by = new Map((data || []).map(r => [r.id, r]))
+    if (ids.some(id => !by.has(id))) { toast.error('Someone else has changed or deleted this order. The list is up to date now.'); load(); return null }
+    return ids.map(id => by.get(id))
+  }
+
+  // Save a row only if its stock is still where we saw it, so two people pressing
+  // at once can't both give the same toys back. True when this save was the one.
+  async function claimRow(row, patch) {
+    const run = () => {
+      const q = supabase.from('orders').update(patch).eq('id', row.id)
+      if (!stockAtDispatch) return q.select('id')
+      return (row.stock_deducted == null ? q.is('stock_deducted', null) : q.eq('stock_deducted', !!row.stock_deducted)).select('id')
+    }
+    let { data, error } = await run()
+    while (error && dropMissingCol(error, patch)) { ({ data, error } = await run()) }
+    if (error) { toast.error('Could not save: ' + error.message); return false }
+    if (!data?.length) { toast.error('Someone else has just changed this order. The list is up to date now.'); return false }
+    return true
+  }
+
   async function save() {
     if (!form.customer_id) { toast.error('Please select a customer'); return }
-    const validItems = cartItems.filter(i => i.product_id && i.qty)
+    const validItems = cartItems.filter(i => (i.product_id || i.gone) && i.qty)
     if (validItems.length === 0) { toast.error('Add at least one product'); return }
     const short = consumesStock(form.status) && validItems.find(i => shelfShort(i) != null)
     if (short) { toast.error(`Only ${shelfShort(short)} of ${short.product_name} at ${short.stock_place}. Add the product again to take the rest from another location.`); return }
@@ -668,7 +694,7 @@ export default function Orders() {
     }
     // The items and prices of a sale in a closed month are fixed too
     if (editOrder && isRevenue(editOrder) && (form.status === 'cancelled' || validItems.length !== editOrderRows.length
-      || validItems.some((x, i) => x.product_id !== editOrderRows[i].product_id || Number(x.qty) !== Number(editOrderRows[i].qty) || Number(x.unit_price) !== Number(editOrderRows[i].unit_price)))
+      || validItems.some((x, i) => (x.product_id || '') !== (editOrderRows[i].product_id || '') || Number(x.qty) !== Number(editOrderRows[i].qty) || Number(x.unit_price) !== Number(editOrderRows[i].unit_price)))
       && await blockedByLock(editOrder.order_date, { action: 'change what was sold' })) return
     setSaving(true)
     if (noNumber && typedNumber) {
@@ -684,10 +710,21 @@ export default function Orders() {
       // is the same every time: give back whatever the row was holding, then take
       // out whatever it should hold now. That covers a qty change, a product swap,
       // and a status moving into or out of "dispatched" — without double-counting.
-      const maxLen = Math.max(validItems.length, editOrderRows.length)
+      const oldRows = editOrderRows.length ? await readRows(editOrderRows.map(r => r.id)) : []
+      if (!oldRows) { setSaving(false); return }
+      if (oldRows.some((r, i) => r.status !== editOrderRows[i].status || r.payment_status !== editOrderRows[i].payment_status)) {
+        setSaving(false)
+        toast.error(`This order changed while you had it open: it is now ${oldRows[0].status} and ${oldRows[0].payment_status || 'unpaid'}. Close this and open it again.`)
+        load(); return
+      }
+      // The rows as this save leaves them. If one is refused the form carries on
+      // from here, so pressing Save again neither adds an item nor moves stock twice.
+      const rowsNow = [...oldRows]
+      const stop = message => { setEditOrderRows(rowsNow.filter(Boolean)); setSaving(false); toast.error(message); load() }
+      const maxLen = Math.max(validItems.length, oldRows.length)
       for (let idx = 0; idx < maxLen; idx++) {
         const newItem = validItems[idx]
-        const oldRow = editOrderRows[idx]
+        const oldRow = oldRows[idx]
         const itemSubtotal = newItem ? parseFloat(newItem.unit_price) * parseInt(newItem.qty) : 0
         const itemDiscount = form.discount_type === 'percent'
           ? itemSubtotal * (parseFloat(form.discount_value || 0) / 100)
@@ -698,19 +735,22 @@ export default function Orders() {
           const payload = buildPayload(newItem, itemDiscount, idx === 0)
           let { error } = await supabase.from('orders').update(payload).eq('id', oldRow.id)
           while (error && dropMissingCol(error, payload)) { error = (await supabase.from('orders').update(payload).eq('id', oldRow.id)).error }
-          if (error) { console.error(error); setSaving(false); toast.error('Failed to update: ' + error.message); return }
+          if (error) { console.error(error); return stop('Failed to update: ' + error.message) }
+          rowsNow[idx] = { ...oldRow, ...payload }
           if (holdsStock(oldRow) && oldRow.product_id) await applyStockDelta(oldRow.product_id, parseInt(oldRow.qty) || 0, oldRow.stock_place)
           if (newHold && newItem.product_id) await applyStockDelta(newItem.product_id, -(parseInt(newItem.qty) || 0), newItem.stock_place)
         } else if (newItem && !oldRow) {
           // INSERT newly added row
           const payload = buildPayload(newItem, itemDiscount, idx === 0)
-          let { error } = await supabase.from('orders').insert(payload)
-          while (error && dropMissingCol(error, payload)) { error = (await supabase.from('orders').insert(payload)).error }
-          if (error) { console.error(error); setSaving(false); toast.error('Failed to add item: ' + error.message); return }
+          const { data, error } = await insertStrip('orders', payload, true)
+          if (error) { console.error(error); return stop('Failed to add item: ' + error.message) }
+          rowsNow[idx] = { ...payload, ...(data || [])[0] }
           if (newHold && newItem.product_id) await applyStockDelta(newItem.product_id, -(parseInt(newItem.qty) || 0), newItem.stock_place)
         } else if (!newItem && oldRow) {
           // DELETE removed row and restore whatever stock it was holding
-          await supabase.from('orders').delete().eq('id', oldRow.id)
+          const { error } = await supabase.from('orders').delete().eq('id', oldRow.id)
+          if (error) return stop(`${oldRow.product_name} was not removed: ${error.message}`)
+          rowsNow[idx] = null
           if (holdsStock(oldRow) && oldRow.product_id) await applyStockDelta(oldRow.product_id, parseInt(oldRow.qty) || 0, oldRow.stock_place)
         }
       }
@@ -725,17 +765,20 @@ export default function Orders() {
       setModal(false); load(); return
     }
 
-    let firstRow = true
-    for (const item of validItems) {
+    // Everything on the invoice goes in together: all of it is saved, or none.
+    const number = await freeInvoiceNo(form.invoice_number || newInvoiceNo(getSettings().invoicePrefix))
+    if (number !== form.invoice_number) setForm(p => ({ ...p, invoice_number: number }))
+    const lines = validItems.map((item, i) => {
       const itemSubtotal = parseFloat(item.unit_price) * parseInt(item.qty)
       const itemDiscount = form.discount_type === 'percent'
         ? itemSubtotal * (parseFloat(form.discount_value || 0) / 100)
         : parseFloat(form.discount_value || 0) / validItems.length
-      const payload = buildPayload(item, itemDiscount, firstRow)
-      firstRow = false
-      let { error } = await supabase.from('orders').insert(payload)
-      while (error && dropMissingCol(error, payload)) { error = (await supabase.from('orders').insert(payload)).error }
-      if (error) { console.error(error); setSaving(false); toast.error('Failed to save: ' + error.message); return }
+      return { ...buildPayload(item, itemDiscount, i === 0), invoice_number: number }
+    })
+    const extras = liveCharges().filter(c => !c.covered).map(c => ({ ...buildChargeRow(c.label, c.amount), invoice_number: number }))
+    const { error } = await insertStrip('orders', [...lines, ...extras])
+    if (error) { console.error(error); setSaving(false); toast.error('Failed to save: ' + error.message); return }
+    for (const item of validItems) {
       // Stock comes out as the order is created (unless it is created as cancelled).
       const deductNow = stockAtDispatch ? consumesStock(form.status) : true
       if (deductNow && item.product_id) {
@@ -743,10 +786,9 @@ export default function Orders() {
         announceStock(moved, -1, toast, getSettings().lowStockThreshold)
       }
     }
-    // Extra costs as their own invoice lines, and in Cost Management
-    await syncChargeRows([])
-    await logChargeExpenses()
-    logAudit('create', 'order', `${form.invoice_number || ''} — ${form.customer_name}`, { items: validItems.length, total: cartTotal, came_from: cameFromLabel(form.came_from) || null })
+    // The extra costs, in Cost Management too
+    await logChargeExpenses(number)
+    logAudit('create', 'order', `${number} — ${form.customer_name}`, { items: validItems.length, total: cartTotal, came_from: cameFromLabel(form.came_from) || null })
     setSaving(false)
     toast.success(`Order added!${validItems.length > 1 ? ` (${validItems.length} items)` : ''}`)
     setModal(false); load()
@@ -869,6 +911,16 @@ export default function Orders() {
     setSaving(false); toast.success('Payment recorded!'); setPayModal(null); load()
   }
 
+  // What was really paid for the line is what goes back: the price less its
+  // discount, and nothing when no payment was taken.
+  function openReturn(order) {
+    setReturnModal(order)
+    setReturnForm({
+      reason: '', refund_amount: ['paid', 'partial'].includes(order.payment_status) ? netOf(order) : 0,
+      refund_method: 'BML Transfer', refund_reference: '', refunded_on: localToday(),
+    })
+  }
+
   async function saveReturn() {
     if (!returnModal) return
     // The refund is money of the day it was given, so an order from a closed month
@@ -876,12 +928,9 @@ export default function Orders() {
     if (await blockedByLock(Number(returnForm.refund_amount) > 0 ? returnForm.refunded_on || localToday()
       : isRevenue(returnModal) ? returnModal.order_date : null, { action: 'process this return' })) return
     setSaving(true)
-    const order = returnModal
-    // Put stock back only if this order was actually holding it out.
-    if (order.product_id && holdsStock(order)) {
-      const moved = await adjustStock(order.product_id, Number(order.qty) || 0, order.stock_place)
-      announceStock(moved, 1, toast)
-    }
+    const order = (await readRows([returnModal.id]) || [])[0]
+    if (!order) { setSaving(false); return }
+    if (order.status === 'cancelled') { setSaving(false); toast.error('This order is already returned or cancelled'); load(); return }
     const refund = parseFloat(returnForm.refund_amount) || 0
     const orderPatch = {
       status: 'cancelled',
@@ -892,9 +941,9 @@ export default function Orders() {
       refund_method: refund > 0 ? returnForm.refund_method : null,
       refund_reference: refund > 0 ? (returnForm.refund_reference || null) : null,
     }
-    let { error: retErr } = await supabase.from('orders').update(orderPatch).eq('id', order.id)
-    while (retErr && dropMissingCol(retErr, orderPatch)) { retErr = (await supabase.from('orders').update(orderPatch).eq('id', order.id)).error }
-
+    // The refund's cost goes in first, being what a closed month can refuse, then
+    // the order, then the stock: a refusal leaves nothing half done.
+    let costId = null
     if (refund > 0) {
       // Money leaving the bank needs a matching cost, carrying the transaction
       // reference so reconciliation pairs it with the debit exactly rather than
@@ -907,27 +956,44 @@ export default function Orders() {
         reference: returnForm.refund_reference || null,
         paid_from: /cash/i.test(returnForm.refund_method) ? 'cash' : 'bank',
       }
-      let { error: expErr } = await supabase.from('expenses').insert(exp)
-      while (expErr && dropMissingCol(expErr, exp)) { expErr = (await supabase.from('expenses').insert(exp)).error }
+      const { data, error } = await insertStrip('expenses', exp, true)
+      if (error) { setSaving(false); toast.error('Return not saved: ' + error.message); return }
+      costId = (data || [])[0]?.id
     }
+    if (!await claimRow(order, orderPatch)) {
+      if (costId) await supabase.from('expenses').delete().eq('id', costId)
+      setSaving(false); load(); return
+    }
+    // Put stock back only if this order was actually holding it out.
+    const held = order.product_id && holdsStock(order)
+    const moved = held ? await adjustStock(order.product_id, Number(order.qty) || 0, order.stock_place) : null
+    announceStock(moved, 1, toast)
     logAudit('return', 'order', `${order.invoice_number || order.id} — ${order.customer_name || ''} (${order.product_name})`, { reason: returnForm.reason, refund: parseFloat(returnForm.refund_amount) || 0 })
-    setSaving(false); toast.success('Return processed, stock restored!'); setReturnModal(null); load()
+    setSaving(false); toast.success(moved ? 'Return processed, stock restored!' : 'Return processed'); setReturnModal(null); load()
   }
 
+  // One toy of a bigger order can come back while the customer keeps the rest.
+  // From then on it is on its own: what happens to the order after that (delivered,
+  // paid, edited) must not bring it back to life and take its stock again.
+  const invoiceOf = o => `${o.customer_id || ''}|${o.invoice_number || ''}`
+  const stillSold = new Set(orders.filter(o => o.invoice_number && o.status !== 'cancelled' && !isChargeLine(o)).map(invoiceOf))
+  const cameBack = o => o.status === 'cancelled' && (Number(o.refund_amount) > 0 || /^RETURNED:/.test(o.notes || ''))
+  const invKey = o => invoiceOf(o) + (cameBack(o) && stillSold.has(invoiceOf(o)) ? '|returned' : '')
+
   // Every row of an order — the products bought together on one invoice, plus its
-  // charge lines. An invoice moves, cancels and deletes as a single order.
+  // charge lines. An invoice moves and cancels as a single order.
   function invoiceRows(order) {
     if (!order) return []
     if (!order.invoice_number) return [order]
-    const key = `${order.customer_id || ''}|${order.invoice_number}`
-    const rows = orders.filter(x => `${x.customer_id || ''}|${x.invoice_number || ''}` === key)
+    const rows = orders.filter(x => invKey(x) === invKey(order))
     return rows.length ? rows : [order]
   }
 
   async function updateStatus(id, newStatus) {
     const order = orders.find(o => o.id === id)
     if (!order) return
-    const rows = invoiceRows(order)
+    const rows = await readRows(invoiceRows(order).map(r => r.id))
+    if (!rows) return
     const want = stockAtDispatch ? consumesStock(newStatus) : (newStatus !== 'cancelled')  // should it hold stock after?
     if (isRevenue(order) && !isRevenue({ ...order, status: newStatus })
       && await blockedByLock(order.order_date, { action: `make this order ${newStatus}` })) return
@@ -939,9 +1005,7 @@ export default function Orders() {
     for (const row of rows) {
       const held = holdsStock(row)                                   // holding stock now?
       const patch = { status: newStatus, ...moveTo, ...(stockAtDispatch ? { stock_deducted: want } : {}) }
-      let { error } = await supabase.from('orders').update(patch).eq('id', row.id)
-      while (error && dropMissingCol(error, patch)) { error = (await supabase.from('orders').update(patch).eq('id', row.id)).error }
-      if (error) { toast.error('Could not save: ' + error.message); break }
+      if (!await claimRow(row, patch)) { load(); return }
       // Move stock only when the holding state actually changes — take it out when
       // dispatched, put it back if it comes off dispatch or is cancelled.
       if (row.product_id && want !== held) {
@@ -976,7 +1040,8 @@ export default function Orders() {
 
   async function del(id) {
     const order = orders.find(o => o.id === id)
-    const rows = invoiceRows(order)
+    // With anything that was returned from it: deleting takes the whole invoice
+    const rows = order.invoice_number ? orders.filter(o => invoiceOf(o) === invoiceOf(order)) : [order]
     const many = rows.length > 1
     if (rows.some(x => isRevenue(x) || Number(x.refund_amount) > 0) && await blockedByLock(order.order_date, { action: 'delete this order' })) return
     // A return saved its refund as a cost of its own (saveReturn). Left behind, it
@@ -992,12 +1057,12 @@ export default function Orders() {
       + (drop.length ? `\n\nIts refund of MVR ${drop.reduce((t, e) => t + Number(e.amount), 0).toFixed(2)} will be deleted from your costs too.` : '')
       + (kept ? '\n\nIts refund is matched to your bank statement, so that cost will stay.' : ''))) return
     for (const e of drop) if (await blockedByLock(e.expense_date, { action: 'delete its refund' })) return
-    for (const row of rows) {
-      if (holdsStock(row) && row.product_id) {
-        // Atomic, for the same reason as dispatching above.
-        await supabase.rpc('adjust_stock', { p_product_id: row.product_id, p_delta: Number(row.qty) || 0, p_place: row.stock_place || null })
-      }
-      await supabase.from('orders').delete().eq('id', row.id)
+    // Stock comes back for the rows this delete really took away, as they were at
+    // that moment, so an order somebody else just cancelled isn't given back twice.
+    const { data: gone, error: delErr } = await supabase.from('orders').delete().in('id', rows.map(r => r.id)).select('*')
+    if (delErr) { toast.error('Not deleted: ' + delErr.message); return }
+    for (const row of gone || []) {
+      if (holdsStock(row) && row.product_id) await adjustStock(row.product_id, Number(row.qty) || 0, row.stock_place)
     }
     for (const e of drop) {
       const { error } = await supabase.from('expenses').delete().eq('id', e.id)
@@ -1017,10 +1082,7 @@ export default function Orders() {
   function invoiceSummary(o) {
     // Matched on customer + invoice, like everywhere else, so two customers can
     // never have their lines mixed into one message.
-    const siblings = o.invoice_number
-      ? orders.filter(x => x.invoice_number === o.invoice_number && (x.customer_id || '') === (o.customer_id || ''))
-      : [o]
-    const items = siblings.length ? siblings : [o]
+    const items = invoiceRows(o)
     const nameOf = r => isChargeLine(r) ? chargeLabel(r) : `${r.product_name} x${r.qty}`
     return { items, list: items.map(nameOf).join(', '), total: sumNet(items) }
   }
@@ -1142,10 +1204,7 @@ export default function Orders() {
 
   function printReceipt(order) {
     let customer = customers.find(c => c.id === order.customer_id) || { name: order.customer_name || 'Walk-in' }
-    const lineItems = order.invoice_number
-      ? orders.filter(o => o.customer_id === order.customer_id && o.invoice_number === order.invoice_number)
-      : [order]
-    let items = lineItems.length ? lineItems : [order]
+    let items = invoiceRows(order)
     const itemsTotal = sumGross(items)                 // the lines, before discount
     const netTotal = sumNet(items)                     // and what the SMS already says
     const discountTotal = items.reduce((s, it) => s + Number(it.discount || 0), 0)
@@ -1252,7 +1311,6 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
   // as a small line under their invoice's product order. Only orphaned charges
   // (no product sibling at all) fall back to their own card.
   const isChargeRow = isChargeLine
-  const invKey = o => `${o.customer_id || ''}|${o.invoice_number || ''}`
   const chargesFor = o => o.invoice_number
     ? orders.filter(c => isChargeRow(c) && invKey(c) === invKey(o))
     : []
@@ -1397,7 +1455,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
         <button className="icon-btn" onClick={() => openEdit(r)} title="Edit"><Edit2 size={13} /></button>
         <button className="icon-btn" onClick={() => openSms(r)} title="Send SMS" style={{ color: '#1D9E75' }}><MessageSquare size={13} /></button>
         <button className="icon-btn primary" onClick={() => openPayModal(r)} title="Record payment"><CreditCard size={13} /></button>
-        {r.status !== 'cancelled' && <button className="icon-btn warning" onClick={() => { setReturnModal(r); setReturnForm({ reason: '', refund_amount: r.total_price || 0 }) }} title="Process return"><RotateCcw size={13} /></button>}
+        {r.status !== 'cancelled' && <button className="icon-btn warning" onClick={() => openReturn(r)} title="Process return"><RotateCcw size={13} /></button>}
         <button className="icon-btn danger" onClick={() => del(r.id)} title="Delete"><Trash2 size={13} /></button>
       </div>
     )},
@@ -1411,6 +1469,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
         .ord-photo img { width:100%; height:100%; object-fit:contain; border-radius:6px; }
         .ord-card { display:flex; gap:20px; border:1px solid #eee; border-radius:16px; padding:16px; background:#fff; transition: box-shadow 0.18s, transform 0.18s; animation: ordFade 0.3s ease both; }
         .ord-card:hover { box-shadow: 0 8px 24px rgba(0,0,0,0.06); transform: translateY(-1px); }
+        .ord-card.menu-open { position:relative; z-index:20; }   /* its menu goes over the card below */
         .ord-cardbody { flex:1; min-width:0; display:flex; flex-direction:column; gap:10px; }
         .ord-cards { display:grid; grid-template-columns:1fr; gap:16px; }
         @keyframes ordFade { from { opacity:0; transform: translateY(6px) } to { opacity:1; transform:none } }
@@ -1538,7 +1597,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
               const contact = contactOf(o)
               const payStatus = o.payment_status || 'unpaid'
               return (
-                <div key={o.id} className="ord-card">
+                <div key={o.id} className={`ord-card${kebabOpen === o.id ? ' menu-open' : ''}`}>
                   {/* Left: product photo — click to view details. Charge lines
                       (delivery fee / gift) have no product, so show their emoji big. */}
                   <div className="ord-photo" onClick={() => setViewModal(o)} title="Click to view order details"
@@ -1592,7 +1651,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
                             <button className="ord-kebab-item" onClick={() => { printReceipt(o); setKebabOpen(null) }}><Printer size={13} /> Print receipt</button>
                             <button className="ord-kebab-item" onClick={() => { openSms(o); setKebabOpen(null) }}><MessageSquare size={13} /> SMS</button>
                             {o.status !== 'cancelled' && (
-                              <button className="ord-kebab-item" onClick={() => { setReturnModal(o); setReturnForm({ reason: '', refund_amount: o.total_price || 0 }); setKebabOpen(null) }}><RotateCcw size={13} /> Return</button>
+                              <button className="ord-kebab-item" onClick={() => { openReturn(o); setKebabOpen(null) }}><RotateCcw size={13} /> Return</button>
                             )}
                             {o.status !== 'cancelled' && (
                               <button className="ord-kebab-item danger" onClick={() => { if (window.confirm('Cancel this order? The customer will see it as cancelled in their order history.')) updateStatus(o.id, 'cancelled'); setKebabOpen(null) }}><X size={13} /> Cancel order</button>
@@ -1969,12 +2028,21 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
       {/* ── RETURN MODAL ── */}
       {returnModal && (
         <Modal title={`Return — ${returnModal.product_name}`} onClose={() => setReturnModal(null)} width={460}>
+          {(() => {
+            // Bought with other toys: each one that comes back is returned on its own
+            const items = invoiceRows(returnModal).filter(r => !isChargeLine(r) && r.status !== 'cancelled')
+            return items.length > 1 && (
+              <Select label="Item coming back" value={returnModal.id} style={{ marginBottom: 14 }}
+                onChange={e => { const row = items.find(r => r.id === e.target.value); if (row) openReturn(row) }}
+                options={items.map(r => ({ value: r.id, label: `${r.product_name} × ${r.qty}` }))} />
+            )
+          })()}
           <div style={{ background: '#FFF8E1', border: '1px solid #FAEEDA', borderRadius: 10, padding: '12px 16px', marginBottom: 16, fontSize: 13 }}>
             <div style={{ fontWeight: 700, marginBottom: 4 }}>⚠️ This will:</div>
             <div style={{ color: '#666', lineHeight: 1.8 }}>
-              • Cancel the order<br/>
+              • Cancel {invoiceRows(returnModal).filter(r => !isChargeLine(r)).length > 1 ? 'this item' : 'the order'}<br/>
               • Restore {returnModal.qty} unit(s) back to stock<br/>
-              • Log the refund as an expense
+              • Save the refund as a cost, if you give one
             </div>
           </div>
           <div style={{ marginBottom: 12 }}>
@@ -2050,7 +2118,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
                     <div className="fk-line wrap-sm">
                       {prod?.photo_url ? <img className="fk-thumb" src={prod.photo_url} alt="" /> : <span className="fk-thumb"><Package size={18} /></span>}
                       <SearchSelect className="fk-pick" value={item.product_id} onChange={v => handleProductChange(v, idx)} options={productOptions}
-                        placeholder="Select a product" style={{ flex: 1, minWidth: 0 }} />
+                        placeholder={item.gone ? `${item.product_name} (deleted from Inventory)` : 'Select a product'} style={{ flex: 1, minWidth: 0 }} />
                       <button type="button" className="fk-icon" onClick={() => setScanning(scanning === idx ? null : idx)} aria-pressed={scanning === idx}
                         aria-label={scanning === idx ? 'Stop scanning' : 'Scan a barcode'} title={scanning === idx ? 'Stop scanning' : 'Scan a barcode'}>{scanning === idx ? <X size={17} /> : <ScanBarcode size={18} />}</button>
                       {cartItems.length > 1 && <button type="button" className="fk-icon danger" onClick={() => removeCartItem(idx)} aria-label="Remove this product" title="Remove this product"><Trash2 size={16} /></button>}
@@ -2060,7 +2128,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
                         <BarcodeScanner onScan={code => handleScanResult(code, idx)} onClose={() => setScanning(null)} />
                       </div>
                     )}
-                    {item.product_id && (
+                    {(item.product_id || item.gone) && (
                       <div className="fk-grid" style={{ marginTop: 12, alignItems: 'end', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
                         <div>
                           <label htmlFor={`qty-${idx}`} style={{ display: 'block', marginBottom: 5 }}>Qty</label>

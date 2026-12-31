@@ -18,6 +18,8 @@
 // at whichever is later: the start of the window, or the day the product was
 // added.
 
+import { toLocalISO } from './dates'
+
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 const DAY = 86400000
 
@@ -31,7 +33,7 @@ const normName = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim()
  */
 export function buildVelocity(products, orders, { windowDays = 60, now = Date.now() } = {}) {
   const since = new Date(now - windowDays * DAY)
-  const sinceISO = since.toISOString().slice(0, 10)
+  const sinceISO = toLocalISO(since)
 
   const byId = {}, byName = {}
   ;(orders || []).forEach(o => {
