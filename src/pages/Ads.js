@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import DateField from '../components/DateField'
 import { supabase } from '../lib/supabase'
 import { PageHeader, Card, Button, Input, Select, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
 import {
@@ -514,9 +515,9 @@ export default function Ads() {
                         <td style={{ whiteSpace: 'normal', minWidth: 270 }}>
                           <input aria-label="Campaign name" autoFocus value={rowEdit.name} onChange={e => setRow({ name: e.target.value })} style={{ width: '100%', fontWeight: 600 }} />
                           <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 6 }}>
-                            <input aria-label="Start date" type="date" value={rowEdit.start_date} onChange={e => setRow({ start_date: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
+                            <DateField aria-label="Start date" type="date" value={rowEdit.start_date} onChange={e => setRow({ start_date: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
                             →
-                            <input aria-label="End date" type="date" value={rowEdit.end_date} onChange={e => setRow({ end_date: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
+                            <DateField aria-label="End date" type="date" value={rowEdit.end_date} onChange={e => setRow({ end_date: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
                           </div>
                           <div style={{ fontSize: 11, color: '#a9a094', marginTop: 5 }}>No end date means it is still running</div>
                           <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>

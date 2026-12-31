@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import DateField from '../components/DateField'
 import { supabase } from '../lib/supabase'
 import { localToday } from '../lib/dates'
 import { PageHeader, Card, Button, Modal, Spinner, useToast, Toasts } from '../components/UI'
@@ -439,7 +440,7 @@ export default function TasksCalendar() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
             <div>
               <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: 5 }}>Date</label>
-              <input type="date" value={form.date} onChange={f('date')}
+              <DateField type="date" value={form.date} onChange={f('date')}
                 style={{ width: '100%', padding: '9px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' }} />
             </div>
             <div>

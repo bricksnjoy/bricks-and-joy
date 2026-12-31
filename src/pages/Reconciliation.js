@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import DateField from '../components/DateField'
 import * as XLSX from 'xlsx'
 import { supabase } from '../lib/supabase'
 import { PageHeader, Card, Button, Spinner, useToast, Toasts, Modal } from '../components/UI'
@@ -1481,7 +1482,7 @@ export default function Reconciliation() {
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <input type="date" value={booksStart} onChange={e => saveBooksStart(e.target.value)}
+              <DateField type="date" value={booksStart} onChange={e => saveBooksStart(e.target.value)}
                 style={{ border: '1px solid #e6e2da', borderRadius: 8, padding: '6px 10px', fontSize: 12.5, fontFamily: 'inherit' }} />
               {booksStart && <Button variant="ghost" onClick={() => saveBooksStart('')}><X size={13} /> Clear</Button>}
             </div>
@@ -1572,9 +1573,9 @@ export default function Reconciliation() {
                 <div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', fontSize: 13.5 }}>
                     <button className="rg" aria-label="Previous cycle" onClick={() => setPeriod(p => shiftPeriod(p.from, p.to, -1))}>‹</button>
-                    <input type="date" aria-label="From" className="rec-in-field" value={period.from} max={period.to || undefined} onChange={e => setPeriod(p => ({ ...p, from: e.target.value }))} />
+                    <DateField type="date" aria-label="From" className="rec-in-field" value={period.from} max={period.to || undefined} onChange={e => setPeriod(p => ({ ...p, from: e.target.value }))} />
                     <span>to</span>
-                    <input type="date" aria-label="To" className="rec-in-field" value={period.to} min={period.from || undefined} onChange={e => setPeriod(p => ({ ...p, to: e.target.value }))} />
+                    <DateField type="date" aria-label="To" className="rec-in-field" value={period.to} min={period.from || undefined} onChange={e => setPeriod(p => ({ ...p, to: e.target.value }))} />
                     <button className="rg" aria-label="Next cycle" onClick={() => setPeriod(p => shiftPeriod(p.from, p.to, 1))}>›</button>
                   </div>
                   <div style={{ fontSize: 13, color: '#c3cbd5', marginTop: 8 }}>
@@ -1698,9 +1699,9 @@ export default function Reconciliation() {
           {showMore && (
             <section className="rec-box" style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', padding: '16px 24px' }}>
               <span style={{ fontSize: 13.5, fontWeight: 600 }}>Dates</span>
-              <input type="date" aria-label="From" className="rec-in-field" value={period.from} onChange={e => setPeriod(p => ({ ...p, from: e.target.value }))} />
+              <DateField type="date" aria-label="From" className="rec-in-field" value={period.from} onChange={e => setPeriod(p => ({ ...p, from: e.target.value }))} />
               <span className="rec-note">to</span>
-              <input type="date" aria-label="To" className="rec-in-field" value={period.to} onChange={e => setPeriod(p => ({ ...p, to: e.target.value }))} />
+              <DateField type="date" aria-label="To" className="rec-in-field" value={period.to} onChange={e => setPeriod(p => ({ ...p, to: e.target.value }))} />
               <button className="rg" onClick={reapplyPeriod}>Use these dates</button>
               <span style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginLeft: 'auto' }}>
                 <button className="rg" title="Match again, keeping anything you set by hand" onClick={rerunAutoMatch}><RefreshCw size={15} /> Match again</button>
@@ -2287,7 +2288,7 @@ export default function Reconciliation() {
               </div>
               <div>
                 <label style={{ fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px', display: 'block', marginBottom: 5 }}>Date</label>
-                <input type="date" value={expenseModal.expense_date} onChange={e => setExpenseModal(f => ({ ...f, expense_date: e.target.value }))}
+                <DateField type="date" value={expenseModal.expense_date} onChange={e => setExpenseModal(f => ({ ...f, expense_date: e.target.value }))}
                   style={{ width: '100%', boxSizing: 'border-box', padding: '10px 13px', border: '1px solid #e0e0e0', borderRadius: 9, fontSize: 13, fontFamily: 'inherit' }} />
               </div>
             </div>

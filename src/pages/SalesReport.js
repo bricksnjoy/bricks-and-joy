@@ -9,6 +9,7 @@
 // The orders are read once; changing the dates, the grouping or a filter is
 // worked out in the browser, so moving between weeks is instant.
 
+import DateField from '../components/DateField'
 import React, { useEffect, useMemo, useState } from 'react'
 import * as XLSX from 'xlsx'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Cell } from 'recharts'
@@ -277,11 +278,11 @@ export default function SalesReport() {
         <div className="slr-controls">
           <div className="slr-field">
             <label htmlFor="slr-from">From</label>
-            <input id="slr-from" type="date" value={st.from} max={st.to} onChange={e => setFrom(e.target.value)} />
+            <DateField id="slr-from" type="date" required value={st.from} max={st.to} onChange={e => setFrom(e.target.value)} />
           </div>
           <div className="slr-field">
             <label htmlFor="slr-to">To</label>
-            <input id="slr-to" type="date" value={st.to} min={st.from} onChange={e => setTo(e.target.value)} />
+            <DateField id="slr-to" type="date" required value={st.to} min={st.from} onChange={e => setTo(e.target.value)} />
           </div>
           <div className="slr-field">
             <label>Show by</label>
@@ -962,9 +963,9 @@ const CSS = `
   .slr-controls { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; }
   .slr-field { display: flex; flex-direction: column; gap: 5px; }
   .slr-field label { font-size: 10.5px; color: #999; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
-  .slr-field input[type=date], .slr-field select, .slr-tools select {
+  .slr-field input, .slr-field select, .slr-tools select {
     border: 1px solid #e0e0e0; border-radius: 9px; padding: 8px 11px; font-size: 13px; font-family: inherit; color: var(--navy); background: #fff; outline: none; min-height: 38px; box-sizing: border-box; }
-  .slr-field input[type=date]:focus, .slr-field select:focus, .slr-tools select:focus { border-color: #FFA500; box-shadow: 0 0 0 3px rgba(255,165,0,.15); }
+  .slr-field input:focus, .slr-field select:focus, .slr-tools select:focus { border-color: #FFA500; box-shadow: 0 0 0 3px rgba(255,165,0,.15); }
   .slr-seg { display: inline-flex; background: #f3f3f3; border-radius: 10px; padding: 3px; gap: 2px; }
   .slr-seg button { border: none; background: transparent; color: #777; padding: 6px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; font-family: inherit; cursor: pointer; white-space: nowrap; min-height: 32px; }
   .slr-seg button.on { background: #fff; color: var(--navy); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
@@ -1088,7 +1089,7 @@ const CSS = `
     .slr-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .slr-controls .slr-field:nth-child(3) { grid-column: 1 / -1; }
     .slr-controls .slr-seg { display: flex; } .slr-controls .slr-seg button { flex: 1; }
-    .slr-field input[type=date], .slr-field select { width: 100%; }
+    .slr-field input, .slr-field select { width: 100%; }
     .slr-table .hide-sm { display: none; }
     .slr-table th, .slr-table td { padding-left: 7px; padding-right: 7px; }
     .slr-prod-extra { display: block; white-space: normal; }

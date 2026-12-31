@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useId } from 'react'
+import DateField from './DateField'
 import { createPortal } from 'react-dom'
 import { X, AlertTriangle, CheckCircle, Info, Inbox, Search, ChevronDown, Check } from 'lucide-react'
 
@@ -124,10 +125,11 @@ export function Button({ children, onClick, variant = 'primary', size = 'md', di
 export function Input({ label, error, style = {}, ...props }) {
   const auto = useId()
   const id = props.id || auto
+  const Box = ['date', 'time', 'datetime-local'].includes(props.type) ? DateField : 'input'
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 5, ...style }}>
       {label && <label htmlFor={id} style={{ fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{label}</label>}
-      <input {...props} id={id} style={{
+      <Box {...props} id={id} style={{
         padding: '10px 13px', border: `1px solid ${error ? '#e74c3c' : '#e0e0e0'}`, borderRadius: 9,
         fontSize: 13, fontFamily: 'inherit', background: '#fff', color: '#0d1b2a',
         outline: 'none', transition: 'border 0.15s', width: '100%', boxSizing: 'border-box'

@@ -115,6 +115,9 @@ export default function Orders() {
   const [modal, setModal] = useState(false)
   const [editOrder, setEditOrder] = useState(null)
   const [editOrderRows, setEditOrderRows] = useState([])
+  const [editCovered, setEditCovered] = useState([])            // costs the shop covers on it, kept in Cost Management
+  const editingRef = useRef(null)
+  const [viewCovered, setViewCovered] = useState([])
   const [editChargeRows, setEditChargeRows] = useState([])      // existing cost lines when editing
   const [viewModal, setViewModal] = useState(null)
   const [payModal, setPayModal] = useState(null)
@@ -204,6 +207,7 @@ export default function Orders() {
   const holdsStock = row => stockAtDispatch ? !!row.stock_deducted : (row.status !== 'cancelled')
 
   function openAdd() {
+    editingRef.current = null; setEditCovered([])
     const { invoicePrefix } = getSettings()
     const num = `${invoicePrefix || 'INV'}-${Date.now().toString().slice(-6)}`
     setForm({ ...EMPTY_FORM, order_date: today(), delivery_date: today(), invoice_number: num })
@@ -212,6 +216,28 @@ export default function Orders() {
     setEditChargeRows([])
     setModal(true)
   }
+
+  // A cost the shop covers is not a line on the invoice: it is only in Cost
+  // Management, named "what for — invoice". Read back from there, or it looks
+  // lost once the order is opened again.
+  async function coveredCostsOf(order, chargeRows) {
+    const inv = order?.invoice_number
+    if (!inv) return []
+    const { data, error } = await supabase.from('expenses').select('*').eq('reference', inv)
+    if (error) { toast.error('Could not read the costs you cover on this order'); return [] }
+    const end = ` — ${inv}`
+    const charged = new Set(chargeRows.flatMap(r => [chargeLabel(r), String(r.product_name || '')]))
+    return (data || []).filter(e => String(e.description || '').endsWith(end))
+      .map(e => ({ ...e, label: e.description.slice(0, -end.length) }))
+      .filter(e => !charged.has(e.label))
+  }
+  useEffect(() => {
+    setViewCovered([])
+    if (!viewModal) return
+    let live = true
+    coveredCostsOf(viewModal, chargesFor(viewModal)).then(list => { if (live) setViewCovered(list) })
+    return () => { live = false }
+  }, [viewModal])
 
   function openEdit(order) {
     // Load all rows belonging to this invoice (multi-item support)
@@ -268,6 +294,17 @@ export default function Orders() {
     setEditOrder(order)
     setEditOrderRows(rows)
     setEditChargeRows(chargeRows)
+    setEditCovered([])
+    editingRef.current = order.id
+    coveredCostsOf(order, chargeRows).then(list => {
+      if (editingRef.current !== order.id || !list.length) return
+      setEditCovered(list)
+      setForm(p => {
+        // An older order can hold the same cost on its own row as well
+        const fresh = list.filter(e => !p.charges.some(c => c.covered && c.label === e.label))
+        return { ...p, charges: [...p.charges, ...fresh.map(e => ({ key: 'cost-' + e.id, expenseId: e.id, label: e.label, amount: Number(e.amount) || '', covered: true }))] }
+      })
+    })
     
     setModal(true)
   }
@@ -471,6 +508,7 @@ export default function Orders() {
   async function logChargeExpenses() {
     const inv = form.invoice_number || form.customer_name || ''
     for (const c of liveCharges()) {
+      if (c.expenseId) continue     // already there: syncCoveredCosts keeps it up to date
       const desc = `${c.label} — ${inv}`
       const { data } = await supabase.from('expenses').select('id').eq('description', desc).limit(1)
       if (data && data.length) continue
@@ -484,6 +522,37 @@ export default function Orders() {
       }
       let { error } = await supabase.from('expenses').insert(payload)
       while (error && dropMissingCol(error, payload)) { error = (await supabase.from('expenses').insert(payload)).error }
+      if (error) toast.error(`"${c.label}" was not saved in Cost Management: ${error.message}`)
+    }
+  }
+
+  // The costs the shop covers that were read back in openEdit: carry a change or
+  // a removal through to Cost Management. Untouched ones are left alone.
+  async function syncCoveredCosts() {
+    const inv = form.invoice_number || form.customer_name || ''
+    const gone = []
+    for (const e of editCovered) {
+      const c = (form.charges || []).find(x => x.expenseId === e.id)
+      if (!c) { if (!(form.charges || []).some(x => x.covered && x.label === e.label)) gone.push(e); continue }
+      const label = (c.label || '').trim() || 'Extra cost', amount = parseFloat(c.amount) || 0
+      if (!(amount > 0)) { gone.push(e); continue }
+      if (label === e.label && amount === Number(e.amount)) continue
+      const patch = { description: `${label} — ${inv}` }
+      if (label !== e.label) patch.category = chargeCategory(label)
+      if (amount !== Number(e.amount)) Object.assign(patch, { amount }, e.currency === 'USD' ? { currency: 'MVR', usd_amount: null, fx_rate: null } : {})
+      const { error } = await supabase.from('expenses').update(patch).eq('id', e.id)
+      if (error) toast.error(`"${e.label}" was not changed in Cost Management: ${error.message}`)
+      else logAudit('update', 'expense', `${patch.category || e.category} · ${patch.description}`, { amount, was: Number(e.amount), why: 'changed on its order' })
+    }
+    if (!gone.length) return
+    // One already matched to the bank statement was really paid, so it stays
+    const h = await supabase.from('reconciliations').select('cleared')
+    const cleared = new Set((h.data || []).flatMap(r => (Array.isArray(r.cleared) ? r.cleared : [])))
+    for (const e of gone) {
+      if (h.error || cleared.has('expense:' + e.id)) { toast.error(`"${e.label}" stays in Cost Management: ${h.error ? 'could not check your bank matches' : 'it is matched to your bank statement'}`); continue }
+      const { error } = await supabase.from('expenses').delete().eq('id', e.id)
+      if (error) toast.error(`"${e.label}" is still in Cost Management: ${error.message}`)
+      else logAudit('delete', 'expense', `${e.category} · ${e.description}`, { amount: Number(e.amount), expense_date: e.expense_date, why: 'removed from its order' })
     }
   }
 
@@ -499,12 +568,15 @@ export default function Orders() {
         const payload = buildChargeRow(w.label, w.amount)
         let { error } = await supabase.from('orders').update(payload).eq('id', e.id)
         while (error && dropMissingCol(error, payload)) { error = (await supabase.from('orders').update(payload).eq('id', e.id)).error }
+        if (error) toast.error(`Extra cost "${w.label}" was not saved: ${error.message}`)
       } else if (w && !e) {
         const payload = buildChargeRow(w.label, w.amount)
         let { error } = await supabase.from('orders').insert(payload)
         while (error && dropMissingCol(error, payload)) { error = (await supabase.from('orders').insert(payload)).error }
+        if (error) toast.error(`Extra cost "${w.label}" was not saved: ${error.message}`)
       } else if (!w && e) {
-        await supabase.from('orders').delete().eq('id', e.id)
+        const { error } = await supabase.from('orders').delete().eq('id', e.id)
+        if (error) toast.error(`An extra cost was not removed: ${error.message}`)
       }
     }
   }
@@ -642,6 +714,7 @@ export default function Orders() {
       // Extra costs — bring the invoice's cost lines in line with the form and
       // record each one in Cost Management.
       await syncChargeRows(editChargeRows)
+      await syncCoveredCosts()
       await logChargeExpenses()
       logAudit('update', 'order', `${form.invoice_number || ''} — ${form.customer_name}`, { items: validItems.length, total: cartTotal, came_from: cameFromLabel(form.came_from) || null })
       setSaving(false)
@@ -1685,7 +1758,8 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
             const legacy = []
             if (Number(viewModal.delivery_fee) > 0) legacy.push({ id: 'l-fee', product_name: 'Island delivery fee', total_price: Number(viewModal.delivery_fee), covered: viewModal.delivery_fee_covered })
             if (Number(viewModal.special_request_cost) > 0) legacy.push({ id: 'l-gift', product_name: 'Gift / special request', total_price: Number(viewModal.special_request_cost), covered: viewModal.special_request_covered })
-            const all = [...rows, ...legacy]
+            const covered = viewCovered.filter(e => !legacy.some(l => l.product_name === e.label)).map(e => ({ id: e.id, product_name: e.label, total_price: Number(e.amount), covered: true }))
+            const all = [...rows, ...legacy, ...covered]
             if (!all.length) return null
             const sum = all.reduce((t, c) => t + (c.covered ? 0 : Number(c.total_price) || 0), 0)
             return (

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import DateField from '../components/DateField'
 import { supabase } from '../lib/supabase'
 import { startView } from '../lib/openPage'
 import { localToday } from '../lib/dates'
@@ -246,12 +247,14 @@ export default function Deliveries() {
       </select>
     )
   }
+  // Called, not rendered as tags: a tag made in here is a new one on every
+  // change, which would shut the open calendar
   const DateInput = ({ o, width = 150 }) => (
-    <input className="dlv-input" type="date" value={effectiveDate(o)} style={{ width, borderColor: isDirty(o) ? '#FFA500' : undefined }}
+    <DateField className="dlv-input" type="date" value={effectiveDate(o)} style={{ width, borderColor: isDirty(o) ? '#FFA500' : undefined }}
       onChange={e => draftChange(o.id, { delivery_date: e.target.value || null })} />
   )
   const TimeInput = ({ o, width = 120 }) => (
-    <input className="dlv-input" type="time" value={effectiveTime(o)} style={{ width, borderColor: isDirty(o) ? '#FFA500' : undefined }}
+    <DateField className="dlv-input" type="time" value={effectiveTime(o)} style={{ width, borderColor: isDirty(o) ? '#FFA500' : undefined }}
       onChange={e => draftChange(o.id, { delivery_time: e.target.value || null })} />
   )
   const SaveBtn = ({ o }) => isDirty(o)
@@ -402,11 +405,11 @@ export default function Deliveries() {
                       </label>
                       <label style={{ fontSize: 11, color: '#999', fontWeight: 600 }}>
                         <span style={{ display: 'block', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Delivery date</span>
-                        <DateInput o={o} width={170} />
+                        {DateInput({ o, width: 170 })}
                       </label>
                       <label style={{ fontSize: 11, color: '#999', fontWeight: 600 }}>
                         <span style={{ display: 'block', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Delivery time</span>
-                        <TimeInput o={o} width={130} />
+                        {TimeInput({ o, width: 130 })}
                       </label>
                     </div>
                     <div><SaveBtn o={o} /></div>
@@ -446,8 +449,8 @@ export default function Deliveries() {
                       </td>
                       <td style={{ padding: '10px 12px' }}><StatusBadge status={o.status} /></td>
                       <td style={{ padding: '10px 12px' }}><StaffInput o={o} /></td>
-                      <td style={{ padding: '10px 12px' }}><DateInput o={o} /></td>
-                      <td style={{ padding: '10px 12px' }}><TimeInput o={o} /></td>
+                      <td style={{ padding: '10px 12px' }}>{DateInput({ o })}</td>
+                      <td style={{ padding: '10px 12px' }}>{TimeInput({ o })}</td>
                       <td style={{ padding: '10px 12px', width: 80 }}>
                         <SaveBtn o={o} />
                       </td>
