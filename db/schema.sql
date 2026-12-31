@@ -435,7 +435,7 @@ create table if not exists loans (
   tenure_months integer,
   grace_months integer default 0,
   profit_rate numeric default 0,
-  rate_type text default 'flat',               -- flat | reducing | none
+  rate_type text default 'flat',               -- flat | reducing | fixed | none
   total_payable numeric,
   reference text,
   status text default 'active',                -- active | closed
@@ -949,6 +949,16 @@ alter table supplier_payments add column if not exists slips jsonb default '[]':
 alter table supplier_payments add column if not exists payment_references jsonb default '[]'::jsonb;
 alter table suppliers         add column if not exists is_overseas boolean default false;
 alter table loans             add column if not exists lenders jsonb default '[]'::jsonb;
+-- How it is paid back: monthly | once (on due_on) | open (no date agreed). A loan
+-- from before this has no plan, and is monthly when it has a number of months.
+alter table loans             add column if not exists repay_plan text;
+alter table loans             add column if not exists due_on date;
+-- rate_type 'fixed': an agreed amount on top, instead of a rate
+alter table loans             add column if not exists extra_amount numeric;
+-- Where the money landed: bank | cash (the drawer)
+alter table loans             add column if not exists received_in text default 'bank';
+-- The day it was marked settled with the lender
+alter table loans             add column if not exists settled_on date;
 alter table products          add column if not exists variant_group text;
 alter table products          add column if not exists variant_label text;
 -- Where the units are kept: [{ place, qty }]. Staff-only — shop_products leaves it out.
@@ -2271,6 +2281,14 @@ create trigger books_closed before insert or update or delete on supplier_paymen
 drop trigger if exists books_closed on loan_payments;
 create trigger books_closed before insert or update or delete on loan_payments for each row
   execute function keep_books_closed('paid_on', 'amount', 'principal', 'profit');
+-- Borrowed money sits on the balance sheet from the day it came, until it is
+-- repaid or the loan is settled
+drop trigger if exists books_closed on loans;
+create trigger books_closed before insert or update or delete on loans for each row
+  execute function keep_books_closed('received_date', 'amount', 'received_in');
+drop trigger if exists settled_closed on loans;
+create trigger settled_closed before insert or update or delete on loans for each row
+  execute function keep_books_closed('settled_on', 'status', 'amount');
 drop trigger if exists books_closed on cash_movements;
 create trigger books_closed before insert or update or delete on cash_movements for each row
   execute function keep_books_closed('occurred_on', 'amount', 'kind');

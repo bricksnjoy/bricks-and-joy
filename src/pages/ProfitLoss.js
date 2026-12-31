@@ -12,6 +12,7 @@ import { toLocalISO } from '../lib/dates'
 import { netOf, discountOf, isRevenue, costOfRow } from '../lib/money'
 import { buildStatements, priorMonth, CASH_LINES } from '../lib/statements'
 import { buildBalanceSheet } from '../lib/balanceSheet'
+import { loanState } from '../lib/loans'
 import { readLocalSettled } from '../lib/reconStore'
 import { useUsdRate, validRate } from '../lib/fx'
 import { buildChecklist } from '../lib/booksChecklist'
@@ -443,17 +444,16 @@ export default function Accounting() {
     downloadCSV('loans-statement.csv',
       ['Loan no.', 'Lender(s)', 'Lender detail', 'Used for', 'Received', 'Tenure (months)', 'Grace (months)', 'Rate %', 'Rate type', 'Amount', 'Total payable', 'Profit cost', 'Monthly', 'Paid', 'Remaining', 'Status'],
       loans.map(l => {
-        const paid = loanPays.filter(p => p.loan_id === l.id).reduce((s, p) => s + num(p.amount), 0)
-        const payable = num(l.total_payable) || num(l.amount)
+        const st = loanState(l, loanPays.filter(p => p.loan_id === l.id))
         const detail = Array.isArray(l.lenders)
           ? l.lenders.map(x => [x.name, x.type, num(x.amount) ? `MVR ${num(x.amount)}` : '', x.phone].filter(Boolean).join(' ')).join(' | ')
           : ''
         return [
           l.reference || '', l.lender || '', detail, l.purpose || '',
           l.received_date || l.taken_on || '', l.tenure_months || '', l.grace_months || 0,
-          num(l.profit_rate), l.rate_type || '', num(l.amount).toFixed(2), payable.toFixed(2),
-          Math.max(0, payable - num(l.amount)).toFixed(2), num(l.monthly_payment).toFixed(2),
-          paid.toFixed(2), Math.max(0, payable - paid).toFixed(2), l.status || 'active',
+          num(l.profit_rate), l.rate_type || '', num(l.amount).toFixed(2), st.total.toFixed(2),
+          st.cost.toFixed(2), num(l.monthly_payment).toFixed(2),
+          st.paid.toFixed(2), st.left.toFixed(2), st.settled ? 'settled' : st.closed ? 'paid back' : 'active',
         ]
       })
     )
@@ -1014,7 +1014,7 @@ export default function Accounting() {
                 <Heading>LIABILITIES</Heading>
                 <SubHeading>Due within a year</SubHeading>
                 <Line label="Owed to suppliers" sub={liabilities.payable > 0.005 ? `${plural(detail.payableCount, 'received order', 'received orders')} not fully paid` : 'Every received order is paid'} val={liabilities.payable} color={liabilities.payable > 0.005 ? red : undefined} />
-                {liabilities.loans > 0.005 && <Line label="Loans — next 12 months" sub={`${detail.loanRows.map(l => l.lender).join(', ')} · what the next twelve instalments pay off, without their profit`} val={liabilities.loansCurrent} color={red} />}
+                {liabilities.loans > 0.005 && <Line label="Loans — next 12 months" sub={`${detail.loanRows.map(l => l.lender).join(', ')} · what falls due in the next twelve months, without its profit`} val={liabilities.loansCurrent} color={red} />}
                 {liabilities.adUnmatched > 0.005 && <Line label="Ad spend not matched to a top-up" sub="Campaigns spent more than the top-ups recorded — add the missing top-up in Ads & Campaigns" val={liabilities.adUnmatched} color={red} />}
                 <Subtotal label="Total due within a year" val={liabilities.current} />
                 <SubHeading>Long-term</SubHeading>
@@ -1061,7 +1061,7 @@ export default function Accounting() {
                 <div style={{ marginBottom: 6 }}><b>Bank</b> — {detail.anchor ? 'the closing balance of your last saved bank reconciliation, then everything since that isn\'t ticked off yet: paid orders, loans and cash banked in; costs, supplier payments and loan repayments out.' : 'paid orders, loans and cash banked in; costs, supplier payments and loan repayments out.'} Counted the same way as on the Reconciliation page.</div>
                 <div style={{ marginBottom: 6 }}><b>Ad accounts</b> — dollars bought with a top-up sit in the ad account until a campaign spends them, so they're still yours until then.</div>
                 <div style={{ marginBottom: 6 }}><b>Suppliers</b> — each batch order (with its freight and fees) against what you've paid on it. Unpaid orders still on their way aren't owed yet.</div>
-                <div style={{ marginBottom: 6 }}><b>Loans</b> — split by the monthly instalment: what the next twelve pay off is due within a year, the rest is long-term.</div>
+                <div style={{ marginBottom: 6 }}><b>Loans</b> — split by when it falls due: the next twelve months, and after that. A loan with no date agreed counts as due within the year.</div>
                 <div style={{ marginBottom: 6 }}><b>Profit kept</b> — net sales less what they cost, running costs and loan profit, since the start ({fmt(all.netSales)} − {fmt(all.costOfSales)} − {fmt(all.totalOpex)} − {fmt(all.finance)}{Math.abs(all.cashDiff) > 0.005 ? ` ${all.cashDiff >= 0 ? '+' : '−'} ${fmt(Math.abs(all.cashDiff))} cash counts` : ''}).</div>
                 <div><b>Owner's money</b> — the one figure nothing records, so it's whatever makes the sheet balance. If it looks wrong, something above is missing from the records.</div>
                 {periodFilter !== 'all' && <div style={{ marginTop: 10, color: '#999' }}>A balance sheet shows one day, so this is today's position whichever month is picked above.</div>}

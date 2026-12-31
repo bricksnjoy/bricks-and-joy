@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import DateField from '../components/DateField'
 import * as XLSX from 'xlsx'
 import { supabase } from '../lib/supabase'
+import { loanInCash, payInCash } from '../lib/loans'
 import { PageHeader, Card, Button, Spinner, useToast, Toasts, Modal } from '../components/UI'
 import { Upload, CheckCircle, AlertTriangle, X, Plus, FileSpreadsheet, EyeOff, RefreshCw, Lock, History, Settings, Undo2 } from 'lucide-react'
 import { getSettings } from '../lib/settings'
@@ -323,7 +324,8 @@ export default function Reconciliation() {
         label: `${o.customer_name || 'Order'}${o.invoice_number ? ' · ' + o.invoice_number : ''}`,
         method: o.payment_method || '',
       })),
-    ...loans.filter(l => Number(l.amount) > 0).map(l => ({
+    // Borrowed or repaid in cash is Cash in Hand's too
+    ...loans.filter(l => Number(l.amount) > 0 && !loanInCash(l)).map(l => ({
       id: 'loan:' + l.id, kind: 'loan',
       date: new Date(l.received_date || l.taken_on),
       amount: Number(l.amount), ref: l.reference || '',
@@ -353,7 +355,7 @@ export default function Reconciliation() {
       refList: Array.isArray(p.payment_references) ? p.payment_references : null,
       label: `Supplier payment · ${p.supplier_name || ''}`,
     })),
-    ...loanPays.map(p => {
+    ...loanPays.filter(p => !payInCash(p)).map(p => {
       const l = loans.find(x => x.id === p.loan_id)
       return {
         id: 'lpay:' + p.id, kind: 'lpay',

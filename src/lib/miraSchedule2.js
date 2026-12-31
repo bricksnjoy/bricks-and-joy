@@ -14,6 +14,7 @@ import { computeSummary, num } from './business'
 import { getSettings, saveSettings } from './settings'
 import { localToday } from './dates'
 import { netOf } from './money'
+import { loanOwed } from './loans'
 
 const FORM_URL = '/forms/mira-schedule-2.pdf'
 // The TIN lives in Settings → Financial so it can be set in one place. An older
@@ -52,11 +53,8 @@ export function computeFinancialPosition(data) {
   const payables = purchases
     .filter(po => po.status !== 'received')
     .reduce((t, po) => t + num(po.total_cost || num(po.unit_cost) * (parseInt(po.qty) || 0)), 0)   // B12
-  const loansOutstanding = loans.reduce((t, l) => {
-    const payable = num(l.total_payable) || num(l.amount)
-    const paid = loanPays.filter(p => p.loan_id === l.id).reduce((a, p) => a + num(p.amount), 0)
-    return t + Math.max(0, payable - paid)
-  }, 0)                                                                     // B14
+  // The amount borrowed and not yet repaid, as on the Balance Sheet
+  const loansOutstanding = loans.reduce((t, l) => t + loanOwed(l, loanPays, localToday()).owed, 0)   // B14
   const totalLiabilities = payables + loansOutstanding                     // B16
 
   // Equity — with no share capital tracked, owner's equity is simply what the

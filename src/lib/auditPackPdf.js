@@ -292,7 +292,7 @@ export function auditNotes(pack, info) {
       two("Owner's drawings", y => -y.pos.sheet.equity.personal),
       two('Total equity', y => y.pos.sheet.equity.total, true)] },
     { no: 9, title: 'Borrowings', paras: [
-      d.loanRows.length ? 'Loans are carried at the amount borrowed less repayments. The part the next twelve instalments pay off is shown as short-term; the rest as long-term.' : `There were no loans outstanding at ${end}.`,
+      d.loanRows.length ? 'Loans are carried at the amount borrowed less repayments. The part falling due within twelve months is shown as short-term; the rest as long-term.' : `There were no loans outstanding at ${end}.`,
       `Finance costs (the profit part of loan repayments) in ${y1}: MVR ${Math.round(num(inc.finance)).toLocaleString('en-US')}.`,
     ], table: d.loanRows.length ? [['Lender', 'Within a year', 'After a year', 'Total'],
       ...d.loanRows.map(r => [r.lender, r.dueInYear, r.owed - r.dueInYear, r.owed]),

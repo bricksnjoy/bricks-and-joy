@@ -4,6 +4,7 @@ import { localToday } from './dates'
 import { netOf, isRevenue, costOfRow } from './money'
 import { buildLedger, isTopup, topupInfo } from './adLedger'
 import { SHEET_GROUPS, sheetGroupOf } from './costCategories'
+import { loanState } from './loans'
 
 export const AD_CATS = ['Meta Ads', 'Promotions', 'Sponsorship']
 export const OPEN_KEY = 'bnj_opening_balance'
@@ -104,12 +105,10 @@ export function computeBusiness(data) {
   })
   const categorySummary = Object.values(catMap).map(c => ({ ...c, covered: c.revenue >= c.spent })).sort((a, b) => b.revenue - a.revenue)
 
-  // loans — what is owed is the total payable (principal + profit), not just the
-  // amount borrowed, so the remaining figure matches the repayment schedule
+  // loans — total and remaining include their profit, as the Loans page shows them
   const loanRows = loans.map(l => {
-    const paid = loanPays.filter(lp => lp.loan_id === l.id).reduce((s, lp) => s + num(lp.amount), 0)
-    const payable = num(l.total_payable) || num(l.amount)
-    return { ...l, payable, profitCost: Math.max(0, payable - num(l.amount)), paid, remaining: Math.max(0, payable - paid) }
+    const st = loanState(l, loanPays.filter(lp => lp.loan_id === l.id))
+    return { ...l, payable: st.total, profitCost: st.cost, paid: st.paid, remaining: st.left }
   })
 
   return { monthly, totals, inventory, adBreakdown, productAnalysis, categorySummary, loanRows }

@@ -104,7 +104,9 @@ export function dataAsAt(data, asAt) {
     products: (data.products || []).map(p => ({ ...p, stock_qty: stockById.get(p.id) ?? 0 })),
     expenses: (data.expenses || []).filter(e => on(e.expense_date)),
     supplierPayments: (data.supplierPayments || []).filter(p => on(p.payment_date)),
-    loans: (data.loans || []).filter(l => on(l.received_date || l.taken_on)),
+    // A loan settled after the year end was still running on the day
+    loans: (data.loans || []).filter(l => on(l.received_date || l.taken_on))
+      .map(l => (l.status === 'closed' && dayOf(l.settled_on) > asAt ? { ...l, status: 'active' } : l)),
     loanPays: (data.loanPays || []).filter(p => on(p.paid_on)),
     cashMoves: (data.cashMoves || []).filter(m => on(m.occurred_on)),
     // A use of dollars counts from the day of the cost it paid, which is filtered above

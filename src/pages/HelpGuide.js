@@ -322,6 +322,18 @@ const GUIDES = [
     ],
   },
   {
+    id: 'loans',
+    icon: DollarSign,
+    title: 'Loans',
+    desc: 'Money the shop borrowed, what to pay and when.',
+    steps: [
+      { text: 'Open Loans and press "Add a loan". Write who lent it, how much, and the day the money came.' },
+      { text: 'Choose how it is paid back: every month, all at once, or when you can.' },
+      { text: 'Each time you pay, press "Record payment" and add the slip.', tip: 'It goes to the oldest month still owing, whatever day you pay. Paying extra lowers the months after it.' },
+      { text: 'The lender says you owe nothing more? Open "Show details" and press "Mark as settled".', tip: 'Do not add a loan as a sale, or a repayment as a cost. The reports already count them.' },
+    ],
+  },
+  {
     id: 'sales-report',
     icon: BarChart2,
     color: '#FFA500',

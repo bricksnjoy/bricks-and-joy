@@ -1,1071 +1,857 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { uploadImages, SLIP } from '../lib/uploadImage'
 import { localToday } from '../lib/dates'
-import { readSlip } from '../lib/slipOcr'
 import { logAudit } from '../lib/audit'
-import { blockedByLock } from '../lib/periodLock'
-import { SlipNote, RescanButton } from '../components/SlipScan'
-import { PageHeader, Card, Button, Input, Select, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
-import {
-  Plus, Trash2, Landmark, CreditCard, Paperclip, ChevronDown, ChevronRight,
-  Calendar, FileText, X, Edit2, AlertTriangle, Percent, Wallet, Scale, Eye, ScanLine
-} from 'lucide-react'
+import { blockedByLock, getLock, isLocked } from '../lib/periodLock'
+import { loanState, planOf, receivedOn, loanInCash, payInCash, dueDateOf, usualFirst, fromFirst, PAYMENT_DAY } from '../lib/loans'
+import { FormStyles, Section, MoreSection, Segmented } from '../components/FormKit'
+import { useSlipScan, SlipNote, RescanButton } from '../components/SlipScan'
+import { PageHeader, Input, Select, Modal, Spinner, useToast, Toasts } from '../components/UI'
+import { Plus, Trash2, Landmark, ChevronDown, FileText, X, Pencil, AlertTriangle, CheckCircle2, Upload, Banknote, UserPlus, Phone } from 'lucide-react'
+
+// What the shop borrowed, what is still to pay, and every payment made. All of
+// the maths — which month a payment covers, what is left, what a loan costs — is
+// in lib/loans.js, which the reports use too.
 
 const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n }
-const money = n => `MVR ${num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-const money0 = n => `MVR ${Math.round(num(n)).toLocaleString('en-US')}`
+const money = n => {
+  const v = Math.round(num(n) * 100) / 100
+  return `MVR ${v.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })}`
+}
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const partsOf = d => String(d || '').slice(0, 10).split('-').map(Number)
+const day = d => { const [y, m, n] = partsOf(d); return n ? `${n} ${MON[m - 1]} ${y}` : '' }
+const monthName = d => { const [y, m] = partsOf(d); return m ? `${MONTHS[m - 1]}${y === Number(localToday().slice(0, 4)) ? '' : ` ${y}`}` : '' }
+const clock = t => { const [h, m] = String(t || '').split(':').map(Number); return isNaN(m) ? '' : `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
+const listOf = a => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0] || '')
+const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`
 
-const RATE_TYPES = [
-  { value: 'flat', label: 'Flat rate — profit on the full amount' },
-  { value: 'reducing', label: 'Reducing balance — profit on what is left' },
-  { value: 'none', label: 'No profit / interest' },
-]
 const METHODS = ['Bank transfer', 'Cash', 'Cheque', 'Standing order', 'Other']
 const LENDER_TYPES = ['Family', 'Friend', 'Bank', 'Investor', 'Business', 'Other']
-const EMPTY_LENDER = { name: '', type: 'Family', amount: '', phone: '' }
-const PAYMENT_DAY = 28          // payments go out on the 28th
-const RECONCILE_DAY = 29        // and are checked the next morning
-
-const EMPTY_LOAN = {
-  lender: '', lenders: [{ ...EMPTY_LENDER }], reference: '', amount: '', purpose: '',
-  taken_on: localToday(), received_date: localToday(),
-  tenure_months: 12, grace_months: 0, profit_rate: '', rate_type: 'flat',
-  monthly_auto: true, monthly_payment: '', payment_day: PAYMENT_DAY,
-  notes: '', slips: [], received_slips: [],
-}
-
-const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-
-// The nth instalment falls on the payment day of the month that many months
-// after the grace period ends — so a loan received on the 23rd with no grace
-// has its first payment on the 28th of the following month.
-function dueDateFor(startISO, graceMonths, n, day) {
-  if (!startISO) return null
-  const d = new Date(startISO + 'T00:00:00')
-  if (isNaN(d)) return null
-  const base = new Date(d.getFullYear(), d.getMonth() + (graceMonths || 0) + n, 1)
-  const lastDay = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate()
-  base.setDate(Math.min(day || PAYMENT_DAY, lastDay))
-  return iso(base)
-}
-
-// What the loan costs in total, and what one month comes to.
-export function loanMaths(l) {
-  const principal = num(l.amount)
-  const months = Math.max(0, parseInt(l.tenure_months) || 0)
-  const rate = num(l.profit_rate)
-  const type = l.rate_type || 'flat'
-  let totalPayable = principal
-  if (months > 0 && rate > 0) {
-    if (type === 'flat') {
-      totalPayable = principal + principal * (rate / 100) * (months / 12)
-    } else if (type === 'reducing') {
-      const i = rate / 100 / 12
-      const inst = i > 0 ? (principal * i) / (1 - Math.pow(1 + i, -months)) : principal / months
-      totalPayable = inst * months
-    }
-  }
-  const profit = Math.max(0, totalPayable - principal)
-  const suggestedMonthly = months > 0 ? totalPayable / months : 0
-  return { principal, months, rate, type, totalPayable, profit, suggestedMonthly }
-}
-
-// ── The monthly schedule ──────────────────────────────────────────────────────
-// Each month's figure is what is still owed spread over the months left to run,
-// so paying extra one month lowers every month after it, and paying short
-// raises them. Payments belong to the month they were made in — a payment made
-// on the 30th still counts for that month's 28th.
-function buildSchedule(loan, payments) {
-  const { months, totalPayable } = loanMaths(loan)
-  const start = loan.received_date || loan.taken_on
-  const grace = Math.max(0, parseInt(loan.grace_months) || 0)
-  const day = parseInt(loan.payment_day) || PAYMENT_DAY
-  if (!months || !start) return { rows: [], monthly: 0, extraPaid: 0 }
-
-  const dues = []
-  for (let i = 1; i <= months; i++) dues.push(dueDateFor(start, grace, i, day))
-
-  const sorted = [...payments].sort((a, b) => (a.paid_on || '').localeCompare(b.paid_on || ''))
-  const today = localToday()
-  // Whether the loan is actually cleared — judged on money really paid, not on
-  // the projected balance, which always winds down to zero on the last row.
-  const totalPaid = payments.reduce((s, p) => s + num(p.amount), 0)
-  const settled = totalPayable > 0 && totalPaid >= totalPayable - 0.005
-  const rows = []
-  let balance = totalPayable
-  let idx = 0
-
-  for (let i = 0; i < months; i++) {
-    const monthsLeft = months - i
-    const due = Math.max(0, balance / monthsLeft)
-    // Everything paid before the next instalment falls due belongs to this month
-    const cutoff = dues[i + 1] || '9999-12-31'
-    const mine = []
-    while (idx < sorted.length && (sorted[idx].paid_on || '9999-12-31') < cutoff) { mine.push(sorted[idx]); idx++ }
-    const paid = mine.reduce((s, p) => s + num(p.amount), 0)
-    const openingBalance = balance
-    // A month that hasn't fallen due yet is assumed to be paid in full, so the
-    // schedule stays flat at total ÷ tenure until something actually changes.
-    // Pay extra and the balance drops further, lowering every month after it;
-    // miss a month that has already fallen due and the shortfall stays owed,
-    // raising the months that follow.
-    const notYetDue = !dues[i] || dues[i] >= today
-    const consumed = notYetDue ? Math.max(paid, due) : paid
-    balance = Math.max(0, balance - consumed)
-
-    let status
-    if (settled) status = 'paid'
-    else if (due > 0 && paid >= due - 0.005) status = 'paid'
-    else if (paid > 0) status = 'partial'
-    else if (dues[i] && dues[i] < today) status = 'overdue'
-    else status = 'upcoming'
-
-    rows.push({
-      n: i + 1, due: dues[i], amount: due, paid, payments: mine, status,
-      openingBalance, closingBalance: balance,
-      // How much of this month's payment went beyond what was asked for
-      extra: Math.max(0, paid - due),
-    })
-  }
-
-  // Anything still sitting in `balance` after the last month is arrears
-  const nextMonthly = rows.find(r => r.status === 'upcoming' || r.status === 'overdue')?.amount || 0
-  return { rows, monthly: nextMonthly, remainingBalance: balance }
-}
-
+const NEW_LENDER = { name: '', type: 'Family', amount: '', phone: '' }
 const STATUS = {
-  paid:     { color: 'green', label: 'Paid' },
-  partial:  { color: 'amber', label: 'Part paid' },
-  overdue:  { color: 'red',   label: 'Overdue' },
-  upcoming: { color: 'gray',  label: 'Upcoming' },
+  paid: ['Paid', 'ok'], overdue: ['Overdue', 'bad'], partial: ['Part paid', 'warn'], due: ['Due this month', 'warn'], upcoming: ['To come', ''],
 }
 
-// Upload to storage, falling back to an inline data URL when the bucket isn't
-// reachable — either way the slip is viewable from the loan.
-async function readFiles(fileList) {
-  const rs = await uploadImages(fileList, { prefix: 'loan', preset: SLIP })
-  return rs.filter(r => r.url).map(r => ({ name: r.name, type: r.type, url: r.url }))
-}
+const lendersOf = l => (Array.isArray(l.lenders) && l.lenders.length
+  ? l.lenders
+  : l.lender ? [{ name: l.lender, type: 'Other', amount: l.amount, phone: '' }] : [])   // older loans kept one name
+const nameOf = l => l.lender || 'Lender not set'
+const slipsOf = s => (Array.isArray(s) ? s : [])
+const isImage = s => (s.type || '').startsWith('image/') || /^data:image/.test(s.url || '') || /\.(jpe?g|png|webp|gif)(\?|$)/i.test(s.url || '')
 
-// Save, quietly dropping any column the database doesn't have yet.
-async function writeStrip(table, payload, where) {
-  let body = { ...payload }
-  const dropped = []
-  const run = () => (where ? supabase.from(table).update(body).eq('id', where) : supabase.from(table).insert(body))
-  let res = await run()
-  while (res.error && /column .* does not exist|could not find/i.test(res.error.message || '')) {
-    const col = (res.error.message.match(/'([a-z_]+)' column/i) || res.error.message.match(/column "?([a-z_]+)"?/i) || [])[1]
-    if (!col || !(col in body)) break
-    dropped.push(col)
-    delete body[col]
-    res = await run()
-  }
-  return { ...res, dropped }
-}
-
-function Slips({ slips = [], onRemove, onView, size = 62 }) {
-  if (!slips.length) return null
-  return (
-    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-      {slips.map((s, i) => (
-        <div key={i} style={{ position: 'relative', border: '1px solid #eee', borderRadius: 7, overflow: 'hidden', width: size, height: size, background: '#faf9f7', cursor: 'pointer', flexShrink: 0 }}
-          title={s.name} onClick={() => onView?.(s)}>
-          {(s.type || '').startsWith('image/')
-            ? <img src={s.url} alt={s.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-            : <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 2 }}>
-                <FileText size={size > 45 ? 17 : 13} color="#bbb" /><span style={{ fontSize: 8, color: '#bbb' }}>PDF</span>
-              </div>}
-          {onRemove && (
-            <button onClick={e => { e.stopPropagation(); onRemove(i) }}
-              style={{ position: 'absolute', top: 2, right: 2, background: 'rgba(0,0,0,0.55)', border: 'none', borderRadius: '50%', width: 16, height: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0 }}>
-              <X size={9} color="#fff" />
-            </button>
-          )}
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function Attach({ label, slips, onAdd, onRemove, onView, uploading }) {
-  return (
-    <div>
-      <label style={{ fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px', display: 'block', marginBottom: 6 }}>{label}</label>
-      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', border: '1px dashed #ddd', borderRadius: 9, cursor: 'pointer', fontSize: 12.5, color: '#888' }}>
-        <Paperclip size={13} /> {uploading ? 'Uploading…' : 'Attach file'}
-        <input type="file" accept="image/*,application/pdf" multiple onChange={e => { onAdd(e.target.files); e.target.value = '' }} style={{ display: 'none' }} />
-      </label>
-      <div style={{ marginTop: 8 }}><Slips slips={slips} onRemove={onRemove} onView={onView} /></div>
-    </div>
-  )
-}
+const emptyLoan = reference => ({
+  lenders: [{ ...NEW_LENDER }], reference, amount: '', purpose: '', taken_on: '', received_date: localToday(), received_in: 'bank',
+  repay_plan: 'monthly', tenure_months: '12', first_on: '', due_on: '', rate_type: 'none', profit_rate: '', extra_amount: '',
+  monthly_auto: true, monthly_payment: '', notes: '', slips: [], received_slips: [],
+})
 
 export default function Loans() {
   const [loans, setLoans] = useState([])
   const [pays, setPays] = useState([])
   const [loading, setLoading] = useState(true)
-  const [needsSetup, setNeedsSetup] = useState(false)
-  const [missingCols, setMissingCols] = useState([])
-  const [expanded, setExpanded] = useState(() => new Set())
-  const [loanModal, setLoanModal] = useState(false)
+  const [failed, setFailed] = useState('')
+  const [open, setOpen] = useState({})            // loan id → its details are shown (or not)
+  const [allMonths, setAllMonths] = useState({})
   const [editing, setEditing] = useState(null)
-  const [loanForm, setLoanForm] = useState(EMPTY_LOAN)
-  const [payModal, setPayModal] = useState(null)
-  const [detail, setDetail] = useState(null)     // { loan, inst } — that month's payments
-  const [payForm, setPayForm] = useState({ amount: '', paid_on: localToday(), paid_time: '', method: 'Bank transfer', account: '', reference: '', notes: '', slips: [], due_date: null })
+  const [form, setForm] = useState(null)          // the loan pop-up
+  const [pay, setPay] = useState(null)            // the payment pop-up: { loan, payment, …fields }
+  const [settle, setSettle] = useState(null)      // { loan, on }
   const [viewSlip, setViewSlip] = useState(null)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [ocr, setOcr] = useState(null)   // { busy, progress, found, before, target }
+  const slip = useSlipScan()
   const toast = useToast()
+  const today = localToday()
+
+  // A slip can take a while to upload and read. What it says must only ever land
+  // in the pop-up it was added to, and Undo must bring back what was there.
+  const popup = useRef(0)
+  const latest = useRef({})
+  latest.current = { form, pay }
 
   useEffect(() => { load() }, [])
   async function load() {
-    setLoading(true)
-    const { data, error } = await supabase.from('loans').select('*').order('taken_on', { ascending: false })
-    if (error && /relation|does not exist|schema cache/i.test(error.message)) { setNeedsSetup(true); setLoading(false); return }
-    const rows = data || []
-    setLoans(rows)
-    // Tell the owner plainly when the newer columns haven't been added yet,
-    // rather than silently showing an empty schedule.
-    const sample = rows[0]
-    if (sample) {
-      const need = ['tenure_months', 'received_date', 'grace_months', 'profit_rate', 'slips', 'received_slips', 'payment_day', 'lenders']
-      setMissingCols(need.filter(c => !(c in sample)))
-    }
-    const { data: lp } = await supabase.from('loan_payments').select('*')
-    setPays(lp || [])
+    const [l, p] = await Promise.all([
+      supabase.from('loans').select('*').order('taken_on', { ascending: false }),
+      supabase.from('loan_payments').select('*'),
+    ])
+    // Half of it would show money as owed that was already paid
+    const err = l.error || p.error
+    setFailed(err ? err.message || 'No answer from the shop’s records' : '')
+    if (!err) { setLoans(l.data || []); setPays(p.data || []) }
     setLoading(false)
   }
 
-  // Accounts already used, so the next payment can be picked from a list
-  const knownAccounts = useMemo(
-    () => [...new Set(pays.map(p => (p.account || '').trim()).filter(Boolean))].sort(),
-    [pays]
-  )
+  const rows = useMemo(() => loans.map(l => ({ l, mine: pays.filter(p => p.loan_id === l.id), st: loanState(l, pays, { today, keep: p => p.principal != null }) })), [loans, pays, today])
+  const live = rows.filter(r => !r.st.closed)
+  const done = rows.filter(r => r.st.closed)
+  const sum = (list, f) => list.reduce((s, r) => s + num(f(r)), 0)
+  const accounts = useMemo(() => [...new Set(pays.map(p => (p.account || '').trim()).filter(Boolean))].sort(), [pays])
 
-  const rows = useMemo(() => loans.map(l => {
-    const mine = pays.filter(p => p.loan_id === l.id)
-    const paid = mine.reduce((s, p) => s + num(p.amount), 0)
-    const m = loanMaths(l)
-    const schedule = buildSchedule(l, mine)
-    const profitPaid = mine.reduce((s, p) => s + num(p.profit), 0)
-    const overdue = schedule.rows.filter(r => r.status === 'overdue')
-    const nextDue = schedule.rows.find(r => r.status !== 'paid')
-    // Older loans kept a single name in `lender`; show it the same way
-    const lenderList = Array.isArray(l.lenders) && l.lenders.length
-      ? l.lenders
-      : (l.lender ? [{ name: l.lender, type: 'Bank', amount: num(l.amount), phone: '' }] : [])
-    return {
-      ...l, lenderList, payments: mine, paid, ...m, schedule,
-      remaining: Math.max(0, m.totalPayable - paid),
-      progress: m.totalPayable > 0 ? Math.min(100, (paid / m.totalPayable) * 100) : 0,
-      profitPaid, overdue, nextDue,
-      // What the next month actually comes to after any over/under payment
-      monthly: schedule.monthly || num(l.monthly_payment) || m.suggestedMonthly,
-      closed: l.status === 'closed' || (m.totalPayable > 0 && paid >= m.totalPayable - 0.5),
-    }
-  }), [loans, pays])
+  // What to pay now: everything late, and what falls due this month
+  const toPay = live.flatMap(({ l, st }) => {
+    const out = []
+    if (st.overdue.length) out.push({ l, late: true, amount: st.overdueAmount, on: st.overdue[0].due, text: `${st.plan === 'once' ? 'Was due' : `${count(st.overdue.length, 'payment')} late, since`} ${day(st.overdue[0].due)}` })
+    const now = st.rows.find(r => r.amount > r.paid && r.status !== 'overdue')
+    if (now && now.due.slice(0, 7) <= today.slice(0, 7)) out.push({ l, amount: now.amount - now.paid, on: now.due, text: `Due ${day(now.due)}${now.paid > 0 ? `, ${money(now.paid)} already paid` : ''}` })
+    return out
+  }).sort((a, b) => a.on.localeCompare(b.on))
+  const coming = live.map(({ l, st }) => ({ l, r: st.rows.find(r => r.amount > r.paid && r.due.slice(0, 7) > today.slice(0, 7)) })).filter(x => x.r)
+    .sort((a, b) => a.r.due.localeCompare(b.r.due))
 
-  const totals = rows.reduce((t, l) => ({
-    amount: t.amount + l.principal,
-    payable: t.payable + l.totalPayable,
-    profit: t.profit + l.profit,
-    monthly: t.monthly + (l.closed ? 0 : l.monthly),
-    paid: t.paid + l.paid,
-    remaining: t.remaining + (l.closed ? 0 : l.remaining),
-    overdue: t.overdue + l.overdue.reduce((s, r) => s + Math.max(0, r.amount - r.paid), 0),
-  }), { amount: 0, payable: 0, profit: 0, monthly: 0, paid: 0, remaining: 0, overdue: 0 })
-
-  // ── Reconciliation (the 29th) ───────────────────────────────────────────────
-  const today = localToday()
-  const dayOfMonth = parseInt(today.slice(8, 10), 10)
-  const dueThisCycle = rows.flatMap(l => l.closed ? [] : l.schedule.rows
-    .filter(r => r.due && r.due.slice(0, 7) === today.slice(0, 7) && r.status !== 'paid')
-    .map(r => ({ loan: l, inst: r })))
-  const reconcileTime = dayOfMonth >= RECONCILE_DAY
-
-  // ── Loan add / edit ─────────────────────────────────────────────────────────
-  // Short, sequential loan number — L-01, L-02 … — so you never have to invent one.
-  function nextLoanNo() {
-    let max = 0
-    loans.forEach(l => { const m = /^L-(\d+)$/.exec((l.reference || '').trim()); if (m) max = Math.max(max, parseInt(m[1], 10)) })
-    return `L-${String(max + 1).padStart(2, '0')}`
+  // ── Slips ───────────────────────────────────────────────────────────────────
+  // Uploaded, attached, and a photo is read: what it says is filled in, and one
+  // click takes it back.
+  async function attach(where, files) {
+    const list = Array.from(files || []).filter(f => /^image\/|\/pdf$/.test(f.type))
+    if (!list.length || uploading) return
+    const mine = popup.current
+    setUploading(true)
+    const saved = (await uploadImages(list, { prefix: 'loan', preset: SLIP })).filter(r => r.url).map(r => ({ name: r.name, type: r.type, url: r.url }))
+    setUploading(false)
+    if (popup.current !== mine) return
+    if (!saved.length) { toast.error('The file could not be added. Try again.'); return }
+    if (where === 'pay') setPay(p => ({ ...p, slips: [...p.slips, ...saved] }))
+    else setForm(f => ({ ...f, [where]: [...f[where], ...saved] }))
+    const photo = list.find(f => f.type.startsWith('image/'))
+    if (photo && where !== 'slips') readFrom(photo, where)
   }
 
-  function openAdd() {
-    setOcr(null)
-    setEditing(null)
-    setLoanForm({ ...EMPTY_LOAN, lenders: [{ ...EMPTY_LENDER }], reference: nextLoanNo() })
-    setLoanModal(true)
-  }
-  function openEdit(l) {
-    setOcr(null)
-    setEditing(l)
-    setLoanForm({
-      lender: l.lender || '',
-      // Older loans stored one lender as plain text — show it as a single row
-      lenders: Array.isArray(l.lenders) && l.lenders.length
-        ? l.lenders
-        : [{ ...EMPTY_LENDER, name: l.lender || '', type: 'Bank', amount: l.amount ?? '' }],
-      reference: l.reference || '', amount: l.amount ?? '', purpose: l.purpose || '',
-      taken_on: l.taken_on || localToday(), received_date: l.received_date || l.taken_on || localToday(),
-      tenure_months: l.tenure_months ?? 12, grace_months: l.grace_months ?? 0,
-      profit_rate: l.profit_rate ?? '', rate_type: l.rate_type || 'flat',
-      monthly_auto: l.monthly_auto !== false,
-      monthly_payment: l.monthly_payment ?? '', payment_day: l.payment_day ?? PAYMENT_DAY,
-      notes: l.notes || '',
-      slips: Array.isArray(l.slips) ? l.slips : [],
-      received_slips: Array.isArray(l.received_slips) ? l.received_slips : [],
+  async function readFrom(photo, where) {
+    const mine = popup.current
+    await slip.scan(photo, found => {
+      if (popup.current !== mine) return null
+      if (where === 'pay') {
+        const p = latest.current.pay
+        setPay(x => ({
+          ...x, amount: found.amount != null ? String(found.amount) : x.amount, paid_on: found.date || x.paid_on,
+          paid_time: found.time || x.paid_time, reference: found.reference || x.reference, account: found.account || x.account,
+        }))
+        return { amount: p.amount, paid_on: p.paid_on, paid_time: p.paid_time, reference: p.reference, account: p.account }
+      }
+      const f = latest.current.form
+      setForm(x => ({ ...x, amount: found.amount != null && x.lenders.length < 2 ? String(found.amount) : x.amount, received_date: found.date || x.received_date }))
+      return { amount: f.amount, received_date: f.received_date }
     })
-    setLoanModal(true)
+    if (popup.current !== mine) slip.clear()
   }
 
-  // ── Lender rows ─────────────────────────────────────────────────────────────
-  const formLenders = loanForm.lenders || []
-  const setLenders = next => setLoanForm(f => ({ ...f, lenders: next }))
-  const addLender = () => setLenders([...formLenders, { ...EMPTY_LENDER }])
-  const updateLender = (i, key, value) => setLenders(formLenders.map((x, n) => (n === i ? { ...x, [key]: value } : x)))
-  const removeLender = i => setLenders(formLenders.length > 1 ? formLenders.filter((_, n) => n !== i) : [{ ...EMPTY_LENDER }])
-  const lendersTotal = formLenders.reduce((s, x) => s + num(x.amount), 0)
-  const namedLenders = formLenders.filter(x => (x.name || '').trim())
+  function closePopups() { popup.current += 1; slip.clear(); setForm(null); setEditing(null); setPay(null); setSettle(null) }
 
-  const formMaths = loanMaths(loanForm)
-  // Auto mode keeps the monthly figure in step with amount, months and rate;
-  // manual mode leaves whatever was typed alone.
-  const effectiveMonthly = loanForm.monthly_auto ? formMaths.suggestedMonthly : num(loanForm.monthly_payment)
+  // ── Add / edit a loan ───────────────────────────────────────────────────────
+  function nextNo() {
+    const used = loans.map(l => /^L-(\d+)$/.exec((l.reference || '').trim())).filter(Boolean).map(m => Number(m[1]))
+    return `L-${String(Math.max(0, ...used) + 1).padStart(2, '0')}`
+  }
+  function openAdd() { closePopups(); setForm(emptyLoan(nextNo())) }
+  function openEdit(l) {
+    closePopups()
+    setEditing(l)
+    const list = lendersOf(l)
+    setForm({
+      lenders: list.length ? list.map(x => ({ ...NEW_LENDER, ...x })) : [{ ...NEW_LENDER }],
+      reference: l.reference || '', amount: l.amount ?? '', purpose: l.purpose || '',
+      taken_on: l.taken_on && l.taken_on !== receivedOn(l) ? l.taken_on : '', received_date: receivedOn(l) || today, received_in: loanInCash(l) ? 'cash' : 'bank',
+      repay_plan: planOf(l), tenure_months: l.tenure_months ? String(l.tenure_months) : '12',
+      first_on: planOf(l) === 'monthly' ? dueDateOf(l, 1) : '', due_on: l.due_on || '',
+      rate_type: l.rate_type === 'fixed' ? 'fixed' : num(l.profit_rate) > 0 && l.rate_type !== 'none' ? l.rate_type || 'flat' : 'none',
+      profit_rate: num(l.profit_rate) > 0 ? String(l.profit_rate) : '', extra_amount: num(l.extra_amount) > 0 ? String(l.extra_amount) : '',
+      monthly_auto: l.monthly_auto !== false, monthly_payment: l.monthly_auto === false ? l.monthly_payment ?? '' : '',
+      notes: l.notes || '', slips: slipsOf(l.slips), received_slips: slipsOf(l.received_slips),
+    })
+  }
+
+  const setF = patch => setForm(f => ({ ...f, ...patch }))
+  const setLender = (i, patch) => setForm(f => ({ ...f, lenders: f.lenders.map((x, n) => (n === i ? { ...x, ...patch } : x)) }))
+  const several = form?.lenders.length > 1
+
+  /** The pop-up's answers as the loan they describe. */
+  function loanOf(f) {
+    const plan = f.repay_plan
+    const monthly = plan === 'monthly'
+    const amount = f.lenders.length > 1 ? f.lenders.reduce((s, x) => s + num(x.amount), 0) : num(f.amount)
+    const first = f.first_on || usualFirst(f.received_date)
+    const when = monthly && first && f.received_date ? fromFirst(f.received_date, first) : { grace_months: 0, payment_day: PAYMENT_DAY }
+    // The 31st shows as the 30th in a short month; it is still the 31st
+    if (editing && monthly && dueDateOf(editing, 1) === first && editing.payment_day) when.payment_day = editing.payment_day
+    // A percentage needs a length of time; one on what's left needs monthly payments
+    const rate = plan === 'open' && f.rate_type !== 'fixed' ? 'none' : plan === 'once' && f.rate_type === 'reducing' ? 'flat' : f.rate_type
+    const loan = {
+      amount: Math.round(amount * 100) / 100, received_date: f.received_date || null, received_in: f.received_in, repay_plan: plan,
+      tenure_months: monthly ? parseInt(f.tenure_months, 10) || null : null, ...when,
+      due_on: plan === 'once' ? f.due_on || null : null,
+      rate_type: rate, profit_rate: rate === 'flat' || rate === 'reducing' ? num(f.profit_rate) : 0,
+      extra_amount: rate === 'fixed' ? num(f.extra_amount) : null,
+      monthly_auto: !monthly || f.monthly_auto, monthly_payment: monthly && !f.monthly_auto ? num(f.monthly_payment) : 0,
+    }
+    const st = loanState(loan)
+    return { ...loan, total_payable: st.total, monthly_payment: loan.monthly_auto ? (monthly ? st.rows[0]?.amount || 0 : 0) : loan.monthly_payment }
+  }
+  function problemWith(f, l) {
+    if (f.lenders.some(x => !x.name.trim())) return f.lenders.length > 1 ? 'Write the name of every lender' : 'Write who lent the money'
+    if (f.lenders.length > 1 && f.lenders.some(x => !(num(x.amount) > 0))) return 'Write how much each lender gave'
+    if (!(l.amount > 0)) return 'Enter the amount'
+    if (!l.received_date) return 'Pick the day the money came'
+    if (l.received_date > today) return 'The money can’t have come on a day that hasn’t happened yet'
+    if (l.repay_plan === 'monthly' && !(l.tenure_months > 0)) return 'Enter how many months it is paid over'
+    if (l.repay_plan === 'monthly' && l.tenure_months > 600) return 'That is more than 50 years. Check the months.'
+    if (l.repay_plan === 'monthly' && dueDateOf(l, 1) < l.received_date) return 'The first payment is before the money came'
+    if (l.repay_plan === 'monthly' && !l.monthly_auto && !(l.monthly_payment > 0)) return 'Enter the monthly amount'
+    if (l.repay_plan === 'once' && !l.due_on) return 'Pick the day it is paid back'
+    if (l.repay_plan === 'once' && l.due_on < l.received_date) return 'The day it is paid back is before the money came'
+    if (l.rate_type === 'fixed' && !(l.extra_amount > 0)) return 'Enter the extra amount, or choose “Nothing extra”'
+    if ((l.rate_type === 'flat' || l.rate_type === 'reducing') && !(l.profit_rate > 0)) return 'Enter the percentage, or choose “Nothing extra”'
+    return ''
+  }
 
   async function saveLoan() {
-    if (!loanForm.amount) { toast.error('Enter the amount'); return }
-    setSaving(true)
-    const cleanLenders = namedLenders.map(x => ({
-      name: x.name.trim(), type: x.type || 'Other',
-      amount: num(x.amount), phone: (x.phone || '').trim(),
-    }))
-    const payload = {
-      lenders: cleanLenders,
-      // Keep the plain-text name in step — every report and the ledger read it
-      lender: cleanLenders.map(x => x.name).join(', ') || null,
-      reference: loanForm.reference?.trim() || nextLoanNo(),
-      amount: num(loanForm.amount),
-      purpose: loanForm.purpose || null,
-      taken_on: loanForm.taken_on || null,
-      received_date: loanForm.received_date || null,
-      tenure_months: parseInt(loanForm.tenure_months) || null,
-      grace_months: parseInt(loanForm.grace_months) || 0,
-      profit_rate: num(loanForm.profit_rate),
-      rate_type: loanForm.rate_type || 'flat',
-      total_payable: formMaths.totalPayable,
-      monthly_auto: !!loanForm.monthly_auto,
-      monthly_payment: effectiveMonthly,
-      payment_day: parseInt(loanForm.payment_day) || PAYMENT_DAY,
-      notes: loanForm.notes || null,
-      slips: loanForm.slips || [],
-      received_slips: loanForm.received_slips || [],
+    if (saving) return
+    const l = loanOf(form), wrong = problemWith(form, l)
+    if (wrong) { toast.error(wrong); return }
+    const moneyChanged = !editing || num(editing.amount) !== l.amount || receivedOn(editing) !== l.received_date || loanInCash(editing) !== loanInCash(l)
+    if (moneyChanged) {
+      if (await blockedByLock(l.received_date, { action: editing ? 'change its money' : 'add this loan' })) return
+      if (editing && await blockedByLock(receivedOn(editing), { action: 'change its money' })) return
     }
-    const { error, dropped } = await writeStrip('loans', payload, editing?.id)
+    const lenders = form.lenders.map(x => ({ name: x.name.trim(), type: x.type || 'Other', amount: form.lenders.length > 1 ? num(x.amount) : l.amount, phone: (x.phone || '').trim() }))
+    setSaving(true)
+    const payload = {
+      ...l, lenders,
+      lender: lenders.map(x => x.name).join(', '),   // every report reads the names here
+      reference: form.reference.trim() || nextNo(), purpose: form.purpose.trim() || null, taken_on: form.taken_on || l.received_date,
+      notes: form.notes.trim() || null, slips: form.slips, received_slips: form.received_slips,
+    }
+    const { error } = editing ? await supabase.from('loans').update(payload).eq('id', editing.id) : await supabase.from('loans').insert(payload)
+    // A new amount or cost changes what each payment was for
+    const split = error || !editing ? null : await saveSplits({ ...editing, ...payload }, pays.filter(p => p.loan_id === editing.id))
     setSaving(false)
-    if (error) { toast.error('Failed: ' + error.message); return }
-    if (dropped?.length) toast.error(`Saved, but your database is missing: ${dropped.join(', ')} — run the loans SQL`)
+    if (error) { toast.error('Not saved: ' + error.message); return }
+    logAudit(editing ? 'update' : 'create', 'loan', `${payload.reference} · ${payload.lender}`, { amount: l.amount, received: l.received_date, in: l.received_in, plan: l.repay_plan, total: l.total_payable })
+    if (split) toast.error('The loan is saved, but the loan cost of its payments is not: ' + split)
     else toast.success(editing ? 'Loan updated' : 'Loan added')
-    setLoanModal(false)
-    load()
+    closePopups(); load()
   }
 
-  async function delLoan(l) {
-    if (!window.confirm(`Delete "${l.purpose || l.lender || 'loan'}" and every payment recorded against it?`)) return
-    await supabase.from('loan_payments').delete().eq('loan_id', l.id)
-    await supabase.from('loans').delete().eq('id', l.id)
-    toast.success('Deleted'); load()
+  /**
+   * Keeps each payment's split (money borrowed / loan cost) true after something
+   * changed. A payment in a closed month keeps the split it was closed with; one
+   * just added ('new') was saved with its own.
+   * @returns the first error, or ''
+   */
+  async function saveSplits(loan, list) {
+    const lock = await getLock()
+    const keep = p => isLocked(p.paid_on, lock)
+    const before = new Map(list.map(p => [p.id, p]))
+    const changed = loanState(loan, list, { keep }).payments.filter(p => {
+      const was = before.get(p.id)
+      return p.id !== 'new' && !keep(p) && (was.principal == null || num(was.principal) !== p.principal || num(was.profit) !== p.profit)
+    })
+    const res = await Promise.all(changed.map(p => supabase.from('loan_payments').update({ principal: p.principal, profit: p.profit }).eq('id', p.id)))
+    return res.find(r => r.error)?.error.message || ''
   }
 
-  async function toggleClosed(l) {
-    const next = l.status === 'closed' ? 'active' : 'closed'
-    await writeStrip('loans', { status: next }, l.id)
-    toast.success(next === 'closed' ? 'Marked as settled' : 'Reopened')
-    load()
+  async function delLoan({ l, mine }) {
+    const dates = [receivedOn(l), ...mine.map(p => p.paid_on), l.status === 'closed' ? l.settled_on : ''].filter(Boolean).sort()
+    if (await blockedByLock(dates[0], { action: 'delete this loan' })) return
+    if (!window.confirm(`Delete the ${money(l.amount)} loan from ${nameOf(l)}${mine.length ? ` and its ${count(mine.length, 'payment')}` : ''}? This can’t be undone.`)) return
+    // Its payments go with it, in one step, so nothing is left half deleted
+    const { error } = await supabase.from('loans').delete().eq('id', l.id)
+    if (error) { toast.error('Not deleted: ' + error.message); return }
+    logAudit('delete', 'loan', `${l.reference || 'Loan'} · ${nameOf(l)}`, { amount: num(l.amount), payments: mine.length })
+    toast.success('Loan deleted'); load()
+  }
+
+  async function saveSettled(loan, on) {
+    if (saving) return
+    if (on && on < receivedOn(loan)) { toast.error('That is before the money came'); return }
+    if (await blockedByLock(on || loan.settled_on, { action: on ? 'settle this loan on that day' : 'reopen this loan' })) return
+    setSaving(true)
+    const patch = { status: on ? 'closed' : 'active', settled_on: on || null }
+    const { error } = await supabase.from('loans').update(patch).eq('id', loan.id)
+    const split = error ? '' : await saveSplits({ ...loan, ...patch }, pays.filter(p => p.loan_id === loan.id))
+    setSaving(false)
+    if (error) { toast.error('Not saved: ' + error.message); return }
+    logAudit('update', 'loan', `${loan.reference || 'Loan'} · ${nameOf(loan)} ${on ? 'settled' : 'reopened'}`, patch)
+    if (split) toast.error('Saved, but the loan cost of its payments is not: ' + split)
+    else toast.success(on ? 'Loan settled' : 'Loan reopened')
+    closePopups(); load()
   }
 
   // ── Payments ────────────────────────────────────────────────────────────────
-  function openPay(loan, instalment) {
-    setOcr(null)          // never show the last slip's reading against a new payment
-    setPayForm({
-      amount: instalment ? Math.max(0, instalment.amount - instalment.paid).toFixed(2) : (loan.monthly || 0).toFixed(2),
-      paid_on: localToday(), paid_time: '', method: 'Bank transfer',
-      account: knownAccounts[0] || '', reference: '', notes: '', slips: [],
-      due_date: instalment?.due || null,
+  function openPay(l, amount) {
+    closePopups()
+    const last = pays.filter(p => p.loan_id === l.id).sort((a, b) => String(b.paid_on).localeCompare(String(a.paid_on)))[0]
+    setPay({
+      loan: l, payment: null, amount: amount ? amount.toFixed(2) : '', paid_on: today, paid_time: '',
+      method: last?.method || 'Bank transfer', account: last?.account || accounts[0] || '', reference: '', notes: '', slips: [],
     })
-    setPayModal({ loan, instalment })
   }
+  function openPayment(l, p) {
+    closePopups()
+    setPay({
+      loan: l, payment: p, amount: String(num(p.amount)), paid_on: String(p.paid_on || today).slice(0, 10), paid_time: p.paid_time || '',
+      method: p.method || 'Bank transfer', account: p.account || '', reference: p.reference || '', notes: p.notes || '', slips: slipsOf(p.slips),
+    })
+  }
+  const setP = patch => setPay(p => ({ ...p, ...patch }))
 
-  // Reopen an existing payment with its details so it can be corrected
-  function editPayment(loan, instalment, p) {
-    setOcr(null)
-    setPayForm({
-      amount: num(p.amount), paid_on: p.paid_on || localToday(), paid_time: p.paid_time || '',
-      method: p.method || 'Bank transfer', account: p.account || '',
-      reference: p.reference || '', notes: p.notes || '',
-      slips: Array.isArray(p.slips) ? p.slips : [], due_date: p.due_date || instalment?.due || null,
-    })
-    setDetail(null)
-    setPayModal({ loan, instalment, payment: p })
-  }
+  /** The payment in the pop-up, with the loan as it was before it and is after it. */
+  const draft = useMemo(() => {
+    if (!pay) return null
+    const others = pays.filter(p => p.loan_id === pay.loan.id && p.id !== pay.payment?.id)
+    const row = { ...(pay.payment || {}), id: pay.payment?.id || 'new', loan_id: pay.loan.id, amount: Math.round(num(pay.amount) * 100) / 100, paid_on: pay.paid_on, paid_time: pay.paid_time }
+    const opts = { today: pay.paid_on || today }
+    const after = loanState(pay.loan, [...others, row], opts)
+    return { others, row, before: loanState(pay.loan, others, opts), after, mine: after.payments.find(p => p.id === row.id) }
+  }, [pay, pays, today])
 
   async function savePayment() {
-    if (!payForm.amount) { toast.error('Enter the amount'); return }
-    if (await blockedByLock(payForm.paid_on, { action: 'record this payment' })) return
-    const loan = payModal.loan
-    const amount = num(payForm.amount)
-    // Split by the loan's own profit ratio so accounting can tell the finance
-    // cost apart from paying the money back.
-    const profitShare = loan.totalPayable > 0 ? loan.profit / loan.totalPayable : 0
-    setSaving(true)
-    const { error, dropped } = await writeStrip('loan_payments', {
-      loan_id: loan.id,
-      amount,
-      profit: +(amount * profitShare).toFixed(2),
-      principal: +(amount * (1 - profitShare)).toFixed(2),
-      paid_on: payForm.paid_on,
-      paid_time: payForm.paid_time || null,
-      due_date: payForm.due_date,
-      method: payForm.method,
-      account: payForm.account || null,
-      reference: payForm.reference || null,
-      notes: payForm.notes || null,
-      slips: payForm.slips || [],
-    }, payModal.payment?.id)
-    setSaving(false)
-    if (error) { toast.error('Failed: ' + error.message); return }
-    logAudit(payModal.payment ? 'update' : 'payment', 'loan_payment',
-      `${money(amount)} to ${loan.lender || 'lender'}${loan.loan_no ? ' · ' + loan.loan_no : ''}`,
-      { amount, paid_on: payForm.paid_on, method: payForm.method, reference: payForm.reference || null })
-    if (dropped?.length) toast.error(`Saved, but missing columns: ${dropped.join(', ')} — run the loans SQL`)
-    else toast.success(payModal.payment ? 'Payment updated' : 'Payment recorded')
-    setPayModal(null); load()
-  }
-
-  async function delPayment(p) {
-    if (await blockedByLock(p.paid_on, { action: 'delete this payment' })) return
-    if (!window.confirm(`Delete the ${money(p.amount)} payment from ${p.paid_on}?`)) return
-    await supabase.from('loan_payments').delete().eq('id', p.id)
-    logAudit('delete', 'loan_payment', `${money(p.amount)} on ${p.paid_on}`, { amount: num(p.amount), reference: p.reference || null })
-    toast.success('Payment deleted'); load()
-  }
-
-  async function attach(target, fileList) {
-    if (!fileList?.length) return
-    const originals = Array.from(fileList)
-    setUploading(true)
-    const files = await readFiles(fileList)
-    setUploading(false)
-    if (!files.length) { toast.error('Could not read the file'); return }
-    if (target === 'pay') setPayForm(f => ({ ...f, slips: [...(f.slips || []), ...files] }))
-    else setLoanForm(f => ({ ...f, [target]: [...(f[target] || []), ...files] }))
-    // Read the slip and offer what it says, rather than making you retype it
-    const image = originals.find(f => (f.type || '').startsWith('image/'))
-    if (image) scanSlip(image, target)
-  }
-
-  // ── Read a slip ─────────────────────────────────────────────────────────────
-  // Everything found is filled in but flagged, so a misread is obvious and can
-  // be undone in one click instead of being saved by accident.
-  async function scanSlip(file, target) {
-    setOcr({ busy: true, progress: 0, target })
-    try {
-      const found = await readSlip(file, p => setOcr(o => (o ? { ...o, progress: p } : o)))
-      if (!found || (!found.amount && !found.date && !found.reference && !found.account)) {
-        setOcr(null)
-        toast.info("Couldn't make out the slip — type the details in yourself")
-        return
-      }
-      if (target === 'pay') {
-        setPayForm(f => {
-          const before = { amount: f.amount, paid_on: f.paid_on, paid_time: f.paid_time, reference: f.reference, account: f.account }
-          setOcr(o => ({ ...o, busy: false, found, before, filled: true, target: 'pay' }))
-          return {
-            ...f,
-            amount: found.amount != null ? String(found.amount) : f.amount,
-            paid_on: found.date || f.paid_on,
-            paid_time: found.time || f.paid_time,
-            reference: found.reference || f.reference,
-            account: found.account || f.account,
-          }
-        })
-      } else {
-        setLoanForm(f => {
-          const before = { amount: f.amount, received_date: f.received_date }
-          setOcr(o => ({ ...o, busy: false, found, before, filled: true, target }))
-          return {
-            ...f,
-            amount: found.amount != null ? String(found.amount) : f.amount,
-            received_date: found.date || f.received_date,
-          }
-        })
-      }
-    } catch (err) {
-      setOcr(null)
-      toast.error('Could not read the slip: ' + (err.message || err))
+    if (saving) return
+    const { loan, payment: was } = pay
+    const { row, others } = draft
+    if (!(row.amount > 0)) { toast.error('Enter the amount'); return }
+    if (!pay.paid_on) { toast.error('Pick the day it was paid'); return }
+    if (pay.paid_on > today) { toast.error('Record it on the day it is paid, not before'); return }
+    if (pay.paid_on < receivedOn(loan)) { toast.error(`The money only came on ${day(receivedOn(loan))}`); return }
+    const cash = payInCash({ method: pay.method })
+    if (!was || num(was.amount) !== row.amount || was.paid_on !== pay.paid_on || payInCash(was) !== cash) {
+      if (await blockedByLock(pay.paid_on, { action: was ? 'change this payment' : 'record this payment' })) return
+      if (was && await blockedByLock(was.paid_on, { action: 'change this payment' })) return
     }
+    if (!was && others.some(p => num(p.amount) === row.amount && p.paid_on === pay.paid_on)
+      && !window.confirm(`You already recorded ${money(row.amount)} to ${nameOf(loan)} on ${day(pay.paid_on)}. Is this another payment?`)) return
+    if (draft.after.over >= 1
+      && !window.confirm(`This is ${money(draft.after.over)} more than is left on the loan. Save it anyway? The extra counts as a cost of the loan.`)) return
+    setSaving(true)
+    const lock = await getLock()
+    const mine = loanState(loan, [...others, row], { keep: p => p.id !== 'new' && isLocked(p.paid_on, lock) }).payments.find(p => p.id === row.id)
+    const payload = {
+      loan_id: loan.id, amount: row.amount, principal: mine.principal, profit: mine.profit, paid_on: pay.paid_on, paid_time: pay.paid_time || null,
+      due_date: draft.after.rows.find(r => r.n === mine.covers[0])?.due || null, method: pay.method, account: cash ? null : pay.account.trim() || null,
+      reference: pay.reference.trim() || null, notes: pay.notes.trim() || null, slips: pay.slips,
+    }
+    const { error } = was ? await supabase.from('loan_payments').update(payload).eq('id', was.id) : await supabase.from('loan_payments').insert(payload)
+    const split = error ? '' : await saveSplits(loan, [...others, { ...row, ...payload }])
+    setSaving(false)
+    if (error) { toast.error('Not saved: ' + error.message); return }
+    logAudit(was ? 'update' : 'payment', 'loan_payment', `${money(row.amount)} to ${nameOf(loan)}${loan.reference ? ' · ' + loan.reference : ''}`, { amount: row.amount, paid_on: pay.paid_on, method: pay.method, reference: payload.reference })
+    if (split) toast.error('The payment is saved, but the loan cost of the others is not: ' + split)
+    else toast.success(draft.after.closed && !draft.before.closed ? 'Saved. This loan is fully paid back' : was ? 'Payment updated' : 'Payment recorded')
+    closePopups(); load()
   }
 
-  function undoOcr() {
-    if (!ocr?.before) return
-    if (ocr.target === 'pay') setPayForm(f => ({ ...f, ...ocr.before }))
-    else setLoanForm(f => ({ ...f, ...ocr.before }))
-    setOcr(null)
+  async function delPayment(l, p) {
+    if (await blockedByLock(p.paid_on, { action: 'delete this payment' })) return
+    if (!window.confirm(`Delete the ${money(p.amount)} payment of ${day(p.paid_on)}? This can’t be undone.`)) return
+    const { error } = await supabase.from('loan_payments').delete().eq('id', p.id)
+    if (error) { toast.error('Not deleted: ' + error.message); return }
+    const split = await saveSplits(l, pays.filter(x => x.loan_id === l.id && x.id !== p.id))
+    logAudit('delete', 'loan_payment', `${money(p.amount)} on ${p.paid_on} · ${nameOf(l)}`, { amount: num(p.amount), reference: p.reference || null })
+    if (split) toast.error('Deleted, but the loan cost of the other payments is not updated: ' + split)
+    else toast.success('Payment deleted')
+    closePopups(); load()
   }
 
-  const toggleExpand = id => setExpanded(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
+  // ── The page ────────────────────────────────────────────────────────────────
+  if (loading) return <Spinner />
+  const paidBack = sum(rows, r => r.st.paid), toGo = sum(live, r => r.st.left)
+  const late = sum(live, r => r.st.overdueAmount)
+  const share = toGo > 0 ? Math.min(99, Math.round((paidBack / (paidBack + toGo)) * 100)) : 100
+
+  const card = r => {
+    const { l, mine, st } = r
+    const shown = open[l.id] ?? (!st.closed && live.length === 1)
+    const list = lendersOf(l)
+    const paidRows = st.rows.filter(x => x.status === 'paid').length
+    const pct = st.closed ? 100 : st.total > 0 ? Math.min(100, (st.paid / st.total) * 100) : 0
+    const tag = st.settled ? ['Settled', 'ok'] : st.closed ? ['Paid back', 'ok'] : st.overdue.length ? ['Overdue', 'bad'] : ['On track', 'ok']
+    const next = st.next
+    const from = allMonths[l.id] || st.rows.length <= 14 ? 0 : Math.max(0, Math.min(st.rows.length - 12, st.rows.findIndex(x => x.status !== 'paid') - 1))
+    const months = allMonths[l.id] || st.rows.length <= 14 ? st.rows : st.rows.slice(from, from + 12)
+    return (
+      <section className="ln-card" key={l.id} aria-label={`Loan from ${nameOf(l)}`}>
+        <div className="ln-head">
+          <span className="ln-ico" aria-hidden="true"><Landmark size={20} /></span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h2>{list.length > 2 ? `${list[0].name} and ${list.length - 1} others` : listOf(list.map(x => x.name)) || nameOf(l)} <span className={`ln-tag ${tag[1]}`}>{tag[0]}</span></h2>
+            <div className="ln-note">{[l.reference, l.purpose, `${money(l.amount)} received ${day(receivedOn(l))}${loanInCash(l) ? ' in cash' : ''}`].filter(Boolean).join(' · ')}</div>
+          </div>
+          <div className="ln-acts">
+            {!st.closed && <button type="button" className="ln-go" onClick={() => openPay(l, st.overdueAmount || (next ? next.amount - next.paid : 0))}><Banknote size={16} /> Record payment</button>}
+            <button type="button" className="ln-btn" onClick={() => openEdit(l)}><Pencil size={15} /> Edit</button>
+          </div>
+        </div>
+
+        <div className="ln-nums">
+          <div><span>Left to pay</span><b>{money(st.left)}</b></div>
+          <div><span>Paid back</span><b>{money(st.paid)}</b></div>
+          {st.cost > 0 && <div><span>Cost of the loan</span><b>{money(st.cost)}</b></div>}
+          {!st.closed && (st.overdue.length
+            ? <div className="bad"><span>Overdue since {day(st.overdue[0].due)}</span><b>{money(st.overdueAmount)}</b></div>
+            : next ? <div><span>Next, {day(next.due)}</span><b>{money(next.amount - next.paid)}</b></div>
+              : <div><span>When</span><b>No date agreed</b></div>)}
+          {st.closed && <div><span>{st.settled ? 'Settled' : 'Last payment'}</span><b>{day(st.settled ? l.settled_on : st.payments[st.payments.length - 1]?.paid_on) || '—'}</b></div>}
+        </div>
+        <div className="ln-bar" role="img" aria-label={`${Math.round(pct)}% paid back`}><i style={{ width: `${pct}%` }} /></div>
+        <button type="button" className="ln-fold" aria-expanded={shown} onClick={() => setOpen(o => ({ ...o, [l.id]: !shown }))}>
+          <span>{st.plan === 'monthly' ? `${paidRows} of ${count(st.rows.length, 'monthly payment')} done` : mine.length ? `${count(mine.length, 'payment')} made` : 'Nothing paid yet'}</span>
+          <span className="ln-fold-t">{shown ? 'Hide details' : 'Show details'} <ChevronDown size={16} style={{ transform: shown ? 'rotate(180deg)' : 'none' }} /></span>
+        </button>
+
+        {shown && (
+          <div className="ln-more">
+            {st.plan === 'monthly' && st.rows.length > 0 && (
+              <div className="ln-part">
+                <h3>Month by month</h3>
+                <table className="ln-t">
+                  <thead><tr><th>Due</th><th>To pay</th><th>Paid</th><th className="opt">Left after</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {months.map(x => (
+                      <tr key={x.n} className={x.status}>
+                        <td>{day(x.due)}</td>
+                        <td>{money(x.amount)}</td>
+                        <td>{x.paid > 0 ? money(x.paid + x.extra) : '—'}{x.extra > 0 && <small>{money(x.extra)} extra</small>}</td>
+                        <td className="opt">{money(x.left)}</td>
+                        <td><span className={`ln-tag ${STATUS[x.status][1]}`}>{STATUS[x.status][0]}</span>{x.status === 'overdue' && x.paid > 0 && <small>{money(x.amount - x.paid)} short</small>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {st.rows.length > 14 && <button type="button" className="ln-link" onClick={() => setAllMonths(a => ({ ...a, [l.id]: !a[l.id] }))}>{allMonths[l.id] ? 'Show fewer months' : `Show all ${st.rows.length} months`}</button>}
+              </div>
+            )}
+
+            <div className={st.plan === 'monthly' ? 'ln-side' : 'ln-side two'}>
+            <div className="ln-part">
+              <h3>Payments made</h3>
+              {!st.payments.length && <div className="ln-note">None yet. Record one each time you pay, and it goes to the oldest month still owing.</div>}
+              {[...st.payments].reverse().map(p => {
+                const on = p.covers.map(n => monthName(st.rows.find(x => x.n === n)?.due)).filter(Boolean)
+                return (
+                  <div className="ln-pay" key={p.id}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="ln-pay-t"><b>{money(p.amount)}</b> <span>{day(p.paid_on)}{p.paid_time ? `, ${clock(p.paid_time)}` : ''}</span></div>
+                      <div className="ln-note">
+                        {[st.plan === 'monthly' && on.length > 0 && `For ${on.length > 3 ? `${on[0]} to ${on[on.length - 1]}` : listOf(on)}`, p.method, p.account, p.reference && `Ref ${p.reference}`].filter(Boolean).join(' · ')}
+                        {p.profit > 0 && <div>{money(p.principal)} off the loan, {money(p.profit)} loan cost</div>}
+                        {p.notes && <div>{p.notes}</div>}
+                      </div>
+                      <Slips slips={slipsOf(p.slips)} onView={setViewSlip} />
+                    </div>
+                    <button type="button" className="ln-x" aria-label={`Edit the payment of ${day(p.paid_on)}`} title="Edit" onClick={() => openPayment(l, mine.find(x => x.id === p.id))}><Pencil size={15} /></button>
+                    <button type="button" className="ln-x bad" aria-label={`Delete the payment of ${day(p.paid_on)}`} title="Delete" onClick={() => delPayment(l, p)}><Trash2 size={15} /></button>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="ln-part">
+              <h3>About this loan</h3>
+              <dl className="ln-dl">
+                {list.map((x, i) => (
+                  <React.Fragment key={i}>
+                    <dt>{i ? '' : list.length > 1 ? 'Lenders' : 'Lender'}</dt>
+                    <dd>{x.name}{x.type ? `, ${x.type.toLowerCase()}` : ''}{list.length > 1 && num(x.amount) > 0 ? `, ${money(x.amount)}` : ''}{x.phone && <> <a href={`tel:${x.phone}`}><Phone size={12} /> {x.phone}</a></>}</dd>
+                  </React.Fragment>
+                ))}
+                <dt>Paid back</dt>
+                <dd>{st.plan === 'monthly' ? `Monthly, ${count(st.rows.length, 'month')}${l.monthly_auto === false ? `, ${money(l.monthly_payment)} a month set by you` : ''}` : st.plan === 'once' ? `All at once on ${day(l.due_on)}` : 'No date agreed'}</dd>
+                <dt>Cost</dt>
+                <dd>{st.letGo > 0 ? `Settled with ${money(st.letGo)} not paid` : l.rate_type === 'fixed' ? `${money(l.extra_amount)} extra` : num(l.profit_rate) > 0 && l.rate_type !== 'none' ? `${num(l.profit_rate)}% a year on ${l.rate_type === 'reducing' ? 'what is still owed' : 'the full amount'}${st.costPaid > 0 ? `, ${money(st.costPaid)} paid so far` : ''}` : 'Nothing extra'}</dd>
+                {l.taken_on && l.taken_on !== receivedOn(l) && <><dt>Agreed on</dt><dd>{day(l.taken_on)}</dd></>}
+                {l.notes && <><dt>Notes</dt><dd>{l.notes}</dd></>}
+              </dl>
+              {slipsOf(l.received_slips).length > 0 && <><div className="ln-note" style={{ marginTop: 12 }}>Slip for the money received</div><Slips slips={l.received_slips} onView={setViewSlip} /></>}
+              {slipsOf(l.slips).length > 0 && <><div className="ln-note" style={{ marginTop: 12 }}>Loan documents</div><Slips slips={l.slips} onView={setViewSlip} /></>}
+              <div className="ln-end">
+                {st.settled ? <button type="button" className="ln-btn" onClick={() => saveSettled(l, null)} disabled={saving}>Reopen this loan</button>
+                  : !st.closed && <button type="button" className="ln-btn" onClick={() => { closePopups(); setSettle({ loan: l, on: today }) }}><CheckCircle2 size={15} /> Mark as settled</button>}
+                <button type="button" className="ln-btn bad" onClick={() => delLoan(r)}><Trash2 size={15} /> Delete loan</button>
+              </div>
+            </div>
+            </div>
+          </div>
+        )}
+      </section>
+    )
+  }
+
+  const plan = form && loanOf(form)
+  const view = form && loanState({ id: editing?.id, ...plan }, editing ? pays.filter(p => p.loan_id === editing.id) : [], { today })
+  const full = form && loanState(plan)
+  const first = full?.rows[0], last = full?.rows[full.rows.length - 1]
+  const more = form ? [form.purpose, form.notes, form.slips.length, form.taken_on && form.taken_on !== form.received_date, !several && form.lenders[0].phone].filter(Boolean).length : 0
 
   return (
-    <div>
-      <style>{`
-        table.ln { width:100%; border-collapse:collapse; font-size:12.5px; min-width:820px; }
-        .ln th { text-align:right; font-size:10px; font-weight:700; color:#aaa; text-transform:uppercase; letter-spacing:0.4px; padding:8px 10px; border-bottom:1px solid #f0f0f0; white-space:nowrap; }
-        .ln th:first-child, .ln td:first-child { text-align:left; }
-        .ln td { padding:9px 10px; border-bottom:1px solid #f7f7f7; text-align:right; white-space:nowrap; vertical-align:middle; }
-        .ln tr.od td { background:#fffaf9; }
-        .ln tr.pd td { background:#fbfdfc; }
-      `}</style>
-      <PageHeader title="Loans" subtitle={`Payments on the ${PAYMENT_DAY}th, reconciled on the ${RECONCILE_DAY}th — feeding straight into the accounts`}
-        action={<Button onClick={openAdd} disabled={needsSetup}><Plus size={15} /> Add loan</Button>} />
+    <div className="ln">
+      <Styles />
+      <PageHeader title="Loans" subtitle="Money the shop borrowed, and paying it back"
+        action={<button type="button" className="ln-go" onClick={openAdd} disabled={!!failed}><Plus size={17} /> Add a loan</button>} />
 
-      {missingCols.length > 0 && (
-        <Card style={{ marginBottom: 16, background: '#fffaf2', border: '1px solid #f3e4c8', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-          <AlertTriangle size={17} color="#e6940a" style={{ flexShrink: 0, marginTop: 1 }} />
-          <div style={{ fontSize: 12.5, color: '#8a6a2a', lineHeight: 1.6 }}>
-            <b>Your database is missing {missingCols.length} loan column{missingCols.length > 1 ? 's' : ''}</b> ({missingCols.join(', ')}),
-            so tenure, grace period and slips can't be saved and the monthly schedule stays empty.
-            Run the loans <code>alter table</code> block from <code>supabase_schema.sql</code> in the Supabase SQL editor, then reload.
-          </div>
-        </Card>
-      )}
-
-      {/* summary */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, marginBottom: 18 }} className="grid-collapse">
-        {[
-          ['Borrowed', money0(totals.amount), '#2f6fc0', '#EAF2FD', `${rows.length} loan${rows.length === 1 ? '' : 's'}`],
-          ['Total payable', money0(totals.payable), '#7F77DD', '#EFEDFB', `incl. ${money0(totals.profit)} profit`],
-          ['Paid so far', money0(totals.paid), '#1D9E75', '#E9F7F1', null],
-          ['Outstanding', money0(totals.remaining), '#E24B4A', '#FDECEC', totals.overdue > 0 ? `${money0(totals.overdue)} overdue` : null],
-          ['Next month', money0(totals.monthly), '#b8740a', '#FFF6E2', `due on the ${PAYMENT_DAY}th`],
-        ].map(([label, value, color, bg, sub]) => (
-          <div key={label} style={{ background: bg, borderRadius: 14, padding: '15px 17px' }}>
-            <div style={{ fontSize: 20, fontWeight: 800, color, letterSpacing: '-0.5px' }}>{value}</div>
-            <div style={{ fontSize: 11.5, color: '#888', fontWeight: 600, marginTop: 3 }}>{label}</div>
-            {sub && <div style={{ fontSize: 10.5, color: '#aaa', marginTop: 2 }}>{sub}</div>}
-          </div>
-        ))}
-      </div>
-
-      {/* reconciliation — what should have gone out on the payment day */}
-      {dueThisCycle.length > 0 && (
-        <Card style={{ marginBottom: 18, background: reconcileTime ? '#fdf2f2' : '#fbfaf8', border: `1px solid ${reconcileTime ? '#f4d4d2' : '#f0ece6'}` }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-            <Scale size={17} color={reconcileTime ? '#E24B4A' : '#bbb'} style={{ flexShrink: 0, marginTop: 1 }} />
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a' }}>
-                {reconcileTime
-                  ? `Reconciliation — ${dueThisCycle.length} payment${dueThisCycle.length > 1 ? 's' : ''} still unmatched this month`
-                  : `${dueThisCycle.length} payment${dueThisCycle.length > 1 ? 's' : ''} due on the ${PAYMENT_DAY}th`}
+      {failed ? (
+        <section className="ln-card ln-empty">
+          <AlertTriangle size={30} color="#b93231" aria-hidden="true" />
+          <h2>Your loans could not be loaded</h2>
+          <div className="ln-note">Nothing is lost. {failed}</div>
+          <button type="button" className="ln-go" onClick={() => { setLoading(true); load() }}>Try again</button>
+        </section>
+      ) : !rows.length ? (
+        <section className="ln-card ln-empty">
+          <span className="ln-ico"><Landmark size={22} /></span>
+          <h2>No loans</h2>
+          <div className="ln-note">When the shop borrows money, add it here. This page then tells you what to pay and when, and your reports count it as money owed, not as sales.</div>
+          <button type="button" className="ln-go" onClick={openAdd}><Plus size={17} /> Add a loan</button>
+        </section>
+      ) : (
+        <>
+          <div className="ln-top">
+            <section className="ln-owe">
+              <span>You still owe</span>
+              <strong>{money(toGo)}</strong>
+              <div className="ln-bar" role="img" aria-label={`${share}% of all loans paid back`}><i style={{ width: `${share}%` }} /></div>
+              <span style={{ marginTop: 6 }}>{share}% paid back</span>
+              <div className="ln-owe-n">
+                <div><span>Borrowed</span><b>{money(sum(rows, r => r.st.borrowed))}</b></div>
+                <div><span>Paid back</span><b>{money(paidBack)}</b></div>
+                <div><span>Cost of loans</span><b>{money(sum(rows, r => r.st.cost))}</b></div>
               </div>
-              <div style={{ fontSize: 11.5, color: '#a9a094', marginTop: 3, marginBottom: 10 }}>
-                {reconcileTime
-                  ? `It's the ${dayOfMonth}th — anything below hasn't been recorded against this month's instalment yet.`
-                  : `Checked automatically on the ${RECONCILE_DAY}th.`}
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {dueThisCycle.map(({ loan, inst }) => (
-                  <div key={loan.id + inst.n} style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#fff', border: '1px solid #f0f0f0', borderRadius: 9, padding: '8px 12px', flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 700, fontSize: 12.5, color: '#0d1b2a' }}>{loan.lender || 'Loan'}</span>
-                    <span style={{ fontSize: 11.5, color: '#999' }}>instalment {inst.n} · due {inst.due}</span>
-                    <span style={{ fontSize: 12.5, fontWeight: 700, color: '#E24B4A' }}>{money(Math.max(0, inst.amount - inst.paid))}</span>
-                    {inst.paid > 0 && <span style={{ fontSize: 11.5, color: '#1D9E75' }}>{money(inst.paid)} already in</span>}
-                    <Button size="sm" style={{ marginLeft: 'auto' }} onClick={() => openPay(loan, inst)}><CreditCard size={12} /> Record</Button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </Card>
-      )}
-
-      {needsSetup ? (
-        <Card><p style={{ color: '#667', fontSize: 14, lineHeight: 1.6 }}>The loans tables aren't set up yet in your database. If this persists, let me know and I'll create them.</p></Card>
-      ) : loading ? <Spinner /> : rows.length === 0 ? (
-        <Card style={{ textAlign: 'center', padding: '46px 20px', color: '#bbb' }}>
-          <Landmark size={34} color="#e0d8c8" style={{ marginBottom: 10 }} />
-          <div style={{ fontWeight: 600, color: '#999' }}>No loans yet. Add one to track it.</div>
-        </Card>
-      ) : rows.map(l => {
-        const isOpen = expanded.has(l.id)
-        return (
-          <Card key={l.id} style={{ padding: 0, overflow: 'hidden', marginBottom: 14 }}>
-            {/* header */}
-            <div style={{ padding: '16px 20px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', minWidth: 0 }}>
-                <button onClick={() => toggleExpand(l.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 3, marginTop: 1 }}>
-                  {isOpen ? <ChevronDown size={17} color="#bbb" /> : <ChevronRight size={17} color="#bbb" />}
-                </button>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 15, fontWeight: 800, color: '#0d1b2a' }}>
-                      {l.lenderList.length ? l.lenderList[0].name : (l.lender || 'Lender not set')}
-                      {l.lenderList.length > 1 && <span style={{ fontWeight: 600, color: '#999', fontSize: 13 }}> +{l.lenderList.length - 1}</span>}
-                    </span>
-                    {l.closed ? <Badge color="green">Settled</Badge>
-                      : l.overdue.length > 0 ? <Badge color="red">{l.overdue.length} overdue</Badge>
-                        : <Badge color="blue">Active</Badge>}
-                    {l.rate > 0 && <Badge color="purple">{l.rate}% {l.type === 'reducing' ? 'reducing' : 'flat'}</Badge>}
-                  </div>
-                  <div style={{ fontSize: 12, color: '#999', marginTop: 3 }}>
-                    {[l.purpose, l.reference && `Ref ${l.reference}`].filter(Boolean).join(' · ') || 'No purpose recorded'}
-                  </div>
-                  <div style={{ fontSize: 11.5, color: '#bbb', marginTop: 4, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                    {l.received_date && <span>Received {l.received_date}</span>}
-                    {l.months > 0 && <span>{l.months} months</span>}
-                    {num(l.grace_months) > 0 && <span>{l.grace_months}-month grace</span>}
-                    {l.nextDue && !l.closed && <span style={{ color: l.nextDue.status === 'overdue' ? '#E24B4A' : '#bbb', fontWeight: l.nextDue.status === 'overdue' ? 700 : 400 }}>
-                      Next {money0(Math.max(0, l.nextDue.amount - l.nextDue.paid))} due {l.nextDue.due}
-                    </span>}
-                  </div>
+            </section>
+            <section className="ln-card ln-now">
+              <h2>{toPay.length ? 'To pay now' : live.length ? 'Nothing to pay this month' : 'All paid back'}</h2>
+              {late > 0 && <div className="ln-late"><AlertTriangle size={16} aria-hidden="true" /> {money(late)} is overdue</div>}
+              {toPay.map((x, i) => (
+                <div className="ln-row" key={i}>
+                  <div style={{ flex: 1, minWidth: 0 }}><b>{nameOf(x.l)}</b><div className={x.late ? 'ln-note bad' : 'ln-note'}>{x.text}</div></div>
+                  <b className="n">{money(x.amount)}</b>
+                  <button type="button" className="ln-btn" onClick={() => openPay(x.l, x.amount)}>Pay</button>
                 </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
-                {[
-                  ['Borrowed', money0(l.principal), '#0d1b2a'],
-                  ['Payable', money0(l.totalPayable), '#7F77DD'],
-                  ['Next month', money0(l.monthly), '#b8740a'],
-                  ['Paid', money0(l.paid), '#1D9E75'],
-                  ['Left', money0(l.remaining), l.remaining > 0 ? '#E24B4A' : '#1D9E75'],
-                ].map(([lab, v, c]) => (
-                  <div key={lab} style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: 9.5, color: '#c4bcb0', textTransform: 'uppercase', letterSpacing: '0.6px', fontWeight: 700 }}>{lab}</div>
-                    <div style={{ fontSize: 14, fontWeight: 800, color: c, marginTop: 1 }}>{v}</div>
-                  </div>
-                ))}
-                <div style={{ display: 'flex', gap: 5 }}>
-                  {!l.closed && <Button size="sm" onClick={() => openPay(l, l.nextDue)}><CreditCard size={13} /> Pay</Button>}
-                  <Button size="sm" variant="ghost" onClick={() => openEdit(l)} title="Edit loan"><Edit2 size={13} /></Button>
-                  <Button size="sm" variant="danger" onClick={() => delLoan(l)} title="Delete loan"><Trash2 size={13} /></Button>
-                </div>
-              </div>
-            </div>
-
-            {/* progress */}
-            <div style={{ padding: '0 20px 16px' }}>
-              <div style={{ height: 7, background: '#f2f0ec', borderRadius: 99, overflow: 'hidden' }}>
-                <div style={{ width: `${l.progress}%`, height: '100%', background: l.progress >= 100 ? '#1D9E75' : 'linear-gradient(90deg,#FFA500,#ff8c00)', borderRadius: 99, transition: 'width .3s' }} />
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#bbb', marginTop: 5, flexWrap: 'wrap', gap: 8 }}>
-                <span>{l.progress.toFixed(0)}% repaid · {l.schedule.rows.filter(r => r.status === 'paid').length}/{l.schedule.rows.length} instalments</span>
-                {l.profit > 0 && <span>Profit cost {money0(l.profit)} · {money0(l.profitPaid)} paid</span>}
-              </div>
-            </div>
-
-            {/* detail */}
-            {isOpen && (
-              <div style={{ borderTop: '1px solid #f2f2f2', background: '#fcfbf9', padding: '14px 20px 18px' }}>
-                {l.lenderList.length > 0 && (
-                  <div style={{ marginBottom: 16 }}>
-                    <div style={{ fontSize: 10.5, fontWeight: 700, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 7 }}>
-                      Who lent it{l.lenderList.length > 1 ? ` (${l.lenderList.length} people)` : ''}
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      {l.lenderList.map((x, i) => (
-                        <div key={i} style={{ background: '#fff', border: '1px solid #f0f0f0', borderRadius: 10, padding: '9px 13px', minWidth: 150 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a' }}>{x.name}</span>
-                            {x.type && <Badge color={x.type === 'Bank' ? 'blue' : x.type === 'Family' ? 'purple' : 'gray'}>{x.type}</Badge>}
-                          </div>
-                          <div style={{ fontSize: 11.5, color: '#999', marginTop: 4, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                            {num(x.amount) > 0 && <span style={{ fontWeight: 700, color: '#2f6fc0' }}>{money(x.amount)}</span>}
-                            {x.phone && <a href={`tel:${x.phone}`} style={{ color: '#999', textDecoration: 'none' }}>{x.phone}</a>}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', gap: 26, flexWrap: 'wrap', marginBottom: 16 }}>
-                  {Array.isArray(l.received_slips) && l.received_slips.length > 0 && (
-                    <div>
-                      <div style={{ fontSize: 10.5, fontWeight: 700, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 6 }}>Slip for money received</div>
-                      <Slips slips={l.received_slips} onView={setViewSlip} />
-                    </div>
-                  )}
-                  {Array.isArray(l.slips) && l.slips.length > 0 && (
-                    <div>
-                      <div style={{ fontSize: 10.5, fontWeight: 700, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 6 }}>Loan documents</div>
-                      <Slips slips={l.slips} onView={setViewSlip} />
-                    </div>
-                  )}
-                </div>
-                {l.notes && <div style={{ fontSize: 12.5, color: '#888', marginBottom: 14, lineHeight: 1.6 }}>{l.notes}</div>}
-
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
-                  <div>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: '#0d1b2a' }}>Monthly schedule</div>
-                    <div style={{ fontSize: 11, color: '#bbb', marginTop: 2 }}>
-                      Each month is what's still owed spread over the months left — pay extra and every month after it drops.
-                    </div>
-                  </div>
-                  <Button size="sm" variant="ghost" onClick={() => toggleClosed(l)}>
-                    {l.status === 'closed' ? 'Reopen loan' : 'Mark as settled'}
-                  </Button>
-                </div>
-
-                {l.schedule.rows.length === 0 ? (
-                  <div style={{ fontSize: 12.5, color: '#bbb', padding: '10px 0' }}>
-                    Set a tenure and a received date on this loan to see the monthly schedule.
-                  </div>
-                ) : (
-                  <div style={{ overflowX: 'auto' }}>
-                    <table className="ln">
-                      <thead><tr>
-                        <th>#</th><th>Due date</th><th>Amount due</th><th>Paid</th><th>Balance left</th>
-                        <th>Status</th><th>Paid on</th><th>Account</th><th>Slip</th><th></th>
-                      </tr></thead>
-                      <tbody>
-                        {l.schedule.rows.map(r => {
-                          const st = STATUS[r.status]
-                          const slips = r.payments.flatMap(p => (Array.isArray(p.slips) ? p.slips : []))
-                          return (
-                            <tr key={r.n} className={r.status === 'overdue' ? 'od' : r.status === 'paid' ? 'pd' : ''}>
-                              <td style={{ color: '#bbb', fontWeight: 700 }}>{r.n}</td>
-                              <td style={{ textAlign: 'right' }}>{r.due}</td>
-                              <td>{money(r.amount)}</td>
-                              <td style={{ color: r.paid > 0 ? '#1D9E75' : '#ccc', fontWeight: r.paid > 0 ? 700 : 400 }}>
-                                {r.paid > 0 ? money(r.paid) : '—'}
-                                {r.extra > 0.005 && <div style={{ fontSize: 9.5, color: '#7F77DD', fontWeight: 600 }}>+{money0(r.extra)} extra</div>}
-                              </td>
-                              <td style={{ color: '#999' }}>{money(r.closingBalance)}</td>
-                              <td><Badge color={st.color}>{st.label}</Badge></td>
-                              <td style={{ color: '#999' }}>{r.payments.map(p => p.paid_on).filter(Boolean).join(', ') || '—'}</td>
-                              <td style={{ color: '#999', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                {[...new Set(r.payments.map(p => p.account).filter(Boolean))].join(', ') || '—'}
-                              </td>
-                              <td>
-                                {slips.length > 0
-                                  ? <div style={{ display: 'flex', justifyContent: 'flex-end' }}><Slips slips={slips} onView={setViewSlip} size={34} /></div>
-                                  : <span style={{ color: '#ddd' }}>—</span>}
-                              </td>
-                              <td style={{ whiteSpace: 'nowrap' }}>
-                                {r.payments.length > 0 && (
-                                  <Button size="sm" variant="ghost" title="View / edit this month's payment"
-                                    onClick={() => setDetail({ loan: l, inst: r })}>
-                                    <Eye size={12} /> Details
-                                  </Button>
-                                )}
-                                {r.status !== 'paid' && !l.closed && (
-                                  <Button size="sm" variant="ghost" style={{ marginLeft: 4 }} onClick={() => openPay(l, r)}>Pay</Button>
-                                )}
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-              </div>
-            )}
-          </Card>
-        )
-      })}
-
-      {/* ── Add / edit loan ── */}
-      {loanModal && (
-        <Modal title={editing ? 'Edit loan' : 'Add a loan'} subtitle="Who lent it, for how long, and what it costs" onClose={() => setLoanModal(false)} width={640}>
-          <SlipNote ocr={ocr && ocr.target !== "pay" ? ocr : null} onUndo={undoOcr} onDismiss={() => setOcr(null)} />
-          {/* who lent it — one row per person, so a loan can be split between several */}
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7, gap: 10, flexWrap: 'wrap' }}>
-              <label style={{ fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Who lent it *</label>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: '#bbb' }}>
-                Loan no.
-                <input value={loanForm.reference} onChange={e => setLoanForm(f => ({ ...f, reference: e.target.value }))}
-                  title="Generated for you — type over it if the lender has their own reference"
-                  style={{ width: 82, padding: '4px 8px', border: '1px solid #eee', borderRadius: 7, fontSize: 11.5, fontFamily: 'inherit', fontWeight: 700, color: '#666', background: '#faf9f7', textAlign: 'center' }} />
-              </span>
-            </div>
-
-            {formLenders.map((x, i) => (
-              <div key={i} style={{ display: 'flex', gap: 7, marginBottom: 7, alignItems: 'center', flexWrap: 'wrap' }}>
-                <input value={x.name} onChange={e => updateLender(i, 'name', e.target.value)} placeholder="Name"
-                  style={{ flex: '2 1 130px', minWidth: 0, padding: '9px 11px', border: '1px solid #e0e0e0', borderRadius: 9, fontSize: 13, fontFamily: 'inherit' }} />
-                <select value={x.type} onChange={e => updateLender(i, 'type', e.target.value)}
-                  style={{ flex: '1 1 96px', minWidth: 0, padding: '9px 8px', border: '1px solid #e0e0e0', borderRadius: 9, fontSize: 12.5, fontFamily: 'inherit', background: '#fff' }}>
-                  {LENDER_TYPES.map(t => <option key={t}>{t}</option>)}
-                </select>
-                <input type="number" value={x.amount} onChange={e => updateLender(i, 'amount', e.target.value)} placeholder="Amount"
-                  style={{ flex: '1 1 92px', minWidth: 0, padding: '9px 11px', border: '1px solid #e0e0e0', borderRadius: 9, fontSize: 13, fontFamily: 'inherit' }} />
-                <input value={x.phone} onChange={e => updateLender(i, 'phone', e.target.value)} placeholder="Phone" inputMode="tel"
-                  style={{ flex: '1 1 96px', minWidth: 0, padding: '9px 11px', border: '1px solid #e0e0e0', borderRadius: 9, fontSize: 13, fontFamily: 'inherit' }} />
-                <button type="button" onClick={() => removeLender(i)} title="Remove"
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 5, display: 'flex', flexShrink: 0 }}>
-                  <X size={14} color="#d5cfc6" />
-                </button>
-              </div>
-            ))}
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
-              <Button size="sm" variant="ghost" onClick={addLender}><Plus size={12} /> Add another lender</Button>
-              {lendersTotal > 0 && (
-                <span style={{ fontSize: 11.5, color: '#999' }}>
-                  Lenders add up to <b style={{ color: '#0d1b2a' }}>{money(lendersTotal)}</b>
-                  {num(loanForm.amount) > 0 && Math.abs(lendersTotal - num(loanForm.amount)) < 0.01
-                    ? <span style={{ color: '#1D9E75', fontWeight: 700 }}> ✓ matches</span>
-                    : <button type="button" onClick={() => setLoanForm(f => ({ ...f, amount: lendersTotal }))}
-                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#FFA500', fontWeight: 700, fontSize: 11.5, fontFamily: 'inherit', textDecoration: 'underline', padding: '0 0 0 6px' }}>
-                        use as loan amount
-                      </button>}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <FormRow>
-            <Input label="Amount (MVR) *" type="number" value={loanForm.amount} onChange={e => setLoanForm(f => ({ ...f, amount: e.target.value }))} />
-            <Input label="Received date" type="date" value={loanForm.received_date} onChange={e => setLoanForm(f => ({ ...f, received_date: e.target.value }))} />
-          </FormRow>
-          <FormRow>
-            <Input label="Tenure (months)" type="number" value={loanForm.tenure_months} onChange={e => setLoanForm(f => ({ ...f, tenure_months: e.target.value }))} />
-            <Input label="Grace period (months)" type="number" value={loanForm.grace_months} onChange={e => setLoanForm(f => ({ ...f, grace_months: e.target.value }))} />
-          </FormRow>
-          <FormRow>
-            <Input label="Profit / interest rate (% a year)" type="number" value={loanForm.profit_rate} onChange={e => setLoanForm(f => ({ ...f, profit_rate: e.target.value }))} placeholder="0 for no profit" />
-            <Select label="How the rate works" value={loanForm.rate_type} options={RATE_TYPES}
-              onChange={e => setLoanForm(f => ({ ...f, rate_type: e.target.value }))} />
-          </FormRow>
-
-          {/* live working-out so the numbers are obvious before saving */}
-          <div style={{ background: '#f8f7f4', borderRadius: 10, padding: '12px 15px', margin: '4px 0 14px', fontSize: 12.5, color: '#666', lineHeight: 1.7 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Total payable</span><b style={{ color: '#0d1b2a' }}>{money(formMaths.totalPayable)}</b></div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Profit / interest cost</span><b style={{ color: '#7F77DD' }}>{money(formMaths.profit)}</b></div>
-            {loanForm.received_date && parseInt(loanForm.tenure_months) > 0 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#999' }}>
-                <span>First payment due</span>
-                <span>{dueDateFor(loanForm.received_date, parseInt(loanForm.grace_months) || 0, 1, parseInt(loanForm.payment_day) || PAYMENT_DAY)}</span>
-              </div>
-            )}
-          </div>
-
-          {/* monthly: auto from the numbers above, or typed by hand */}
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, flexWrap: 'wrap', gap: 8 }}>
-              <label style={{ fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Monthly payment (MVR)</label>
-              <div style={{ display: 'flex', gap: 4 }}>
-                {[[true, 'Auto'], [false, 'Manual']].map(([mode, label]) => (
-                  <button key={label} type="button"
-                    onClick={() => setLoanForm(f => ({
-                      ...f, monthly_auto: mode,
-                      // Switching to manual starts from whatever auto was showing
-                      monthly_payment: mode ? f.monthly_payment : (num(f.monthly_payment) || formMaths.suggestedMonthly.toFixed(2)),
-                    }))}
-                    style={{
-                      padding: '4px 12px', borderRadius: 99, cursor: 'pointer', fontFamily: 'inherit', fontSize: 11.5,
-                      fontWeight: loanForm.monthly_auto === mode ? 700 : 600,
-                      border: `1px solid ${loanForm.monthly_auto === mode ? '#FFA500' : '#e6e2da'}`,
-                      background: loanForm.monthly_auto === mode ? '#FFA500' : '#fff',
-                      color: loanForm.monthly_auto === mode ? '#fff' : '#999',
-                    }}>{label}</button>
-                ))}
-              </div>
-            </div>
-            <input
-              type="number" disabled={loanForm.monthly_auto}
-              value={loanForm.monthly_auto ? (formMaths.suggestedMonthly ? formMaths.suggestedMonthly.toFixed(2) : '') : loanForm.monthly_payment}
-              onChange={e => setLoanForm(f => ({ ...f, monthly_payment: e.target.value }))}
-              style={{
-                width: '100%', boxSizing: 'border-box', padding: '10px 13px', borderRadius: 9, fontSize: 13, fontFamily: 'inherit',
-                border: '1px solid #e0e0e0', background: loanForm.monthly_auto ? '#f8f7f4' : '#fff',
-                color: loanForm.monthly_auto ? '#666' : '#0d1b2a', fontWeight: loanForm.monthly_auto ? 700 : 400,
-              }} />
-            <div style={{ fontSize: 11, color: '#bbb', marginTop: 5, lineHeight: 1.5 }}>
-              {loanForm.monthly_auto
-                ? `Worked out from the amount, tenure and rate — ${money(formMaths.totalPayable)} ÷ ${loanForm.tenure_months || 0} months. It re-adjusts by itself if you over- or under-pay a month.`
-                : 'You set the figure. The schedule still re-spreads what is left if a month is over- or under-paid.'}
-            </div>
-          </div>
-
-          <FormRow>
-            <Input label="Payment day of month" type="number" value={loanForm.payment_day}
-              onChange={e => setLoanForm(f => ({ ...f, payment_day: e.target.value }))} />
-            <Input label="Agreement date" type="date" value={loanForm.taken_on} onChange={e => setLoanForm(f => ({ ...f, taken_on: e.target.value }))} />
-          </FormRow>
-
-          <div style={{ marginBottom: 14 }}>
-            <label style={{ fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px', display: 'block', marginBottom: 6 }}>What did you use it for?</label>
-            <textarea value={loanForm.purpose} onChange={e => setLoanForm(f => ({ ...f, purpose: e.target.value }))} rows={2} placeholder="e.g. Stock purchase for Eid, new shelves"
-              style={{ width: '100%', boxSizing: 'border-box', padding: '10px 13px', border: '1px solid #e0e0e0', borderRadius: 9, fontSize: 13, fontFamily: 'inherit', resize: 'vertical' }} />
-          </div>
-          <Input label="Notes" value={loanForm.notes} onChange={e => setLoanForm(f => ({ ...f, notes: e.target.value }))} style={{ marginBottom: 16 }} />
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 18 }} className="grid-collapse">
-            <Attach label="Loan documents" slips={loanForm.slips} uploading={uploading} onView={setViewSlip}
-              onAdd={fl => attach('slips', fl)} onRemove={i => setLoanForm(f => ({ ...f, slips: f.slips.filter((_, x) => x !== i) }))} />
-            <Attach label="Slip — money received" slips={loanForm.received_slips} uploading={uploading} onView={setViewSlip}
-              onAdd={fl => attach('received_slips', fl)} onRemove={i => setLoanForm(f => ({ ...f, received_slips: f.received_slips.filter((_, x) => x !== i) }))} />
-          </div>
-
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <Button variant="ghost" onClick={() => setLoanModal(false)}>Cancel</Button>
-            <Button onClick={saveLoan} disabled={saving || !loanForm.amount}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Add loan'}</Button>
-          </div>
-        </Modal>
-      )}
-
-      {/* ── Record a payment ── */}
-      {payModal && (
-        <Modal title={payModal.payment ? 'Edit payment' : 'Record a payment'}
-          subtitle={payModal.instalment
-            ? `Instalment ${payModal.instalment.n} · due ${payModal.instalment.due} · ${payModal.loan.lender || 'loan'}`
-            : (payModal.loan.purpose || payModal.loan.lender || 'Loan repayment')}
-          onClose={() => setPayModal(null)}>
-          <SlipNote ocr={ocr} onUndo={undoOcr} onDismiss={() => setOcr(null)} />
-          <FormRow>
-            <Input label="Amount (MVR) *" type="number" value={payForm.amount} onChange={e => setPayForm(f => ({ ...f, amount: e.target.value }))} />
-            <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 10 }}>
-              <Input label="Paid on" type="date" value={payForm.paid_on} onChange={e => setPayForm(f => ({ ...f, paid_on: e.target.value }))} />
-              <Input label="Time" type="time" value={payForm.paid_time} onChange={e => setPayForm(f => ({ ...f, paid_time: e.target.value }))} />
-            </div>
-          </FormRow>
-          <FormRow>
-            <Select label="Method" value={payForm.method} options={METHODS} onChange={e => setPayForm(f => ({ ...f, method: e.target.value }))} />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <label style={{ fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Which account did you send from</label>
-              <input list="bnj-loan-accounts" value={payForm.account} placeholder="e.g. BML 7730000819195"
-                onChange={e => setPayForm(f => ({ ...f, account: e.target.value }))}
-                style={{ padding: '10px 13px', border: '1px solid #e0e0e0', borderRadius: 9, fontSize: 13, fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' }} />
-              <datalist id="bnj-loan-accounts">{knownAccounts.map(a => <option key={a} value={a} />)}</datalist>
-            </div>
-          </FormRow>
-          <FormRow>
-            <Input label="Reference" value={payForm.reference} onChange={e => setPayForm(f => ({ ...f, reference: e.target.value }))} placeholder="transaction no." />
-            <Input label="Note (optional)" value={payForm.notes} onChange={e => setPayForm(f => ({ ...f, notes: e.target.value }))} />
-          </FormRow>
-
-          {payModal.instalment && (
-            <div style={{ background: '#f8f7f4', borderRadius: 9, padding: '10px 13px', margin: '14px 0', fontSize: 12, color: '#888', lineHeight: 1.6 }}>
-              This month asks for <b style={{ color: '#0d1b2a' }}>{money(payModal.instalment.amount)}</b>.
-              {num(payForm.amount) > payModal.instalment.amount + 0.005 && (
-                <> Paying <b style={{ color: '#7F77DD' }}>{money(num(payForm.amount) - payModal.instalment.amount)}</b> extra drops every month after this one.</>
-              )}
-              {num(payForm.amount) > 0 && num(payForm.amount) < payModal.instalment.amount - 0.005 && (
-                <> Paying <b style={{ color: '#E24B4A' }}>{money(payModal.instalment.amount - num(payForm.amount))}</b> short pushes the shortfall onto the months that follow.</>
-              )}
-            </div>
-          )}
-
-          {payModal.loan.profit > 0 && (
-            <div style={{ background: '#f8f7f4', borderRadius: 9, padding: '10px 13px', marginBottom: 14, fontSize: 12, color: '#888', display: 'flex', alignItems: 'center', gap: 7 }}>
-              <Percent size={13} color="#7F77DD" />
-              Split as {money(num(payForm.amount) * (1 - payModal.loan.profit / payModal.loan.totalPayable))} principal
-              + {money(num(payForm.amount) * (payModal.loan.profit / payModal.loan.totalPayable))} profit — the profit half counts as a finance cost in the accounts.
-            </div>
-          )}
-
-          <div style={{ marginBottom: 18 }}>
-            <Attach label="Payment slip" slips={payForm.slips} uploading={uploading} onView={setViewSlip}
-              onAdd={fl => attach('pay', fl)} onRemove={i => setPayForm(f => ({ ...f, slips: f.slips.filter((_, x) => x !== i) }))} />
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8, flexWrap: 'wrap' }}>
-              {/* a slip attached before this feature existed can still be read */}
-              {(payForm.slips || []).some(s => (s.type || '').startsWith('image/') || /^https?:|^data:image/.test(s.url || '')) && (
-                <RescanButton busy={ocr?.busy} onClick={() => {
-                  const s = (payForm.slips || []).find(x => (x.type || '').startsWith('image/') || /^https?:|^data:image/.test(x.url || ''))
-                  if (s?.url) scanSlip(s.url, 'pay')
-                }} />
-              )}
-              <span style={{ fontSize: 11, color: '#bbb', display: 'flex', alignItems: 'center', gap: 5 }}>
-                <ScanLine size={11} /> Amount, date, time and reference are read off the receipt.
-              </span>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', alignItems: 'center' }}>
-            {payModal.payment && (
-              <Button variant="danger" style={{ marginRight: 'auto' }}
-                onClick={() => { const p = payModal.payment; setPayModal(null); delPayment(p) }}>
-                <Trash2 size={13} /> Delete
-              </Button>
-            )}
-            <Button variant="ghost" onClick={() => setPayModal(null)}>Cancel</Button>
-            <Button onClick={savePayment} disabled={saving || !payForm.amount}>
-              {saving ? 'Saving…' : payModal.payment ? 'Save changes' : 'Record payment'}
-            </Button>
-          </div>
-        </Modal>
-      )}
-
-      {/* ── That month's payments, in full ── */}
-      {detail && (
-        <Modal title={`Instalment ${detail.inst.n}`}
-          subtitle={`Due ${detail.inst.due} · ${money(detail.inst.amount)} asked · ${money(detail.inst.paid)} paid`}
-          onClose={() => setDetail(null)} width={560}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {detail.inst.payments.map(p => (
-              <div key={p.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, border: '1px solid #f0f0f0', borderRadius: 10, padding: '12px 14px' }}>
-                {Array.isArray(p.slips) && p.slips.length > 0
-                  ? <Slips slips={p.slips} onView={setViewSlip} size={72} />
-                  : <div style={{ width: 72, height: 72, borderRadius: 7, background: '#faf9f7', border: '1px dashed #eee', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, flexShrink: 0 }}>
-                      <Paperclip size={15} color="#ddd" /><span style={{ fontSize: 9, color: '#ccc' }}>No slip</span>
-                    </div>}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 800, fontSize: 15, color: '#1D9E75' }}>{money(p.amount)}</span>
-                    <span style={{ fontSize: 12.5, color: '#666' }}>{p.paid_on}{p.paid_time ? ` · ${p.paid_time}` : ''}</span>
-                    {p.method && <Badge color="gray">{p.method}</Badge>}
-                  </div>
-                  <div style={{ fontSize: 11.5, color: '#999', marginTop: 6, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-                    {p.account && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Wallet size={11} color="#c4bcb0" /> {p.account}</span>}
-                    {p.reference && <span>Ref {p.reference}</span>}
-                    {p.due_date && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Calendar size={11} color="#c4bcb0" /> for {p.due_date}</span>}
-                  </div>
-                  {num(p.profit) > 0 && (
-                    <div style={{ fontSize: 11.5, color: '#7F77DD', marginTop: 5 }}>
-                      {money(p.principal)} principal + {money(p.profit)} profit
-                    </div>
-                  )}
-                  {p.notes && <div style={{ fontSize: 11.5, color: '#bbb', marginTop: 5, fontStyle: 'italic' }}>{p.notes}</div>}
-                  <div style={{ marginTop: 9, display: 'flex', gap: 6 }}>
-                    <Button size="sm" variant="ghost" onClick={() => editPayment(detail.loan, detail.inst, p)}><Edit2 size={12} /> Edit</Button>
-                    <Button size="sm" variant="danger" onClick={() => { setDetail(null); delPayment(p) }}><Trash2 size={12} /> Delete</Button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-            {detail.inst.status !== 'paid' && !detail.loan.closed && (
-              <Button onClick={() => { const d = detail; setDetail(null); openPay(d.loan, d.inst) }}>
-                <CreditCard size={13} /> Add another payment
-              </Button>
-            )}
-            <Button variant="ghost" onClick={() => setDetail(null)}>Close</Button>
-          </div>
-        </Modal>
-      )}
-
-      {/* slip lightbox */}
-      {viewSlip && (
-        <div onClick={() => setViewSlip(null)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(13,27,42,0.82)', zIndex: 3000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-          {(viewSlip.type || '').startsWith('image/')
-            ? <img src={viewSlip.url} alt={viewSlip.name} style={{ maxWidth: '92%', maxHeight: '92%', borderRadius: 10, boxShadow: '0 20px 60px rgba(0,0,0,0.5)' }} />
-            : <div onClick={e => e.stopPropagation()} style={{ background: '#fff', borderRadius: 12, padding: 26, textAlign: 'center' }}>
-                <FileText size={34} color="#bbb" style={{ marginBottom: 10 }} />
-                <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>{viewSlip.name}</div>
-                <a href={viewSlip.url} target="_blank" rel="noreferrer" style={{ color: '#FFA500', fontWeight: 700, fontSize: 13 }}>Open document</a>
+              ))}
+              {coming.length > 0 && <div className="ln-note" style={{ marginTop: toPay.length ? 12 : 6 }}>
+                {toPay.length ? 'After that' : 'Next'}: {coming.slice(0, 2).map(x => `${money(x.r.amount - x.r.paid)} to ${nameOf(x.l)} on ${day(x.r.due)}`).join(', then ')}.
               </div>}
+              {!toPay.length && !coming.length && live.length > 0 && <div className="ln-note" style={{ marginTop: 6 }}>These loans have no date agreed. Pay them back when you can.</div>}
+            </section>
+          </div>
+          {live.map(card)}
+          {done.length > 0 && (
+            <details className="ln-done" open={!live.length}>
+              <summary>Paid back <span className="ln-tag ok">{done.length}</span> <ChevronDown size={17} aria-hidden="true" /></summary>
+              {done.map(card)}
+            </details>
+          )}
+        </>
+      )}
+
+      {/* ── Add / edit a loan ── */}
+      {form && (
+        <Modal title={editing ? 'Edit loan' : 'Add a loan'} subtitle={editing ? [editing.reference, nameOf(editing)].filter(Boolean).join(' · ') : 'Who lent it, how it is paid back, and what it costs'} onClose={closePopups} width={1000} noBackdropClose stickyHead tint
+          footer={
+            <div className="fk-foot">
+              <span className="info">To pay back <b>{money(full.total)}</b></span>
+              <button type="button" className="ghost" onClick={closePopups}>Cancel</button>
+              <button type="button" onClick={saveLoan} disabled={saving || uploading}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Add loan'}</button>
+            </div>
+          }>
+          <div className="fk">
+            <FormStyles />
+            <SlipNote ocr={slip.ocr} onDismiss={slip.clear} onUndo={() => slip.undo(setF)} />
+            <div className="fk-cols side-right">
+              <div className="fk-col">
+                <Section title="1. Who lent it, and how much" action={<button type="button" className="fk-btn" onClick={() => setForm(f => ({ ...f, lenders: [...(f.lenders.length === 1 ? [{ ...f.lenders[0], amount: f.amount }] : f.lenders), { ...NEW_LENDER }] }))}><UserPlus size={15} /> Another lender</button>}>
+                  {form.lenders.map((x, i) => (
+                    <div key={i} className={several ? 'fk-item' : ''}>
+                      <div className="fk-grid">
+                        <Input label="Lender’s name *" value={x.name} onChange={e => setLender(i, { name: e.target.value })} placeholder="e.g. Ahmed, or BML" />
+                        <Select label="Who are they" value={x.type} options={LENDER_TYPES} onChange={e => setLender(i, { type: e.target.value })} />
+                        {several && <Input label="They gave (MVR) *" type="number" min="0" step="0.01" inputMode="decimal" value={x.amount} onChange={e => setLender(i, { amount: e.target.value })} />}
+                        {several && <Input label="Phone" value={x.phone} onChange={e => setLender(i, { phone: e.target.value })} inputMode="tel" />}
+                      </div>
+                      {several && <button type="button" className="ln-link" onClick={() => setForm(f => { const left = f.lenders.filter((_, n) => n !== i); return { ...f, lenders: left, amount: left.length === 1 ? left[0].amount : f.amount } })}>Remove this lender</button>}
+                    </div>
+                  ))}
+                  <div className="fk-grid" style={{ marginTop: 14 }}>
+                    {several
+                      ? <div><div className="ln-lab">Amount borrowed</div><div className="ln-total">{money(plan.amount)}</div></div>
+                      : <Input label="Amount borrowed (MVR) *" type="number" min="0" step="0.01" inputMode="decimal" value={form.amount} onChange={e => setF({ amount: e.target.value })} />}
+                    <Input label="Day the money came *" type="date" max={today} value={form.received_date} onChange={e => setF({ received_date: e.target.value })} />
+                  </div>
+                  <div className="ln-lab" style={{ marginTop: 14 }}>Where did the money go?</div>
+                  <Segmented label="Where did the money go" value={form.received_in} onChange={k => setF({ received_in: k })} options={[['bank', 'Into the bank'], ['cash', 'Cash in hand']]} />
+                </Section>
+
+                <Section title="2. How it is paid back">
+                  <Segmented fill label="How it is paid back" value={form.repay_plan} onChange={k => setF({ repay_plan: k })} options={[['monthly', 'Every month'], ['once', 'All at once'], ['open', 'When I can']]} />
+                  {form.repay_plan === 'monthly' && (
+                    <>
+                      <div className="fk-grid" style={{ marginTop: 16 }}>
+                        <Input label="Over how many months *" type="number" min="1" step="1" inputMode="numeric" value={form.tenure_months} onChange={e => setF({ tenure_months: e.target.value })} />
+                        <Input label="First payment on *" type="date" min={form.received_date} value={form.first_on || usualFirst(form.received_date)} onChange={e => setF({ first_on: e.target.value })} />
+                      </div>
+                      <label className="fk-switch" style={{ marginTop: 12 }}>
+                        <input type="checkbox" checked={!form.monthly_auto} onChange={e => { const own = e.target.checked; setForm(f => ({ ...f, monthly_auto: !own, monthly_payment: own ? f.monthly_payment || (first ? first.amount.toFixed(2) : '') : f.monthly_payment })) }} />
+                        <span>I’ll set the monthly amount myself</span>
+                      </label>
+                      {!form.monthly_auto && <Input label="Monthly amount (MVR) *" type="number" min="0" step="0.01" inputMode="decimal" value={form.monthly_payment} onChange={e => setF({ monthly_payment: e.target.value })} style={{ marginTop: 10 }} />}
+                    </>
+                  )}
+                  {form.repay_plan === 'once' && <Input label="Paid back on *" type="date" min={form.received_date} value={form.due_on} onChange={e => setF({ due_on: e.target.value })} style={{ marginTop: 16 }} />}
+                  {form.repay_plan === 'open' && <div className="fk-note" style={{ marginTop: 14 }}>No date and no reminders. Record a payment whenever you pay some back.</div>}
+                </Section>
+
+                <Section title="3. What it costs">
+                  <Segmented fill label="What it costs" value={plan.rate_type === 'reducing' ? 'flat' : plan.rate_type} onChange={k => setF({ rate_type: k })}
+                    options={[['none', 'Nothing extra'], ['fixed', 'A fixed amount'], ...(form.repay_plan === 'open' ? [] : [['flat', '% a year']])]} />
+                  {plan.rate_type === 'fixed' && <Input label="Extra to pay, on top of what you borrowed (MVR) *" type="number" min="0" step="0.01" inputMode="decimal" value={form.extra_amount} onChange={e => setF({ extra_amount: e.target.value })} style={{ marginTop: 16 }} />}
+                  {(plan.rate_type === 'flat' || plan.rate_type === 'reducing') && (
+                    <div className="fk-grid" style={{ marginTop: 16 }}>
+                      <Input label="Profit or interest (% a year) *" type="number" min="0" step="0.01" inputMode="decimal" value={form.profit_rate} onChange={e => setF({ profit_rate: e.target.value })} />
+                      {form.repay_plan === 'monthly' && <Select label="Worked out on" value={form.rate_type} onChange={e => setF({ rate_type: e.target.value })}
+                        options={[{ value: 'flat', label: 'The full amount (flat)' }, { value: 'reducing', label: 'What is still owed (reducing)' }]} />}
+                    </div>
+                  )}
+                </Section>
+
+                <MoreSection title="More details" filled={more} hint="What it’s for, phone, papers, notes. Not needed.">
+                  <div className="fk-grid">
+                    <Input label="What is it for?" value={form.purpose} onChange={e => setF({ purpose: e.target.value })} placeholder="e.g. Stock for Eid" />
+                    {!several && <Input label="Lender’s phone" value={form.lenders[0].phone} onChange={e => setLender(0, { phone: e.target.value })} inputMode="tel" />}
+                    <Input label="Loan number" value={form.reference} onChange={e => setF({ reference: e.target.value })} />
+                    <Input label="Day it was agreed" type="date" value={form.taken_on || form.received_date} onChange={e => setF({ taken_on: e.target.value })} />
+                    <div className="wide"><label htmlFor="ln-notes">Notes</label><textarea id="ln-notes" value={form.notes} onChange={e => setF({ notes: e.target.value })} style={{ marginTop: 5 }} /></div>
+                  </div>
+                  <div className="ln-lab" style={{ marginTop: 16 }}>Loan papers (agreement, contract)</div>
+                  <SlipBox slips={form.slips} busy={uploading} title="Add the papers" onAdd={f => attach('slips', f)} onView={setViewSlip} onRemove={i => setForm(f => ({ ...f, slips: f.slips.filter((_, n) => n !== i) }))} />
+                </MoreSection>
+              </div>
+
+              <div className="fk-col fk-stick">
+                <Section title="Your loan">
+                  {full.plan === 'monthly' && first && (
+                    <div className="ln-say">
+                      <b>{money(first.amount)}</b> a month
+                      <div className="fk-note">{count(full.rows.length, 'payment')}, from {day(first.due)} to {day(last.due)}{Math.abs(last.amount - first.amount) >= 1 && <>. The last one is {money(last.amount)}</>}.</div>
+                    </div>
+                  )}
+                  {full.plan === 'once' && <div className="ln-say"><b>{money(full.total)}</b><div className="fk-note">{plan.due_on ? `all at once on ${day(plan.due_on)}` : 'Pick the day it is paid back.'}</div></div>}
+                  {full.plan === 'open' && <div className="ln-say"><b>{money(full.total)}</b><div className="fk-note">whenever you can</div></div>}
+                  <div className="fk-sum"><span>Borrowed</span><span>{money(full.borrowed)}</span></div>
+                  <div className="fk-sum"><span>Cost of the loan</span><span>{money(full.cost)}</span></div>
+                  <div className="fk-sum total"><span>To pay back</span><span>{money(full.total)}</span></div>
+                  {view.paid > 0 && <><div className="fk-sum" style={{ marginTop: 8 }}><span>Already paid</span><span>{money(view.paid)}</span></div><div className="fk-sum"><span>Left</span><span>{money(view.left)}</span></div></>}
+                </Section>
+                <Section title="Slip for the money received">
+                  <SlipBox slips={form.received_slips} busy={uploading} title="Attach the slip" onAdd={f => attach('received_slips', f)} onView={setViewSlip} onRemove={i => setForm(f => ({ ...f, received_slips: f.received_slips.filter((_, n) => n !== i) }))} />
+                  <div className="fk-note" style={{ marginTop: 10 }}>A photo of the slip fills in the amount and the date for you.</div>
+                </Section>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* ── Record / edit a payment ── */}
+      {pay && (
+        <Modal title={pay.payment ? 'Edit payment' : 'Record a payment'} subtitle={[pay.loan.reference, nameOf(pay.loan)].filter(Boolean).join(' · ')} onClose={closePopups} width={900} noBackdropClose stickyHead tint
+          footer={
+            <div className="fk-foot">
+              <span className="info">Left after this <b>{money(draft.after.left)}</b></span>
+              {pay.payment && <button type="button" className="ghost" onClick={() => delPayment(pay.loan, pay.payment)} disabled={saving}>Delete</button>}
+              <button type="button" className="ghost" onClick={closePopups}>Cancel</button>
+              <button type="button" onClick={savePayment} disabled={saving || uploading}>{saving ? 'Saving…' : pay.payment ? 'Save changes' : 'Save payment'}</button>
+            </div>
+          }>
+          <div className="fk">
+            <FormStyles />
+            <SlipNote ocr={slip.ocr} onDismiss={slip.clear} onUndo={() => slip.undo(setP)} />
+            <div className="fk-cols side-left">
+              <div className="fk-col">
+                <Section title="Payment slip">
+                  <SlipBox slips={pay.slips} busy={uploading} title="Attach the slip" onAdd={f => attach('pay', f)} onView={setViewSlip} onRemove={i => setPay(p => ({ ...p, slips: p.slips.filter((_, n) => n !== i) }))} />
+                  {pay.slips.some(isImage) && <div style={{ marginTop: 10 }}><RescanButton busy={slip.ocr?.busy} onClick={() => readFrom(pay.slips.find(isImage).url, 'pay')} /></div>}
+                  <div className="fk-note" style={{ marginTop: 10 }}>A photo of the slip fills in the amount, date, time and reference for you.</div>
+                </Section>
+              </div>
+              <div className="fk-col">
+                <Section title="Payment">
+                  <Input label="Amount (MVR) *" type="number" min="0" step="0.01" inputMode="decimal" value={pay.amount} onChange={e => setP({ amount: e.target.value })} />
+                  <div className="ln-quick">
+                    {[
+                      draft.before.overdue.length > 1 && [draft.before.overdueAmount, 'All overdue'],
+                      draft.before.next && draft.before.plan === 'monthly' && [draft.before.next.amount - draft.before.next.paid, monthName(draft.before.next.due)],
+                      draft.before.toClear > 0 && [draft.before.toClear, 'Pay it all off'],
+                    ].filter(Boolean).map(([v, text]) => (
+                      <button key={text} type="button" className={`fk-btn${Math.abs(num(pay.amount) - v) < 0.005 ? ' on' : ''}`} onClick={() => setP({ amount: v.toFixed(2) })}>{text}: {money(v)}</button>
+                    ))}
+                  </div>
+                  <PaySays draft={draft} loan={pay.loan} />
+                  <div className="fk-grid" style={{ marginTop: 16 }}>
+                    <Input label="Paid on *" type="date" max={today} value={pay.paid_on} onChange={e => setP({ paid_on: e.target.value })} />
+                    <Input label="Time" type="time" value={pay.paid_time} onChange={e => setP({ paid_time: e.target.value })} />
+                    <Select label="How you paid" value={pay.method} options={METHODS} onChange={e => setP({ method: e.target.value })} />
+                    {!payInCash(pay) && (
+                      <div>
+                        <Input label="From which account" list="ln-accounts" value={pay.account} onChange={e => setP({ account: e.target.value })} placeholder="e.g. BML 7730…" />
+                        <datalist id="ln-accounts">{accounts.map(a => <option key={a} value={a} />)}</datalist>
+                      </div>
+                    )}
+                    <Input label="Reference" value={pay.reference} onChange={e => setP({ reference: e.target.value })} placeholder="From the slip" />
+                    <Input label="Note" value={pay.notes} onChange={e => setP({ notes: e.target.value })} />
+                  </div>
+                  {payInCash(pay) && <div className="fk-note" style={{ marginTop: 12 }}>This comes out of Cash in hand, not the bank.</div>}
+                </Section>
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* ── Settle ── */}
+      {settle && (() => {
+        const st = loanState(settle.loan, pays, { today })
+        return (
+          <Modal title="Mark as settled" subtitle={nameOf(settle.loan)} onClose={closePopups} width={520} noBackdropClose stickyHead tint
+            footer={
+              <div className="fk-foot">
+                <button type="button" className="ghost" onClick={closePopups}>Cancel</button>
+                <button type="button" onClick={() => saveSettled(settle.loan, settle.on)} disabled={saving || !settle.on}>{saving ? 'Saving…' : 'Mark as settled'}</button>
+              </div>
+            }>
+            <div className="fk">
+              <FormStyles />
+              <Section>
+                <div style={{ marginBottom: 16 }}><b>{money(st.left)}</b> is not paid yet. Do this only if the lender agrees that nothing more is owed. If you paid it, close this and record the payment instead.</div>
+                <Input label="Settled on *" type="date" min={receivedOn(settle.loan)} max={today} value={settle.on} onChange={e => setSettle(s => ({ ...s, on: e.target.value }))} />
+              </Section>
+            </div>
+          </Modal>
+        )
+      })()}
+
+      {viewSlip && (
+        <div className="ln-see" onClick={() => setViewSlip(null)}>
+          <button type="button" className="ln-see-x" aria-label="Close" onClick={() => setViewSlip(null)}><X size={20} /></button>
+          {isImage(viewSlip)
+            ? <img src={viewSlip.url} alt={viewSlip.name || 'Slip'} />
+            : <div onClick={e => e.stopPropagation()} className="ln-card ln-empty"><FileText size={34} color="#8d867a" /><b>{viewSlip.name || 'Document'}</b><a href={viewSlip.url} target="_blank" rel="noreferrer" className="ln-go">Open document</a></div>}
         </div>
       )}
-
       <Toasts toasts={toast.toasts} />
     </div>
   )
+}
+
+/** In words, what the payment in the pop-up does to the loan. */
+function PaySays({ draft, loan }) {
+  const { before, after, mine, row } = draft
+  if (!(row.amount > 0)) return null
+  const say = []
+  const months = mine.covers.map(n => after.rows.find(r => r.n === n)).filter(Boolean)
+  const full = months.filter(r => r.amount <= r.paid), part = months.find(r => r.amount > r.paid)
+  if (after.over >= 1) say.push(['bad', `${money(after.over)} more than is left on this loan.`])
+  if (after.closed && !before.closed) say.push(['ok', 'This finishes the loan.'])
+  else if (after.plan === 'monthly') {
+    if (full.length) say.push(['ok', `Pays ${full.length > 3 ? `${monthName(full[0].due)} to ${monthName(full[full.length - 1].due)}` : listOf(full.map(r => monthName(r.due)))}.`])
+    if (part) say.push(['warn', `${money(part.amount - part.paid)} of ${monthName(part.due)} is still to pay.`])
+    const extra = after.rows.reduce((s, r) => s + r.extra, 0) - before.rows.reduce((s, r) => s + r.extra, 0)
+    if (extra >= 0.01 && after.next) say.push(['ok', `${money(extra)} is extra. It comes off what you owe, ${loan.monthly_auto === false ? 'so the loan ends sooner' : `so each month after is ${money(after.next.amount)}`}.`])
+    if (after.overdue.length && !part) say.push(['warn', `${money(after.overdueAmount)} is still overdue.`])
+  }
+  if (mine.profit > 0 && after.over < 1) say.push(['', `${money(mine.principal)} comes off the loan and ${money(mine.profit)} is the loan’s cost.`])
+  return <div className="ln-says" aria-live="polite">{say.map(([k, t]) => <div key={t} className={k}>{t}</div>)}</div>
+}
+
+function Slips({ slips, onView, onRemove }) {
+  if (!slips.length) return null
+  return (
+    <div className="ln-slips">
+      {slips.map((s, i) => (
+        <span key={i}>
+          <button type="button" title={s.name || 'Slip'} aria-label={`Open ${s.name || 'slip'}`} onClick={() => onView(s)}>
+            {isImage(s) ? <img src={s.url} alt="" /> : <><FileText size={20} /><small>PDF</small></>}
+          </button>
+          {onRemove && <button type="button" className="x" aria-label={`Remove ${s.name || 'slip'}`} title="Remove" onClick={() => onRemove(i)}><X size={13} /></button>}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function SlipBox({ slips, title, busy, onAdd, onView, onRemove }) {
+  const [over, setOver] = useState(false)
+  return (
+    <>
+      <Slips slips={slips} onView={onView} onRemove={onRemove} />
+      <label className={`fk-drop${over ? ' over' : ''}`} style={{ minHeight: slips.length ? 56 : 130, marginTop: slips.length ? 10 : 0 }}
+        onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
+        onDrop={e => { e.preventDefault(); setOver(false); onAdd(e.dataTransfer.files) }}>
+        {!slips.length && <Upload size={24} color="#8a5600" aria-hidden="true" />}
+        <span style={{ fontWeight: 600, color: '#0d1b2a' }}>{busy ? 'Uploading…' : slips.length ? 'Add another' : title}</span>
+        {!slips.length && <span className="fk-note">Drop it here or click to choose. Photo or PDF.</span>}
+        <input type="file" accept="image/*,application/pdf" multiple disabled={busy} onChange={e => { onAdd(e.target.files); e.target.value = '' }} />
+      </label>
+    </>
+  )
+}
+
+function Styles() {
+  return <style>{`
+    .ln { color:#0d1b2a; font-size:14px; }
+    .ln h2 { margin:0; font-size:17px; font-weight:600; letter-spacing:-0.01em; } .ln-more h3 { margin:0 0 10px; font-size:14.5px; font-weight:600; }
+    .ln-note { font-size:13px; color:#5f584d; line-height:1.55; overflow-wrap:anywhere; } .ln-note.bad { color:#b93231; font-weight:500; }
+    .ln-go, .ln-btn { font-family:inherit; cursor:pointer; min-height:42px; padding:0 16px; border-radius:12px; font-size:13.5px; display:inline-flex; align-items:center; justify-content:center; gap:7px; white-space:nowrap; text-decoration:none; }
+    .ln-go { border:0; background:#FFA500; color:#0d1b2a; font-weight:600; } .ln-go:hover { background:#ffb52e; }
+    .ln-btn { border:1px solid #ddd7cc; background:#fff; color:#0d1b2a; font-weight:500; } .ln-btn:hover { border-color:#FFA500; background:#fff0d2; }
+    .ln-btn.bad { color:#b93231; } .ln-btn.bad:hover { border-color:#b93231; background:#fdeceb; }
+    .ln-go:disabled, .ln-btn:disabled { opacity:.5; cursor:not-allowed; }
+    .ln button:focus-visible, .ln summary:focus-visible, .ln a:focus-visible { outline:3px solid #0d1b2a; outline-offset:2px; }
+    .ln-link { font-family:inherit; cursor:pointer; min-height:40px; padding:0; border:0; background:none; color:#5f584d; font-size:13px; font-weight:500; text-decoration:underline; text-underline-offset:3px; } .ln-link:hover { color:#0d1b2a; }
+    .ln-tag { display:inline-block; vertical-align:middle; padding:3px 10px; border-radius:99px; font-size:12px; font-weight:500; letter-spacing:0; background:#f1ece2; color:#4a443b; white-space:nowrap; }
+    .ln-tag.ok { background:#dff3ea; color:#13543d; } .ln-tag.warn { background:#ffe9bd; color:#6b4300; } .ln-tag.bad { background:#fbdedc; color:#8f2322; }
+
+    .ln-top { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap:16px; margin-bottom:16px; }
+    .ln-owe { background:#0d1b2a; color:#fff; border-radius:20px; padding:24px 26px; display:flex; flex-direction:column; }
+    .ln-owe .ln-bar { background:#2b3b4d; } .ln-owe span { font-size:13.5px; color:#c3ccd6; } .ln-owe strong { font-size:36px; line-height:1.2; font-weight:600; letter-spacing:-0.03em; font-variant-numeric:tabular-nums; }
+    .ln-owe-n { display:flex; flex-wrap:wrap; gap:12px 28px; margin-top:auto; padding-top:20px; } .ln-owe-n b { display:block; font-size:15.5px; font-weight:600; font-variant-numeric:tabular-nums; }
+    .ln-card { background:#fff; border:1px solid #ebe6dc; border-radius:20px; padding:22px 24px; margin-bottom:16px; min-width:0; }
+    .ln-now { margin:0; } .ln-late { display:flex; align-items:center; gap:8px; margin-top:12px; padding:10px 14px; border-radius:12px; background:#fdeceb; color:#8f2322; font-size:13.5px; font-weight:500; }
+    .ln-row { display:flex; align-items:center; gap:14px; padding:12px 0; border-bottom:1px solid #f0ece4; } .ln-row:last-child { border:0; padding-bottom:0; } .ln-row b { font-weight:600; overflow-wrap:anywhere; } .ln-row .n { white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .ln-empty { display:flex; flex-direction:column; align-items:center; gap:10px; padding:52px 24px; text-align:center; } .ln-empty .ln-note { max-width:440px; margin-bottom:8px; }
+    .ln-ico { flex-shrink:0; width:44px; height:44px; border-radius:14px; background:#fff0d2; color:#8a5600; display:flex; align-items:center; justify-content:center; }
+
+    .ln-head { display:flex; flex-wrap:wrap; align-items:center; gap:14px; } .ln-head h2 { font-size:18px; line-height:1.45; } .ln-head > div:nth-child(2) { flex-basis:220px !important; }
+    .ln-acts { display:flex; flex-wrap:wrap; gap:8px; }
+    .ln-nums { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-top:18px; }
+    .ln-nums > div { background:#f8f7f4; border-radius:14px; padding:12px 16px; min-width:0; } .ln-nums span { font-size:12.5px; color:#5f584d; } .ln-nums b { display:block; font-size:18px; font-weight:600; font-variant-numeric:tabular-nums; letter-spacing:-0.01em; }
+    .ln-nums .bad { background:#fdeceb; } .ln-nums .bad span, .ln-nums .bad b { color:#8f2322; }
+    .ln-bar { height:8px; margin-top:16px; border-radius:99px; background:#f1ece2; overflow:hidden; } .ln-bar i { display:block; height:100%; border-radius:99px; background:#1D9E75; transition:width .3s; }
+    .ln-fold { font-family:inherit; cursor:pointer; width:100%; min-height:44px; margin-top:6px; padding:0; border:0; background:none; display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13px; color:#5f584d; text-align:left; margin-bottom:-10px; }
+    .ln-fold-t { display:inline-flex; align-items:center; gap:5px; color:#0d1b2a; font-weight:500; white-space:nowrap; } .ln-fold:hover .ln-fold-t { text-decoration:underline; text-underline-offset:3px; } .ln-fold svg { transition:transform .2s; }
+    .ln-more { display:grid; grid-template-columns:minmax(0,1fr); gap:26px; margin-top:18px; padding-top:20px; border-top:1px solid #ebe6dc; }
+    .ln-side { display:grid; grid-template-columns:minmax(0,1fr); gap:26px; align-content:start; min-width:0; }
+    @media (min-width:1180px){ .ln-more:not(:has(.two)) { grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); } .ln-side.two { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+
+    .ln-t { width:100%; border-collapse:collapse; font-size:13.5px; font-variant-numeric:tabular-nums; } .ln-t th { text-align:right; font-size:12.5px; font-weight:500; color:#5f584d; padding:8px 10px; border-bottom:1px solid #e6e1d8; white-space:nowrap; }
+    .ln-t td { text-align:right; padding:10px; border-bottom:1px solid #f0ece4; vertical-align:top; } .ln-t th:first-child, .ln-t td:first-child { text-align:left; padding-left:0; white-space:nowrap; } .ln-t th:last-child, .ln-t td:last-child { padding-right:0; }
+    .ln-t small { display:block; font-size:12px; color:#5f584d; margin-top:2px; } .ln-t tr.paid td { color:#5f584d; } .ln-t tr.overdue td:nth-child(2) { color:#b93231; font-weight:600; } .ln-t tr:last-child td { border-bottom:0; }
+    .ln-pay { display:flex; align-items:flex-start; gap:6px; padding:12px 0; border-bottom:1px solid #f0ece4; } .ln-pay:last-child { border-bottom:0; } .ln-pay-t b { font-weight:600; font-size:15px; } .ln-pay-t span { color:#5f584d; font-size:13px; margin-left:4px; }
+    .ln-x { cursor:pointer; flex-shrink:0; width:40px; height:40px; padding:0; border:0; border-radius:11px; background:none; color:#5f584d; display:flex; align-items:center; justify-content:center; } .ln-x:hover { background:#fff0d2; color:#0d1b2a; } .ln-x.bad:hover { background:#fdeceb; color:#b93231; }
+    .ln-dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 18px; margin:0; font-size:13.5px; } .ln-dl dt { color:#5f584d; } .ln-dl dd { margin:0; overflow-wrap:anywhere; } .ln-dl a { color:#0d1b2a; white-space:nowrap; }
+    .ln-end { display:flex; flex-wrap:wrap; gap:8px; margin-top:18px; }
+    .ln-done > summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:9px; min-height:48px; font-size:15.5px; font-weight:600; } .ln-done > summary::-webkit-details-marker { display:none; } .ln-done > summary svg { transition:transform .2s; } .ln-done[open] > summary svg { transform:rotate(180deg); }
+
+    .ln-slips { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; } .ln-slips > span { position:relative; } .ln-slips button { cursor:pointer; width:60px; height:60px; padding:0; border:1px solid #ebe6dc; border-radius:12px; overflow:hidden; background:#faf8f4; color:#5f584d; display:flex; flex-direction:column; align-items:center; justify-content:center; } .ln-slips img { width:100%; height:100%; object-fit:cover; } .ln-slips small { font-size:11px; }
+    .ln-slips button.x { position:absolute; right:-6px; top:-6px; width:26px; height:26px; border:2px solid #fff; border-radius:50%; background:#0d1b2a; color:#fff; } .ln-slips button.x:hover { background:#b93231; }
+    .ln-lab { font-size:13px; font-weight:500; color:#4a443b; margin-bottom:5px; } .ln-total { min-height:44px; display:flex; align-items:center; font-size:19px; font-weight:600; font-variant-numeric:tabular-nums; }
+    .ln-say { padding:14px 16px; margin-bottom:12px; border-radius:14px; background:#fff0d2; } .ln-say b { font-size:22px; font-weight:600; letter-spacing:-0.02em; font-variant-numeric:tabular-nums; }
+    .ln-quick { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+    .ln-says { margin-top:14px; display:flex; flex-direction:column; gap:6px; min-height:42px; } .ln-says > div { padding:9px 14px; border-radius:12px; background:#f8f7f4; color:#4a443b; font-size:13.5px; } .ln-says .ok { background:#dff3ea; color:#13543d; } .ln-says .warn { background:#ffe9bd; color:#6b4300; } .ln-says .bad { background:#fdeceb; color:#8f2322; }
+    .ln-see { position:fixed; inset:0; z-index:3000; padding:24px; background:rgba(13,27,42,.82); display:flex; align-items:center; justify-content:center; } .ln-see img { max-width:94%; max-height:92%; border-radius:12px; } .ln-see-x { position:absolute; top:16px; right:16px; width:44px; height:44px; border:0; border-radius:50%; background:#fff; color:#0d1b2a; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+    @media (max-width:640px){
+      .ln-card { padding:18px 16px; border-radius:18px; } .ln-owe { padding:20px 18px; } .ln-owe strong { font-size:30px; } .ln-acts { width:100%; } .ln-acts .ln-go { flex:1; } .ln-nums { grid-template-columns:repeat(2, minmax(0,1fr)); } .ln-nums > div { padding:11px 12px; } .ln-nums > div:last-child:nth-child(odd) { grid-column:1 / -1; } .ln-nums b { font-size:16px; }
+      .ln-t .opt { display:none; } .ln-t { font-size:13px; } .ln-t td, .ln-t th { padding-left:5px; padding-right:5px; } .ln-row { gap:10px; }
+    }
+  `}</style>
 }

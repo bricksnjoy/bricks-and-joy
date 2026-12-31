@@ -21,6 +21,7 @@ import { buildLedger, isTopup, topupInfo } from './adLedger'
 import { SHEET_GROUPS, sheetGroupOf, MARKETING_CATS } from './costCategories'
 import { dollarUses } from './dollars'
 import { bankEntries, financeCostOf, dayOf, isCashMethod, isPaid } from './balanceSheet'
+import { loanGain, loanInCash, payInCash } from './loans'
 
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 const sum = (rows, f) => rows.reduce((s, x) => s + num(f(x)), 0)
@@ -120,6 +121,7 @@ export function incomeStatement(data, period = 'all', ledger = adLedgerOf(data))
   const operatingProfit = grossProfit - totalOpex
 
   const finance = sum(loanPays.filter(p => inP(p.paid_on)), p => financeCostOf(p, loans))
+    - sum(loans.map(l => loanGain(l, loanPays)).filter(g => inP(g.date)), g => g.amount)
   // Cash counts that found more (or less) in the drawer than the records said
   const cashDiff = sum(cashMoves.filter(m => m.kind === 'adjustment' && inP(m.occurred_on)), m => m.amount)
   const netProfit = operatingProfit - finance + cashDiff
@@ -274,6 +276,13 @@ export function moneyMovements(data) {
     .forEach(o => out.push({ date: dayOf(o.paid_at || o.order_date), where: 'cash', id: 'cashsale:' + o.id, line: 'customers', amount: netOf(o) }))
   expenses.filter(e => (e.paid_from || 'bank') === 'cash')
     .forEach(e => out.push({ date: dayOf(e.expense_date), where: 'cash', id: 'cashcost:' + e.id, line: cashLineOf(e), amount: -num(e.amount) }))
+  loans.filter(l => loanInCash(l) && num(l.amount) > 0)
+    .forEach(l => out.push({ date: dayOf(l.received_date || l.taken_on), where: 'cash', id: 'cashloan:' + l.id, line: 'loansIn', amount: num(l.amount) }))
+  ;(data.loanPays || []).filter(payInCash).forEach(p => {
+    const interest = Math.min(num(p.amount), financeCostOf(p, loans)), base = { date: dayOf(p.paid_on), where: 'cash' }
+    out.push({ ...base, id: 'cashlpay:' + p.id, line: 'interest', amount: -interest })
+    out.push({ ...base, id: 'cashlpay:' + p.id + ':principal', line: 'principal', amount: interest - num(p.amount) })
+  })
   cashMoves.forEach(m => {
     if (m.kind === 'banked') out.push({ date: dayOf(m.occurred_on), where: 'cash', id: 'cashout:' + m.id, line: 'transfer', amount: -num(m.amount) })
     if (m.kind === 'adjustment') out.push({ date: dayOf(m.occurred_on), where: 'cash', id: 'cashadj:' + m.id, line: 'cashdiff', amount: num(m.amount) })

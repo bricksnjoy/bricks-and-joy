@@ -12,6 +12,7 @@ import { netOf, isRevenue, costOfRow } from './money'
 import { isTopup, topupInfo } from './adLedger'
 import { sheetGroupOf } from './costCategories'
 import { cashInHand, dayOf, isPaid } from './balanceSheet'
+import { loanOwed, planOf } from './loans'
 
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -254,17 +255,14 @@ export function buildChecklist(data, ledger, lock = {}, today = new Date()) {
   })
 
   // ── Loans ─────────────────────────────────────────────────────────────────
-  const owing = loans.filter(l => {
-    const repaid = loanPays.filter(p => p.loan_id === l.id).reduce((s, p) => s + (p.principal != null && p.principal !== '' ? num(p.principal) : num(p.amount)), 0)
-    return num(l.amount) - repaid > 0.5
-  })
+  const owing = loans.filter(l => loanOwed(l, loanPays).owed > 0.5)
   if (owing.length) {
-    const noPlan = owing.filter(l => !(num(l.monthly_payment) > 0) && !(num(l.tenure_months) > 0))
+    const noPlan = owing.filter(l => !l.repay_plan && planOf(l) === 'open')
     add({
       id: 'loanplan', level: 'tidy', page: 'loans', pageLabel: 'Loans',
       ok: noPlan.length === 0,
-      title: noPlan.length ? `${noPlan.length} ${noPlan.length === 1 ? 'loan has' : 'loans have'} no monthly payment set` : 'Every loan has its monthly payment',
-      detail: noPlan.length ? 'Without it the whole loan counts as due within a year on the Balance Sheet. Add the monthly payment (and any grace months) in Loans.' : 'Loans are split into this year and later.',
+      title: noPlan.length ? `${noPlan.length} ${noPlan.length === 1 ? 'loan doesn\'t' : 'loans don\'t'} say how ${noPlan.length === 1 ? 'it is' : 'they are'} paid back` : 'Every loan says how it is paid back',
+      detail: noPlan.length ? 'Until then the whole loan counts as due within a year on the Balance Sheet. Edit the loan and choose how it is paid back.' : 'Loans are split into this year and later.',
       rows: noPlan.map(l => ({ id: l.id, label: l.lender || 'Loan', sub: l.reference || '', amount: num(l.amount) })),
     })
   }

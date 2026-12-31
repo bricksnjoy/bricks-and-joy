@@ -5,6 +5,7 @@ import { logAudit } from '../lib/audit'
 import { PageHeader, Card, Button, Input, Select, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
 import { Wallet, Plus, Banknote, Scale, TrendingUp, TrendingDown, AlertTriangle, Trash2, ArrowRight } from 'lucide-react'
 import { netOf, sumNet } from '../lib/money'
+import { loanInCash, payInCash } from '../lib/loans'
 
 const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n }
 const money = n => `MVR ${num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -21,6 +22,8 @@ export default function Cash() {
   const [orders, setOrders] = useState([])
   const [expenses, setExpenses] = useState([])
   const [moves, setMoves] = useState([])
+  const [loans, setLoans] = useState([])        // borrowed in cash
+  const [loanPays, setLoanPays] = useState([])  // repaid in cash
   const [loading, setLoading] = useState(true)
   const [needsSetup, setNeedsSetup] = useState(false)
   const [modal, setModal] = useState(null)   // 'banked' | 'count' | 'adjustment'
@@ -34,20 +37,25 @@ export default function Cash() {
     setLoading(true)
     // select('*') on purpose — naming paid_from (or paid_at) would make the whole
     // query fail on a table not yet migrated to have it, emptying the page.
-    const [o, e, m] = await Promise.all([
+    const [o, e, m, l, lp] = await Promise.all([
       supabase.from('orders').select('*'),
       supabase.from('expenses').select('*'),
       supabase.from('cash_movements').select('*').order('occurred_on', { ascending: false }),
+      supabase.from('loans').select('*'),
+      supabase.from('loan_payments').select('*'),
     ])
     if (m.error && /relation|does not exist|schema cache/i.test(m.error.message || '')) setNeedsSetup(true)
     setOrders(o.data || [])
     setExpenses(e.data || [])
     setMoves(m.data || [])
+    setLoans((l.data || []).filter(loanInCash))
+    setLoanPays((lp.data || []).filter(payInCash))
     setLoading(false)
   }
 
   // ── What should be in the drawer ────────────────────────────────────────────
-  // Cash sales, less cash costs, less anything banked, plus or minus corrections.
+  // Cash sales, less cash costs, less anything banked, plus or minus corrections,
+  // and loans borrowed or repaid in cash.
   // A count doesn't move money — it records what was actually there.
   const position = useMemo(() => {
     const salesRows = orders.filter(isCashSale)
@@ -56,14 +64,16 @@ export default function Cash() {
     const costs = costRows.reduce((s, e) => s + num(e.amount), 0)
     const banked = moves.filter(m => m.kind === 'banked').reduce((s, m) => s + num(m.amount), 0)
     const adjust = moves.filter(m => m.kind === 'adjustment').reduce((s, m) => s + num(m.amount), 0)
+    const borrowed = loans.reduce((s, l) => s + num(l.amount), 0)
+    const repaid = loanPays.reduce((s, p) => s + num(p.amount), 0)
     const lastCount = moves.filter(m => m.kind === 'count')
       .sort((a, b) => String(b.occurred_on).localeCompare(String(a.occurred_on)))[0] || null
     return {
       sales, salesCount: salesRows.length, costs, costCount: costRows.length,
-      banked, adjust, lastCount,
-      expected: sales - costs - banked + adjust,
+      banked, adjust, lastCount, borrowed, repaid,
+      expected: sales - costs - banked + adjust + borrowed - repaid,
     }
-  }, [orders, expenses, moves])
+  }, [orders, expenses, moves, loans, loanPays])
 
   // Every cash event on one timeline, newest first
   const ledger = useMemo(() => {
@@ -75,6 +85,14 @@ export default function Cash() {
       ...expenses.filter(e => (e.paid_from || 'bank') === 'cash').map(e => ({
         id: 'e' + e.id, date: e.expense_date, dir: 'out', amount: num(e.amount),
         label: `${e.category || 'Cost'} · ${e.description || ''}`, sub: 'paid in cash',
+      })),
+      ...loans.map(l => ({
+        id: 'l' + l.id, date: l.received_date || l.taken_on, dir: 'in', amount: num(l.amount),
+        label: `Loan received · ${l.lender || 'Lender'}`, sub: l.reference || '',
+      })),
+      ...loanPays.map(p => ({
+        id: 'p' + p.id, date: p.paid_on, dir: 'out', amount: num(p.amount),
+        label: 'Loan repayment', sub: p.notes || '',
       })),
       ...moves.map(m => ({
         id: 'm' + m.id, date: m.occurred_on, kind: m.kind,
@@ -91,7 +109,7 @@ export default function Cash() {
       })),
     ]
     return rows.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
-  }, [orders, expenses, moves])
+  }, [orders, expenses, moves, loans, loanPays])
 
   function open(kind) {
     setForm({
@@ -179,7 +197,8 @@ export default function Cash() {
           ['Cash sales', money0(position.sales), '#1D9E75', '#E9F7F1', `${position.salesCount} order${position.salesCount === 1 ? '' : 's'}`],
           ['Paid out in cash', money0(position.costs), '#E24B4A', '#FDECEC', `${position.costCount} cost${position.costCount === 1 ? '' : 's'}`],
           ['Banked', money0(position.banked), '#2f6fc0', '#EAF2FD', 'moved into BML'],
-        ].map(([label, value, color, bg, sub]) => (
+          (position.borrowed > 0 || position.repaid > 0) && ['Loans in cash', money0(position.borrowed - position.repaid), '#7F77DD', '#EFEDFB', `${money0(position.borrowed)} in, ${money0(position.repaid)} paid back`],
+        ].filter(Boolean).map(([label, value, color, bg, sub]) => (
           <div key={label} style={{ background: bg, borderRadius: 14, padding: '15px 17px' }}>
             <div style={{ fontSize: 20, fontWeight: 800, color, letterSpacing: '-0.5px' }}>{value}</div>
             <div style={{ fontSize: 11.5, color: '#888', fontWeight: 600, marginTop: 3 }}>{label}</div>

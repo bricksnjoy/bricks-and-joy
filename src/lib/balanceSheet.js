@@ -25,6 +25,7 @@
 // there are no long-term assets; a loan is split by its instalments.
 
 import { dollarsHeld, paidInDollars } from './dollars'
+import { loanInCash, loanOwed, payInCash } from './loans'
 import { netOf } from './money'
 
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
@@ -56,36 +57,10 @@ export function financeCostOf(p, loans = []) {
 }
 
 /**
- * How much of a loan's amount the next twelve instalments pay off. A loan with
- * no instalment or term set is all due within the year; months still in the
- * grace period pay nothing.
- */
-function dueWithinYear(l, today) {
-  const amount = num(l.amount)
-  const payable = num(l.total_payable) || amount
-  let perMonth = null
-  if (num(l.monthly_payment) > 0) perMonth = num(l.monthly_payment) * (payable > 0 ? amount / payable : 1)
-  else if (num(l.tenure_months) > 0) perMonth = amount / num(l.tenure_months)
-  if (perMonth == null) return Infinity
-  let months = 12
-  const from = dayOf(l.received_date || l.taken_on)
-  if (from && num(l.grace_months) > 0) {
-    const d = new Date(from + 'T00:00:00')
-    const graceEnd = new Date(d.getFullYear(), d.getMonth() + num(l.grace_months), d.getDate())
-    const left = (graceEnd.getFullYear() - today.getFullYear()) * 12 + (graceEnd.getMonth() - today.getMonth())
-    months = Math.max(0, Math.min(12, 12 - Math.max(0, left)))
-  }
-  return perMonth * months
-}
-
-/** The part of a repayment that pays the debt down. */
-const principalOf = (p, loans) =>
-  p.principal != null && p.principal !== '' ? num(p.principal) : Math.max(0, num(p.amount) - financeCostOf(p, loans))
-
-/**
  * Every movement through the bank, as Reconciliation counts them: paid orders
  * not settled in cash, loans received and cash carried to the bank coming in;
  * costs not paid from the drawer, supplier payments and loan repayments going out.
+ * A loan received or repaid in cash is the drawer's (cashInHand).
  */
 export function bankEntries(data) {
   const { orders = [], expenses = [], supplierPayments = [], loans = [], loanPays = [], cashMoves = [], usdMoves = [] } = data
@@ -93,7 +68,7 @@ export function bankEntries(data) {
   return [
     ...orders.filter(o => isPaid(o) && netOf(o) > 0 && !isCashMethod(o))
       .map(o => ({ id: 'order:' + o.id, date: dayOf(o.paid_at || o.order_date), amount: netOf(o), kind: 'sale' })),
-    ...loans.filter(l => num(l.amount) > 0)
+    ...loans.filter(l => num(l.amount) > 0 && !loanInCash(l))
       .map(l => ({ id: 'loan:' + l.id, date: dayOf(l.received_date || l.taken_on), amount: num(l.amount), kind: 'loan' })),
     ...cashMoves.filter(m => m.kind === 'banked' && num(m.amount) > 0)
       .map(m => ({ id: 'cash:' + m.id, date: dayOf(m.occurred_on), amount: num(m.amount), kind: 'banked' })),
@@ -103,18 +78,20 @@ export function bankEntries(data) {
       .map(p => ({ id: 'spay:' + p.id, date: dayOf(p.payment_date), amount: -num(p.amount), kind: 'supplier' })).filter(e => !inUsd.has(e.id)),
     ...usdMoves.filter(m => m.kind === 'bought' && num(m.amount) > 0)
       .map(m => ({ id: 'usd:' + m.id, date: dayOf(m.occurred_on), amount: -num(m.amount), kind: 'dollars' })),
-    ...loanPays
+    ...loanPays.filter(p => !payInCash(p))
       .map(p => ({ id: 'lpay:' + p.id, date: dayOf(p.paid_on), amount: -num(p.amount), kind: 'repayment' })),
   ]
 }
 
 /** What the Cash page expects in the drawer. */
-export function cashInHand({ orders = [], expenses = [], cashMoves = [] }) {
+export function cashInHand({ orders = [], expenses = [], cashMoves = [], loans = [], loanPays = [] }) {
   const sales = orders.filter(o => isCashMethod(o) && isPaid(o) && tookMoney(o)).reduce((s, o) => s + netOf(o), 0)
   const costs = expenses.filter(e => (e.paid_from || 'bank') === 'cash').reduce((s, e) => s + num(e.amount), 0)
   const banked = cashMoves.filter(m => m.kind === 'banked').reduce((s, m) => s + num(m.amount), 0)
   const adjust = cashMoves.filter(m => m.kind === 'adjustment').reduce((s, m) => s + num(m.amount), 0)
-  return sales - costs - banked + adjust
+  const borrowed = loans.filter(loanInCash).reduce((s, l) => s + num(l.amount), 0)
+  const repaid = loanPays.filter(payInCash).reduce((s, p) => s + num(p.amount), 0)
+  return sales - costs - banked + adjust + borrowed - repaid
 }
 
 /**
@@ -197,12 +174,10 @@ export function buildBalanceSheet(data, books = {}, today = new Date()) {
   // ── Loans: what was borrowed and not yet paid back ───────────────────────
   // Future profit on a loan isn't owed until its instalment falls due, and it
   // reaches the books as a cost when it's paid — so only the amount borrowed
-  // counts here. The part the next twelve instalments pay off is due within the
-  // year; the rest is long-term.
+  // counts here. The part falling due in the next twelve months is due within the
+  // year; the rest is long-term. A settled loan owes nothing.
   const loanRows = loans.map(l => {
-    const repaid = loanPays.filter(p => p.loan_id === l.id).reduce((s, p) => s + principalOf(p, loans), 0)
-    const owed = Math.max(0, num(l.amount) - repaid)
-    return { lender: l.lender || 'Lender', owed, dueInYear: Math.min(owed, dueWithinYear(l, today)) }
+    return { lender: l.lender || 'Lender', ...loanOwed(l, loanPays, isoOf(today)) }
   }).filter(l => l.owed > 0.005)
   const loansOwed = loanRows.reduce((s, l) => s + l.owed, 0)
   const loansCurrent = loanRows.reduce((s, l) => s + l.dueInYear, 0)
