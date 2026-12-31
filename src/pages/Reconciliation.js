@@ -1362,6 +1362,12 @@ export default function Reconciliation() {
         .rg:hover, .rg.on { border-color:#0d1b2a; }
         .rq { padding:0 8px; border:0; background:none; color:#5f584d; font-weight:500; font-size:13px; text-decoration:underline; text-underline-offset:3px; }
         .rq:hover { color:#0d1b2a; }
+        .rec-act { font-family:inherit; cursor:pointer; min-height:36px; padding:0 14px; border:1px solid #e6e1d8; border-radius:99px; background:#fff; color:#0d1b2a; font-size:13px; font-weight:500; white-space:nowrap; display:inline-flex; align-items:center; gap:7px; box-shadow:0 1px 2px rgba(13,27,42,.06); transition:background .15s, border-color .15s, box-shadow .15s; }
+        .rec-act svg { color:#8a8174; transition:color .15s; }
+        .rec-act:hover { background:#fff0d2; border-color:#FFA500; box-shadow:0 2px 8px rgba(255,165,0,.18); }
+        .rec-act:hover svg { color:#8a5600; }
+        .rec-act:active { transform:translateY(1px); }
+        @media (max-width:640px){ .rec-act { min-height:44px; } }
         .rp:disabled, .rg:disabled { opacity:.5; cursor:not-allowed; }
         .rec-box { background:#fff; border-radius:20px; padding:24px; margin-bottom:18px; }
         .rec-box h2, .rec-hero h2 { margin:0; font-weight:600; letter-spacing:-0.01em; }
@@ -1503,7 +1509,7 @@ export default function Reconciliation() {
           {settledRows.length > 0 && (
             <Card style={{ marginBottom: 18, background: '#fbfaf8' }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a', display: 'flex', alignItems: 'center', gap: 7, marginBottom: 4 }}>
-                <CheckCircle size={14} color="#1D9E75" /> Settled — won't appear on any statement
+                <CheckCircle size={14} color="#1D9E75" /> Settled — not in bank
               </div>
               <div style={{ fontSize: 11.5, color: '#aaa', marginBottom: 12, lineHeight: 1.6, maxWidth: 640 }}>
                 These are still real costs and sales — they stay in your books and your Profit &amp; Loss. They're just marked as never reaching this bank account, so the reconciliation stops asking. Undo any to put it back.
@@ -1675,7 +1681,7 @@ export default function Reconciliation() {
                         <td className="w-name" style={{ overflowWrap: 'anywhere' }}><span style={{ fontWeight: 500 }}>{b.label}</span>{b.ref ? <span style={{ color: '#6b6459', fontSize: 12.5 }}> · {b.ref}</span> : null}</td>
                         <td className="w-days">{d > STALE_DAYS ? <span className="rec-tag warn">{d} days, check this</span> : <span style={{ color: '#5f584d' }}>{d === 0 ? 'Today' : `${d} day${d === 1 ? '' : 's'}`}</span>}</td>
                         <td className={`w-amt ${b.dir === 'in' ? 'rec-plus' : 'rec-minus'}`} style={{ textAlign: 'right' }}>{b.dir === 'in' ? '+' : '−'}{money(b.amount)}</td>
-                        <td className="w-act" style={{ textAlign: 'right' }}><button className="rq" title="Real, but it will never be on this bank statement" onClick={() => openSettle(b)}>Won’t appear</button></td>
+                        <td className="w-act" style={{ textAlign: 'right' }}><button className="rec-act" title="Real, but it will never be on this bank statement" onClick={() => openSettle(b)}><EyeOff size={14} /> Not in bank</button></td>
                       </tr>
                     )
                   })}
@@ -2220,7 +2226,7 @@ export default function Reconciliation() {
 
       {/* ── Settle a book entry that will never reach this bank account ── */}
       {settleTarget && (
-        <Modal title="This won't appear on the statement"
+        <Modal title="Not in bank"
           subtitle="It stays a real cost in your books — this only takes it off the reconciliation"
           onClose={() => setSettleTarget(null)} width={460}>
           <div style={{ background: '#fbfaf8', border: '1px solid #f0ece6', borderRadius: 10, padding: '11px 13px', marginBottom: 16, display: 'flex', justifyContent: 'space-between', gap: 10 }}>
