@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import * as XLSX from 'xlsx'
 import { supabase } from '../lib/supabase'
 import { PageHeader, Card, Button, Spinner, useToast, Toasts, Modal } from '../components/UI'
-import { Upload, CheckCircle, AlertTriangle, X, Trash2, Plus, FileSpreadsheet, Eye, EyeOff, RefreshCw, Scale, Lock, History, MoreHorizontal } from 'lucide-react'
+import { Upload, CheckCircle, AlertTriangle, X, Plus, FileSpreadsheet, EyeOff, RefreshCw, Lock, History, Settings, Undo2 } from 'lucide-react'
 import { getSettings } from '../lib/settings'
 import { netOf } from '../lib/money'
 import { getLock, blockedByLock } from '../lib/periodLock'
@@ -142,6 +142,31 @@ const ymd = d => {
 const idsOf = x => Array.isArray(x?.matchIds) ? x.matchIds.filter(Boolean) : (x?.matchId ? [x.matchId] : [])
 const fmtDate = d => d ? new Date(d).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'
 
+// "Dec 29 – Jan 28", with the year only when it is not this one
+const dayDate = d => new Date(typeof d === 'string' && d.length === 10 ? d + 'T00:00:00' : d)
+const fmtDay = d => d ? dayDate(d).toLocaleDateString('en', { day: 'numeric', month: 'short' }) : '—'
+function fmtRange(from, to) {
+  const y = to ? dayDate(to).getFullYear() : null
+  return `${fmtDay(from)} – ${fmtDay(to)}${y && y !== new Date().getFullYear() ? `, ${y}` : ''}`
+}
+
+// Money borrowed and handed back, or lent and returned: two lines on the same
+// statement, the same amount, opposite ways. Neither is a sale or a cost, so
+// they settle each other and nothing is written to the books.
+const CANCEL_REASON = 'Temporary loan, returned'
+// Lines that could cancel this one, nearest day first. `rows` are plain
+// { amt, isIn, date, open } so the working view and a saved one share the rule.
+function cancelPartners(rows, idx) {
+  const me = rows[idx]
+  if (!me || !me.open) return []
+  return rows
+    .map((x, i) => ({ ...x, i }))
+    .filter(x => x.i !== idx && x.open && x.isIn !== me.isIn && Math.abs(x.amt - me.amt) < 0.01)
+    .sort((a, b) => daysApart(a.date, me.date) - daysApart(b.date, me.date) || a.i - b.i)
+}
+// Records waiting this long are more often a mistake than a slow payment
+const STALE_DAYS = 60
+
 export default function Reconciliation() {
   const [orders, setOrders] = useState([])
   const [expenses, setExpenses] = useState([])
@@ -164,15 +189,30 @@ export default function Reconciliation() {
   const [editLines, setEditLines] = useState([])    // working copy of its lines
   const [reconFilter, setReconFilter] = useState('all') // all | matched | unmatched
   const [savingEdit, setSavingEdit] = useState(false)
-  // Opens on what still needs you, not on the whole statement
-  const [workFilter, setWorkFilter] = useState('review') // review | all | matched | ignored
+  // Only used by the table of every line; the review itself goes one at a time
+  const [workFilter, setWorkFilter] = useState('all') // review | all | matched | ignored
   const [search, setSearch] = useState('')
   const [expenseModal, setExpenseModal] = useState(null) // record a missing expense from a line
   const [period, setPeriod] = useState(() => defaultPeriod())
   const [allTxns, setAllTxns] = useState(null)   // everything read from the file, before the period filter
   const [outsideCount, setOutsideCount] = useState(0)
-  const [showGuide, setShowGuide] = useState(() => localStorage.getItem('bnj_recon_guide_hidden') !== '1')
-  const [openGroup, setOpenGroup] = useState(null)   // which unreconciled group is expanded
+  const [cur, setCur] = useState(0)              // the bank line being decided
+  const [panel, setPanel] = useState('')         // '' | match | explain | cancel
+  const [picked, setPicked] = useState([])       // records ticked in the match panel
+  const [recSearch, setRecSearch] = useState('') // search inside the match panel
+  const [ownReason, setOwnReason] = useState('')
+  const [undoStack, setUndoStack] = useState([]) // [{ label, matches }], newest last
+  const [showAll, setShowAll] = useState(false)  // every line in a table, not one at a time
+  const [showMore, setShowMore] = useState(false)
+  const [showDates, setShowDates] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const [waitFilter, setWaitFilter] = useState('All')
+  const [waitLimit, setWaitLimit] = useState(25)
+  const [selStmt, setSelStmt] = useState(null)   // id of the past statement opened up
+  const [allStmts, setAllStmts] = useState(false)
+  const [justSettled, setJustSettled] = useState(null)
+  const stmtRef = useRef(null)
+  const waitRef = useRef(null)
   const [lock, setLock] = useState(null)        // books closed up to this date
   const [booksStart, setBooksStart] = useState(readLocalStart)   // cache first, cloud on load
   const [settled, setSettled] = useState(readLocalSettled)       // { bookId: { reason, at } }
@@ -185,6 +225,8 @@ export default function Reconciliation() {
 
   const currency = getSettings().currency || 'MVR'
   const money = n => `${currency} ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+  const lineName = m => m?.stmt?.party || m?.stmt?.type || 'Bank line'
 
   useEffect(() => { load(); getLock({ force: true }).then(setLock) }, [])
 
@@ -247,6 +289,7 @@ export default function Reconciliation() {
     const next = { ...settled, [id]: { reason, at: Date.now() } }
     setSettled(next)
     setSettleTarget(null)
+    setJustSettled({ id, label: settleTarget.label })
     const { synced } = await addSettled(id, reason, next)
     toast.success(synced
       ? 'Settled — kept in your books, off the reconciliation'
@@ -255,6 +298,7 @@ export default function Reconciliation() {
   async function unsettle(id) {
     const next = { ...settled }; delete next[id]
     setSettled(next)
+    if (justSettled?.id === id) setJustSettled(null)
     await removeSettled(id, next)
     toast.info('Back on the reconciliation list')
   }
@@ -616,12 +660,29 @@ export default function Reconciliation() {
     return rows.map(({ byRef, ...m }) => m)
   }
 
+  // Kept before every decision so the last one can be taken back
+  const remember = label => setUndoStack(st => [...st.slice(-49), { label, matches }])
+  function undoLast() {
+    const last = undoStack[undoStack.length - 1]
+    if (!last) return
+    setMatches(last.matches)
+    setUndoStack(st => st.slice(0, -1))
+    closePanel()
+    // Go back to the line that was decided
+    const back = last.matches.findIndex((m, i) => !idsOf(m).length && !m.ignored && (idsOf(matches[i]).length || matches[i]?.ignored))
+    if (back >= 0) setCur(back)
+  }
+  function closePanel() { setPanel(''); setPicked([]); setRecSearch(''); setOwnReason('') }
+  function openPanel(k) { const same = panel === k; closePanel(); if (!same) setPanel(k) }
+  function resetReview() { setCur(0); setUndoStack([]); setShowAll(false); setShowMore(false); closePanel(); setWorkFilter('all'); setSearch('') }
+
   // Take every suggestion in one go, for when they've all been eyeballed
   function acceptAllSuggestions() {
     const n = matches.filter(m => !idsOf(m).length && !m.ignored && m.suggestion).length
     if (!n) return
     if (!window.confirm(`Accept ${n} suggested match${n > 1 ? 'es' : ''}?\n\nThese rest on the amount rather than a reference, so check they look right first.`)) return
     const used = new Set(matches.flatMap(idsOf))
+    remember(`${n} suggestion${n > 1 ? 's' : ''} accepted.`)
     const halves = new Set()   // records paid in two transfers, which both lines share
     setMatches(ms => ms.map(m => {
       if (idsOf(m).length || m.ignored || !m.suggestion) return m
@@ -631,10 +692,15 @@ export default function Reconciliation() {
     }))
   }
 
-  async function handleUpload(e) {
+  function handleUpload(e) {
     const file = e.target.files[0]
-    if (!file) return
     e.target.value = ''
+    readStatement(file)
+  }
+
+  async function readStatement(file) {
+    if (!file) return
+    if (!/\.(csv|ods|xlsx?)$/i.test(file.name)) { toast.error('Choose a CSV, Excel or ODS file from your bank'); return }
     setFileName(file.name)
     try {
       const buf = await file.arrayBuffer()
@@ -691,6 +757,7 @@ export default function Reconciliation() {
     setStmtTxns(inRange)
     const m = autoMatch(inRange)
     setMatches(m)
+    resetReview()
     toast.success(`${inRange.length} lines in period · auto-matched ${m.filter(x => idsOf(x).length).length}`
       + (txns.length > inRange.length ? ` · ${txns.length - inRange.length} outside left out` : ''))
   }
@@ -729,6 +796,7 @@ export default function Reconciliation() {
   // Adds a record to the line, or removes it if it is already on there. Several
   // records can settle one transfer.
   function setMatch(idx, id) {
+    remember('Match changed.')
     setMatches(ms => ms.map((m, i) => {
       if (i !== idx) return m
       const cur = idsOf(m)
@@ -740,11 +808,14 @@ export default function Reconciliation() {
   }
 
   function clearMatches(idx) {
+    remember('Match removed.')
     setMatches(ms => ms.map((m, i) => (i === idx ? { ...m, matchIds: [], manual: true, why: '', confidence: '' } : m)))
   }
 
   // Accept a whole suggestion, which may name more than one record
   function acceptSuggestion(idx, ids, why) {
+    remember(`${lineName(matches[idx])} matched.`)
+    closePanel()
     setMatches(ms => ms.map((m, i) => (i === idx
       ? { ...m, matchIds: [...ids], manual: true, ignored: false, reason: '', why, confidence: 'accepted' }
       : m)))
@@ -754,16 +825,39 @@ export default function Reconciliation() {
   // charges, interest, a transfer between your own accounts. Marking one
   // explained stops it counting as an exception without inventing a record.
   function ignoreLine(idx, reason) {
+    remember(`${lineName(matches[idx])} explained: ${reason}. Not added to your books.`)
+    closePanel()
     setMatches(ms => ms.map((m, i) => i === idx
       ? { ...m, matchIds: [], ignored: true, manual: true, backlog: reason === BACKLOG_REASON, reason: reason || 'Not in the books', why: '', confidence: '' }
       : m))
   }
   // Reopening a backlogged line marks it decided by hand, so the start date
   // does not immediately settle it again.
-  const unignore = idx => setMatches(ms => ms.map((m, i) => i === idx ? { ...m, ignored: false, backlog: false, reason: '', manual: !!m.backlog } : m))
+  // A cancelled line takes its other half back with it.
+  function unignore(idx) {
+    remember('Put back for review.')
+    const pair = matches[idx].cancelId
+    setMatches(ms => ms.map((m, i) => i === idx || (pair && m.cancelId === pair)
+      ? { ...m, ignored: false, backlog: false, reason: '', why: '', cancelId: null, manual: !!m.backlog } : m))
+  }
+
+  // Borrowed and returned: the two lines settle each other
+  const partnersOf = idx => cancelPartners(matches.map(m => ({ amt: m.amt, isIn: m.isIn, date: m.stmt.date, open: !idsOf(m).length && !m.ignored })), idx)
+  function cancelOut(idx, other) {
+    const [a, b] = [matches[idx], matches[other]]
+    // Two lines can only settle each other while both are still open
+    if (!partnersOf(idx).some(p => p.i === other)) return
+    remember(`${CANCEL_REASON}: +${money(a.amt)} and −${money(a.amt)} cancelled out. Not added to your books.`)
+    closePanel()
+    const cancelId = `cancel-${Date.now()}-${idx}`
+    const settle = (m, w) => ({ ...m, matchIds: [], ignored: true, manual: true, backlog: false, reason: CANCEL_REASON, confidence: '',
+      cancelId, why: `Cancelled out with ${lineName(w)}, ${fmtDate(w.stmt.date)}` })
+    setMatches(ms => ms.map((m, i) => i === idx ? settle(m, b) : i === other ? settle(m, a) : m))
+  }
 
   function rerunAutoMatch() {
     if (!stmtTxns) return
+    remember('Matched again.')
     const next = autoMatch(stmtTxns, matches)
     setMatches(next)
     toast.success(`Auto-matched ${next.filter(m => idsOf(m).length).length} of ${next.length} lines`)
@@ -772,6 +866,7 @@ export default function Reconciliation() {
   function clearAllMatches() {
     if (!window.confirm('Clear every match and note on this statement and start again?')) return
     setMatches(autoMatch(stmtTxns, []))
+    resetReview()
   }
 
   // A record dated before this period that has never been reconciled — an order
@@ -779,10 +874,12 @@ export default function Reconciliation() {
   // must stay available rather than being written off with the period they sat in.
   const isCarriedOver = b => !!(b && period.from && ymd(b.date) && ymd(b.date) < period.from)
 
-  // Candidate book entries for a manual match dropdown (same direction, not used elsewhere)
-  function candidates(row, idx) {
+  // Candidate book entries for a manual match (same direction, not used elsewhere)
+  function candidates(row, idx, q = '') {
     const usedElsewhere = new Set(matches.flatMap((m, i) => (i === idx ? [] : idsOf(m))))
-    const pool = (row.isIn ? bookIn : bookOut).filter(b => !reconciledIds.has(b.id) && !usedElsewhere.has(b.id))
+    const needle = q.toLowerCase().trim()
+    const pool = (row.isIn ? bookIn : bookOut).filter(b => !reconciledIds.has(b.id) && !usedElsewhere.has(b.id)
+      && (!needle || b.label.toLowerCase().includes(needle) || (b.ref || '').toLowerCase().includes(needle) || String(b.amount).includes(needle)))
     // sort by closeness in amount then date
     return pool.sort((a, b) => Math.abs(a.amount - row.amt) - Math.abs(b.amount - row.amt) || daysApart(a.date, row.stmt.date) - daysApart(b.date, row.stmt.date)).slice(0, 40)
   }
@@ -914,20 +1011,6 @@ export default function Reconciliation() {
     return [...byDay.values()].sort((a, b) => a.key.localeCompare(b.key))
   }, [workRows])
 
-  // Everything still unaccounted for, by day — the shortlist to work through
-  const unexplainedDays = useMemo(() => {
-    const byDay = new Map()
-    matches.forEach((m, idx) => {
-      if (idsOf(m).length || m.ignored) return
-      const key = ymd(m.stmt.date) || 'No date'
-      if (!byDay.has(key)) byDay.set(key, { key, rows: [], in: 0, out: 0 })
-      const g = byDay.get(key)
-      g.rows.push({ m, idx })
-      if (m.isIn) g.in += m.amt; else g.out += m.amt
-    })
-    return [...byDay.values()].sort((a, b) => a.key.localeCompare(b.key))
-  }, [matches])
-
   async function finish() {
     const cleared = matches.flatMap(idsOf)
     if (!cleared.length && !sum.ignoredCount) { toast.error('Nothing matched to reconcile'); return }
@@ -954,6 +1037,7 @@ export default function Reconciliation() {
         ref: m.stmt.ref || '', ref2: m.stmt.ref2 || '', amount: m.amt, isIn: m.isIn,
         matchIds: idsOf(m), matchId: idsOf(m)[0] || null,
         ignored: !!m.ignored, backlog: !!m.backlog, reason: m.reason || '', why: m.why || '',
+        ...(m.cancelId ? { cancelId: m.cancelId } : {}),
       })),
       created_at: new Date().toISOString(),
     }
@@ -987,7 +1071,7 @@ export default function Reconciliation() {
       } else { await load() }
     }
     setSaving(false)
-    setStmtTxns(null); setMatches([]); setFileName('')
+    setStmtTxns(null); setMatches([]); setFileName(''); resetReview()
     // Roll the picker on to the next cycle, so finishing one month lands you ready
     // for the next — the dates for the statement to upload next.
     setPeriod(shiftPeriod(rec.period_start, rec.period_end, 1))
@@ -1006,7 +1090,10 @@ export default function Reconciliation() {
     toast.success('Reconciliation removed')
   }
 
-  function cancelUpload() { setStmtTxns(null); setMatches([]); setFileName(''); setAllTxns(null); setOutsideCount(0) }
+  function cancelUpload() {
+    if (undoStack.length && !window.confirm('Leave this statement? What you decided on it is not saved. Expenses and cash you recorded stay in your books.')) return
+    resetReview(); setStmtTxns(null); setMatches([]); setFileName(''); setAllTxns(null); setOutsideCount(0)
+  }
 
   // ── Record a missing expense straight from an unmatched bank line ───────────
   // An unmatched debit is nearly always something real that was never logged —
@@ -1040,6 +1127,8 @@ export default function Reconciliation() {
     if (created) {
       setExpenses(prev => [...prev, created])
       // Match the bank line to the record we just made
+      remember(`${lineName(matches[f.idx])} recorded as an expense. Undo reopens the line; the expense stays in your books.`)
+      closePanel()
       setMatches(ms => ms.map((m, i) => i === f.idx
         ? { ...m, matchIds: [...idsOf(m), 'expense:' + created.id], manual: true, ignored: false, reason: '', why: 'Recorded from this line', confidence: 'manual' }
         : m))
@@ -1062,6 +1151,8 @@ export default function Reconciliation() {
     }).select()
     setSaving(false)
     if (error || !data?.[0]) { toast.error('Could not save: ' + (error?.message || 'nothing was returned')); return }
+    remember(`${lineName(m)} recorded as cash from sales. Undo reopens the line; the cash entry stays in Cash in Hand.`)
+    closePanel()
     setCashMoves(prev => [...prev, data[0]])
     setMatches(ms => ms.map((x, i) => i === idx
       ? { ...x, matchIds: ['cash:' + data[0].id], manual: true, ignored: false, reason: '', why: 'Cash banked', confidence: 'manual' }
@@ -1161,6 +1252,13 @@ export default function Reconciliation() {
     ).slice(0, 40)
   }
 
+  const savedPartners = idx => cancelPartners(editLines.map(l => ({ amt: Number(l.amount) || 0, isIn: !!l.isIn, date: l.date ? dayDate(l.date) : null, open: !idsOf(l).length && !l.ignored })), idx)
+  function cancelSaved(idx, other) {
+    const cancelId = `cancel-${Date.now()}-${idx}`
+    const settle = (l, w) => ({ ...l, ignored: true, reason: CANCEL_REASON, cancelId, why: `Cancelled out with ${w.party || w.type || 'Bank line'}, ${fmtDate(w.date)}` })
+    setEditLines(ls => ls.map((l, i) => i === idx ? settle(l, ls[other]) : i === other ? settle(l, ls[idx]) : l))
+  }
+
   async function saveReconEdits() {
     if (!viewRecon) return
     setSavingEdit(true)
@@ -1188,8 +1286,53 @@ export default function Reconciliation() {
     toast.success('Reconciliation updated')
   }
 
+  // ── The line being decided ──────────────────────────────────────────────────
+  const openIdx = matches.map((m, i) => i).filter(i => !idsOf(matches[i]).length && !matches[i].ignored)
+  // Deciding a line moves on to the next open one, and round to the start after the last
+  const at = openIdx.includes(cur) ? cur : (openIdx.find(i => i > cur) ?? openIdx[0] ?? -1)
+  const line = at >= 0 ? matches[at] : null
+  const goTo = i => { setCur(i); closePanel() }
+  // A suggestion is only good while no other line has taken its record
+  function suggestionFor(m, idx) {
+    const g = m?.suggestion
+    if (!g || !g.ids.every(id => bookById[id])) return null
+    if (!g.split && matches.some((x, i) => i !== idx && idsOf(x).some(id => g.ids.includes(id)))) return null
+    return g
+  }
+  const suggested = line ? suggestionFor(line, at) : null
+  const partners = line ? partnersOf(at) : []
+  const pickedTotal = picked.reduce((t, id) => t + (bookById[id]?.amount || 0), 0)
+  function pickRecord(id) {
+    const next = picked.includes(id) ? picked.filter(x => x !== id) : [...picked, id]
+    const total = next.reduce((t, x) => t + (bookById[x]?.amount || 0), 0)
+    // The exact amount needs no second click; anything else is confirmed first
+    if (next.length && Math.abs(total - line.amt) < 0.01) acceptSuggestion(at, next, next.length > 1 ? `${next.length} records` : 'Matched by hand')
+    else setPicked(next)
+  }
+
+  // ── The opening view ────────────────────────────────────────────────────────
+  const today = dayDate(ymd(new Date()))
+  const daysTo = d => Math.round((dayDate(d) - today) / dayMs)
+  const cycleNote = !period.from || !period.to ? 'Choose the dates this statement covers.'
+    : daysTo(period.from) > 0 ? 'This cycle has not started yet.'
+      : daysTo(period.to) > 0 ? `This cycle ends in ${daysTo(period.to)} day${daysTo(period.to) === 1 ? '' : 's'}. You can upload early and check the days so far.`
+        : daysTo(period.to) === 0 ? 'This cycle ends today.' : 'This cycle has ended. Your statement is ready to upload.'
+  const waitedDays = b => b.date && !isNaN(b.date) ? Math.max(0, Math.round((today - dayDate(ymd(b.date))) / dayMs)) : 0
+  const staleRows = unreconciled.rows.filter(b => waitedDays(b) > STALE_DAYS)
+  const waitTabs = [['All', unreconciled.rows], ...unreconciled.groups.map(g => [g.name, g.rows]),
+    ...(staleRows.length ? [[`Over ${STALE_DAYS} days`, staleRows]] : [])]
+  const waitTab = (waitTabs.find(([k]) => k === waitFilter) || waitTabs[0])
+  // Longest wait first: those are the ones worth chasing
+  const waitRows = [...waitTab[1]].sort((a, b) => (a.date || 0) - (b.date || 0))
+  const statements = [...history].sort((a, b) => String(b.period_end || '').localeCompare(String(a.period_end || '')))
+  const shownStmts = (allStmts ? statements : statements.slice(0, 5)).slice().reverse()
+  const stmt = history.find(h => h.id === selStmt)
+  const manyAccounts = new Set(history.map(h => h.account)).size > 1
+  const unfinished = statements.filter(h => h.unmatched_count > 0)
+  const scrollTo = ref => setTimeout(() => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60)
+
   return (
-    <div>
+    <div className="rec-page">
       <style>{`
         .rec-cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px,1fr)); gap:12px; margin-bottom:18px; }
         .rec-card { border-radius:14px; padding:15px 17px; }
@@ -1206,16 +1349,95 @@ export default function Reconciliation() {
         .rec-out { color:#E24B4A; font-weight:700; }
         .rec-pill { font-size:11px; font-weight:700; padding:3px 9px; border-radius:99px; display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
         .rec-sel { border:1px solid #ddd; border-radius:8px; padding:6px 8px; font-size:12px; font-family:inherit; max-width:230px; background:#fff; outline:none; }
-        @media (max-width:600px){ .rec-card .v { font-size:19px; } }
+        .rec-page { max-width:1320px; margin:0 auto; color:#0d1b2a; }
+        .rec-page button:focus-visible, .rec-page input:focus-visible { outline:3px solid #0d1b2a; outline-offset:2px; }
+        .rp, .rg, .rq { font-family:inherit; cursor:pointer; min-height:42px; font-size:13.5px; display:inline-flex; align-items:center; justify-content:center; gap:7px; }
+        .rp { padding:0 18px; border:0; border-radius:12px; background:#FFA500; color:#0d1b2a; font-weight:600; }
+        .rp:hover { background:#ffb52e; }
+        .rg { padding:0 15px; border:1px solid #ddd7cc; border-radius:12px; background:#fff; color:#0d1b2a; font-weight:500; }
+        .rg:hover, .rg.on { border-color:#0d1b2a; }
+        .rq { padding:0 8px; border:0; background:none; color:#5f584d; font-weight:500; font-size:13px; text-decoration:underline; text-underline-offset:3px; }
+        .rq:hover { color:#0d1b2a; }
+        .rp:disabled, .rg:disabled { opacity:.5; cursor:not-allowed; }
+        .rec-box { background:#fff; border-radius:20px; padding:24px; margin-bottom:18px; }
+        .rec-box h2, .rec-hero h2 { margin:0; font-weight:600; letter-spacing:-0.01em; }
+        .rec-box h2 { font-size:17px; }
+        .rec-note { font-size:13.5px; color:#5f584d; line-height:1.55; }
+        .rec-row { display:flex; flex-wrap:wrap; gap:18px; margin-bottom:18px; }
+        .rec-row > * { margin-bottom:0; min-width:0; box-sizing:border-box; }
+        .rec-hero { flex:1.5 1 440px; background:#0d1b2a; color:#fff; border-radius:20px; padding:26px; display:flex; flex-direction:column; gap:16px; }
+        .rec-hero h2 { font-size:30px; line-height:1.15; margin:2px 0 6px; }
+        .rec-drop { border:1.5px dashed #71808f; border-radius:14px; padding:16px 18px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+        .rec-drop.over { border-color:#FFA500; background:#1a2c40; }
+        .rec-in-field { min-height:42px; box-sizing:border-box; border:1px solid #ddd7cc; border-radius:12px; padding:0 12px; font-size:13.5px; font-family:inherit; background:#fff; color:#0d1b2a; min-width:0; max-width:100%; }
+        .rec-todo { display:flex; gap:12px; align-items:center; justify-content:space-between; padding:12px 0; border-bottom:1px solid #f0ece4; font-size:13.5px; }
+        .rec-stmts { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:10px; }
+        .rec-stmt { font-family:inherit; cursor:pointer; display:flex; flex-direction:column; gap:2px; text-align:left; padding:14px; border-radius:14px; background:#fff; color:#0d1b2a; border:1px solid #ddd7cc; }
+        .rec-stmt.on { box-shadow:0 0 0 1px #0d1b2a; border-color:#0d1b2a; }
+        .rec-tag { align-self:flex-start; padding:3px 10px; border-radius:99px; font-size:12.5px; font-weight:500; background:#dff3ea; color:#13543d; white-space:nowrap; }
+        .rec-tag.warn { background:#ffe9bd; color:#6b4300; }
+        .rec-tab { font-family:inherit; cursor:pointer; min-height:40px; padding:0 14px; border:0; border-radius:12px; background:#f3efe7; color:#0d1b2a; font-size:13.5px; font-weight:500; }
+        .rec-tab.on { background:#0d1b2a; color:#fff; }
+        table.rec-wait { width:100%; border-collapse:collapse; font-size:13.5px; }
+        .rec-wait th { text-align:left; font-size:12.5px; font-weight:500; color:#6b6459; padding:9px 12px; border-bottom:1px solid #e6e1d8; }
+        .rec-wait td { padding:7px 12px; border-bottom:1px solid #f0ece4; }
+        .rec-wait tr:last-child td { border-bottom:0; }
+        .rec-plus { color:#13714f; font-weight:600; white-space:nowrap; font-variant-numeric:tabular-nums; }
+        .rec-minus { color:#b93231; font-weight:600; white-space:nowrap; font-variant-numeric:tabular-nums; }
+        .rec-queue { max-height:560px; overflow-y:auto; display:flex; flex-direction:column; gap:4px; padding:3px; }
+        .rec-q { font-family:inherit; cursor:pointer; display:flex; flex-shrink:0; justify-content:space-between; align-items:center; gap:10px; text-align:left; min-height:54px; padding:8px 12px; border:0; border-radius:12px; font-size:13.5px; color:#0d1b2a; background:none; }
+        .rec-q:hover { background:#f8f7f4; }
+        .rec-q.on { background:#fff0d2; }
+        .rec-pair { display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:14px; }
+        .rec-side { border-radius:16px; padding:18px 20px; background:#f8f7f4; font-size:13.5px; line-height:1.5; overflow-wrap:anywhere; }
+        .rec-side .big { font-size:24px; font-weight:600; margin:3px 0; font-variant-numeric:tabular-nums; }
+        .rec-side.good { background:#dff3ea; color:#0d3b2b; }
+        .rec-side.none { background:#fff0d2; color:#3f2800; }
+        .rec-opts { display:flex; flex-wrap:wrap; gap:8px; }
+        .rec-opts .rg { text-align:left; padding:8px 14px; }
+        .rec-opts .rg.on { background:#fff0d2; }
+        .rec-bar { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; justify-content:space-between; background:#0d1b2a; color:#fff; border-radius:12px; padding:6px 8px 6px 18px; font-size:13.5px; margin-bottom:18px; }
+        .rec-bar button { font-family:inherit; cursor:pointer; min-height:42px; padding:0 14px; border:0; background:none; color:#ffc65c; font-size:13.5px; font-weight:600; display:inline-flex; align-items:center; gap:6px; }
+        @media (max-width:640px){
+          .rec-card .v { font-size:19px; }
+          .rec-box, .rec-hero { padding:18px; border-radius:16px; }
+          .rec-wait thead { display:none; }
+          .rec-wait tr { display:grid; grid-template-columns:minmax(0,1fr) auto; padding:8px 0; border-bottom:1px solid #f0ece4; }
+          .rec-wait td { border:0; padding:3px 2px; align-self:center; }
+          .rec-wait td.w-date { order:3; } .rec-wait td.w-name { order:1; } .rec-wait td.w-amt { order:2; }
+          .rec-wait td.w-days { order:5; } .rec-wait td.w-act { order:4; }
+        }
       `}</style>
 
-      <PageHeader
-        title="Reconciliation"
-        subtitle="Upload your monthly bank statement (CSV) — it auto-matches each line to your recorded orders, expenses and supplier payments."
-        action={stmtTxns
-          ? <Button variant="ghost" onClick={cancelUpload}><X size={14} /> Discard</Button>
-          : <Button onClick={() => fileRef.current.click()}><Upload size={15} /> Upload statement</Button>}
-      />
+      {!stmtTxns ? (
+        <PageHeader title="Reconciliation"
+          action={
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              <label htmlFor="rec-account" style={{ fontSize: 13.5, color: '#5f584d' }}>Account</label>
+              <input id="rec-account" className="rec-in-field" value={account} onChange={e => setAccount(e.target.value)} list="rec-accts" style={{ width: 170 }} />
+              <datalist id="rec-accts">
+                {[...new Set(history.map(h => h.account).filter(Boolean))].map(a => <option key={a} value={a} />)}
+              </datalist>
+              <button className={`rg${showSetup ? ' on' : ''}`} aria-expanded={showSetup} onClick={() => setShowSetup(x => !x)}><Settings size={15} /> Settings</button>
+            </div>
+          }
+        />
+      ) : (
+        <PageHeader title={fmtRange(period.from, period.to)}
+          subtitle={<span style={{ color: '#5f584d' }}>{account} · {matches.length} lines{fileName ? ` · ${fileName}` : ''}</span>}
+          action={
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {sum.suggestionCount > 1 && (
+                <button className="rg" onClick={acceptAllSuggestions}><CheckCircle size={15} /> Accept {sum.suggestionCount} suggestions</button>
+              )}
+              <button className="rg" onClick={exportWorking}><FileSpreadsheet size={15} /> Excel</button>
+              <button className={`rg${showMore ? ' on' : ''}`} aria-expanded={showMore} onClick={() => setShowMore(x => !x)}>More</button>
+              <button className="rg" onClick={cancelUpload}><X size={15} /> Discard</button>
+              {openIdx.length > 0 && <button className="rg" onClick={finish} disabled={saving}>{saving ? 'Saving…' : 'Finish anyway'}</button>}
+            </div>
+          }
+        />
+      )}
       <input ref={fileRef} type="file" accept=".csv,.ods,.xlsx,.xls" style={{ display: 'none' }} onChange={handleUpload} />
 
       {usingLocal && (
@@ -1227,102 +1449,11 @@ export default function Reconciliation() {
 
       {loading ? <Spinner /> : !stmtTxns ? (
         <>
-          {/* Upload prompt */}
-          <Card style={{ marginBottom: 18 }}>
-            <div style={{ textAlign: 'center', padding: '40px 20px' }}>
-              <div style={{ width: 60, height: 60, borderRadius: 16, background: 'linear-gradient(135deg,#fff3df,#ffe9c7)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginBottom: 14 }}>
-                <FileSpreadsheet size={28} color="#FFA500" />
-              </div>
-              <div style={{ fontSize: 16, fontWeight: 700, color: '#0d1b2a', marginBottom: 6 }}>Upload this month's bank statement</div>
-              <div style={{ fontSize: 13, color: '#888', maxWidth: 460, margin: '0 auto 18px', lineHeight: 1.6 }}>
-                Export your statement from internet banking as a CSV and upload it here. We'll automatically match each line to your books, then you just review the few exceptions.
-              </div>
-              <div style={{ display: 'inline-flex', gap: 10, alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', justifyContent: 'center' }}>
-                <label style={{ fontSize: 12, color: '#666', fontWeight: 600 }}>Account</label>
-                <input value={account} onChange={e => setAccount(e.target.value)} list="rec-accts"
-                  style={{ maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', border: '1px solid #ddd', borderRadius: 8, padding: '7px 11px', fontSize: 13, fontFamily: 'inherit', outline: 'none' }} />
-                <datalist id="rec-accts">
-                  {[...new Set(history.map(h => h.account).filter(Boolean))].map(a => <option key={a} value={a} />)}
-                </datalist>
-              </div>
-
-              {/* Next statement to reconcile — the cycle after the last one closed */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, flexWrap: 'wrap', background: onNextPeriod ? '#EAF7F1' : '#FFF8E1', border: `1px solid ${onNextPeriod ? '#CDEBDD' : '#FAEEDA'}`, borderRadius: 12, padding: '11px 16px', maxWidth: 560, margin: '0 auto 12px' }}>
-                <History size={15} color={onNextPeriod ? '#1D9E75' : '#b8860b'} />
-                <span style={{ fontSize: 12.5, color: '#555' }}>
-                  {history.length
-                    ? <>Next statement to reconcile: <b style={{ color: '#0d1b2a' }}>{fmtDate(nextPeriod.from)} – {fmtDate(nextPeriod.to)}</b></>
-                    : <>First statement to reconcile: <b style={{ color: '#0d1b2a' }}>{fmtDate(nextPeriod.from)} – {fmtDate(nextPeriod.to)}</b></>}
-                </span>
-                {!onNextPeriod && (
-                  <button onClick={() => setPeriod(nextPeriod)}
-                    style={{ background: '#fff', border: '1px solid #eadfce', borderRadius: 8, padding: '5px 11px', fontSize: 11.5, fontWeight: 700, color: '#b8740a', cursor: 'pointer', fontFamily: 'inherit' }}>
-                    Use these dates
-                  </button>
-                )}
-              </div>
-
-              {/* period — set by hand, defaulting to the next unreconciled 29th→28th cycle */}
-              <div style={{ background: '#f8f7f4', borderRadius: 12, padding: '14px 16px', maxWidth: 560, margin: '0 auto 18px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <button onClick={() => setPeriod(p => shiftPeriod(p.from, p.to, -1))} title="Previous cycle"
-                    style={{ border: '1px solid #e6e2da', background: '#fff', borderRadius: 8, cursor: 'pointer', padding: '6px 10px', fontSize: 13, fontFamily: 'inherit', color: '#888' }}>‹</button>
-                  <span style={{ fontSize: 11.5, color: '#888', fontWeight: 600 }}>From</span>
-                  <input type="date" value={period.from} onChange={e => setPeriod(p => ({ ...p, from: e.target.value }))}
-                    style={{ border: '1px solid #ddd', borderRadius: 8, padding: '7px 10px', fontSize: 13, fontFamily: 'inherit', outline: 'none' }} />
-                  <span style={{ fontSize: 11.5, color: '#888', fontWeight: 600 }}>to</span>
-                  <input type="date" value={period.to} onChange={e => setPeriod(p => ({ ...p, to: e.target.value }))}
-                    style={{ border: '1px solid #ddd', borderRadius: 8, padding: '7px 10px', fontSize: 13, fontFamily: 'inherit', outline: 'none' }} />
-                  <button onClick={() => setPeriod(p => shiftPeriod(p.from, p.to, 1))} title="Next cycle"
-                    style={{ border: '1px solid #e6e2da', background: '#fff', borderRadius: 8, cursor: 'pointer', padding: '6px 10px', fontSize: 13, fontFamily: 'inherit', color: '#888' }}>›</button>
-                </div>
-                <div style={{ fontSize: 11.5, color: '#aaa', marginTop: 9, textAlign: 'center', lineHeight: 1.6 }}>
-                  Payments leave on the {CYCLE_END_DAY}th, so a cycle runs the {CYCLE_END_DAY + 1}th to the {CYCLE_END_DAY}th — no day lands in two months.
-                  <button onClick={() => setPeriod(defaultPeriod())}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#FFA500', fontWeight: 700, fontSize: 11.5, fontFamily: 'inherit', textDecoration: 'underline', marginLeft: 6 }}>
-                    Reset to this cycle
-                  </button>
-                </div>
-                {overlapping.length > 0 && (
-                  <div style={{ marginTop: 10, background: '#FFF8E1', border: '1px solid #FAEEDA', borderRadius: 9, padding: '9px 12px', fontSize: 12, color: '#a16d0a', lineHeight: 1.6 }}>
-                    <AlertTriangle size={12} style={{ verticalAlign: -1, marginRight: 5 }} />
-                    This overlaps {overlapping.length === 1 ? 'a period' : `${overlapping.length} periods`} you've already reconciled
-                    ({overlapping.map(h => `${fmtDate(h.period_start)} – ${fmtDate(h.period_end)}`).join(', ')}).
-                    Anything already cleared won't match twice, but the totals for this period will double-count those days.
-                  </div>
-                )}
-              </div>
-
-              <div><Button onClick={() => fileRef.current.click()}><Upload size={15} /> Choose statement file</Button></div>
+          {!settleSynced && showSetup && (
+            <div className="rec-note" style={{ color: '#6b4300', marginBottom: 12 }}>
+              <AlertTriangle size={13} style={{ verticalAlign: -2 }} /> These settings are saved on this device only.
             </div>
-          </Card>
-
-          {/* Setup & records — the once-set details, tucked behind a menu so the
-              page opens on the work rather than the settings */}
-          <div style={{ marginBottom: 18 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '11px 15px', background: '#fff', border: '1px solid #f0ece6', borderRadius: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12, color: '#999' }}>
-                <span style={{ fontWeight: 700, color: '#0d1b2a', fontSize: 12.5 }}>Setup &amp; records</span>
-                <span style={{ color: '#e6e2da' }}>·</span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><History size={12} color={booksStart ? '#1D9E75' : '#c4bcb0'} /> {booksStart ? `records from ${fmtDate(booksStart)}` : 'no start date set'}</span>
-                <span style={{ color: '#e6e2da' }}>·</span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Lock size={12} color={lock?.lockedThrough ? '#1D9E75' : '#c4bcb0'} /> {lock?.lockedThrough ? `closed to ${fmtDate(lock.lockedThrough)}` : 'books open'}</span>
-                {settledRows.length > 0 && <>
-                  <span style={{ color: '#e6e2da' }}>·</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle size={12} color="#1D9E75" /> {settledRows.length} settled — won't appear</span>
-                </>}
-                {!settleSynced && <>
-                  <span style={{ color: '#e6e2da' }}>·</span>
-                  <span title="Run integrations/reconciliation-sync-setup.sql in Supabase to sync these across devices" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#b8860b' }}><AlertTriangle size={12} color="#b8860b" /> on this device only</span>
-                </>}
-              </div>
-              <button onClick={() => setShowSetup(s => !s)} title="Backlog date, closing the books & settled entries"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: showSetup ? '#f4f0e8' : 'none', border: '1px solid #eadfce', borderRadius: 8, padding: '5px 9px', cursor: 'pointer', fontFamily: 'inherit', fontSize: 11.5, fontWeight: 700, color: '#8a6a2a' }}>
-                {showSetup ? 'Hide' : 'Manage'} <MoreHorizontal size={15} />
-              </button>
-            </div>
-          </div>
-
+          )}
           {showSetup && (<>
           {/* Where the records begin */}
           <Card style={{ marginBottom: 18, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
@@ -1397,313 +1528,326 @@ export default function Reconciliation() {
           )}
           </>)}
 
-          {/* Not yet reconciled — visible without uploading anything */}
-          {unreconciled.rows.length > 0 && (
-            <Card style={{ marginBottom: 18 }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a' }}>
-                    Not yet reconciled — {unreconciled.rows.length} record{unreconciled.rows.length > 1 ? 's' : ''}
-                  </div>
-                  <div style={{ fontSize: 11.5, color: '#aaa', marginTop: 3 }}>
-                    Sales and costs in your books that no statement has cleared yet. They stay here until a bank line matches them, however many months that takes.
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: 22 }}>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: 9.5, color: '#c4bcb0', textTransform: 'uppercase', letterSpacing: '0.6px', fontWeight: 700 }}>Money in</div>
-                    <div style={{ fontSize: 16, fontWeight: 800, color: '#1D9E75' }}>{money(unreconciled.totalIn)}</div>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: 9.5, color: '#c4bcb0', textTransform: 'uppercase', letterSpacing: '0.6px', fontWeight: 700 }}>Money out</div>
-                    <div style={{ fontSize: 16, fontWeight: 800, color: '#E24B4A' }}>{money(unreconciled.totalOut)}</div>
-                  </div>
-                </div>
+          <div className="rec-row">
+            {/* The next statement, and the one thing to do about it */}
+            <section className="rec-hero">
+              <div>
+                <div style={{ fontSize: 13.5, color: '#c3cbd5' }}>{onNextPeriod ? 'Next statement' : 'Statement dates you chose'}</div>
+                <h2>{fmtRange(period.from, period.to)}</h2>
+                <div style={{ fontSize: 13.5, color: '#dfe4ea' }}>{cycleNote}</div>
               </div>
-
-              {unreconciled.groups.map(g => (
-                <div key={g.name} style={{ marginBottom: 12 }}>
-                  <button onClick={() => setOpenGroup(o => (o === g.name ? null : g.name))}
-                    style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, background: '#fbfaf8', border: '1px solid #f0ece6', borderRadius: 9, padding: '9px 13px', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
-                    <span style={{ fontSize: 12.5, fontWeight: 700, color: '#0d1b2a' }}>{g.name}</span>
-                    <span style={{ fontSize: 11.5, color: '#bbb' }}>{g.rows.length}</span>
-                    <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 800, color: g.dir === 'in' ? '#1D9E75' : '#E24B4A' }}>
-                      {g.dir === 'in' ? '+' : '−'}{money(g.total)}
-                    </span>
-                    <span style={{ color: '#ccc', fontSize: 12 }}>{openGroup === g.name ? '▴' : '▾'}</span>
-                  </button>
-                  {openGroup === g.name && (
-                    <div className="rec-scroll" style={{ marginTop: 6, border: '1px solid #f2f2f2', borderRadius: 9, maxHeight: 300, overflowY: 'auto' }}>
-                      <table className="rec-table" style={{ minWidth: 460 }}>
-                        <tbody>
-                          {g.rows.map(r => (
-                            <tr key={r.id}>
-                              <td style={{ whiteSpace: 'nowrap', color: '#999', width: 110 }}>{fmtDate(r.date)}</td>
-                              <td>{r.label}{r.ref ? <span style={{ color: '#ccc' }}> · {r.ref}</span> : null}</td>
-                              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className={r.dir === 'in' ? 'rec-in' : 'rec-out'}>
-                                {r.dir === 'in' ? '+' : '−'}{money(r.amount)}
-                              </td>
-                              <td style={{ textAlign: 'right', width: 92, whiteSpace: 'nowrap' }}>
-                                <button onClick={() => openSettle(r)} title="This is real, but it will never appear on this bank statement"
-                                  style={{ background: 'none', border: '1px solid #eadfce', color: '#b8740a', borderRadius: 7, padding: '3px 9px', fontSize: 11, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-                                  Won't appear
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
+              <div className={`rec-drop${dragging ? ' over' : ''}`}
+                onDragOver={e => { e.preventDefault(); setDragging(true) }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={e => { e.preventDefault(); setDragging(false); readStatement(e.dataTransfer.files[0]) }}>
+                <div style={{ fontSize: 13.5 }}>
+                  <div style={{ fontWeight: 600 }}>Drop your bank file here</div>
+                  <div style={{ color: '#c3cbd5' }}>CSV, Excel or ODS from internet banking</div>
                 </div>
-              ))}
-              <div style={{ fontSize: 11.5, color: '#bbb', lineHeight: 1.6 }}>
-                A sale on the 26th paid on the 29th sits here until next month's statement, then matches then — nothing is lost by closing a period without it.
-                {' '}Something that will never reach this account — paid from elsewhere, given away, taken in cash — use <b style={{ color: '#b8740a' }}>Won't appear</b> to settle it with a note.
+                <button className="rp" onClick={() => fileRef.current.click()}><Upload size={15} /> Upload statement</button>
               </div>
-            </Card>
-          )}
-
-          {/* History */}
-          <Card>
-            <div style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a', marginBottom: 12 }}>Past reconciliations</div>
-            {history.length === 0
-              ? <div style={{ fontSize: 13, color: '#bbb', padding: '8px 0' }}>None yet — upload a statement to start.</div>
-              : (
-                <div className="rec-scroll">
-                  <table className="rec-table">
-                    <thead><tr>
-                      <th>Account</th><th>Period</th><th className="num" style={{ textAlign: 'right' }}>Money in</th><th className="num" style={{ textAlign: 'right' }}>Money out</th><th className="num" style={{ textAlign: 'right' }}>Closing</th><th>Matched</th><th></th>
-                    </tr></thead>
-                    <tbody>
-                      {history.map(h => (
-                        <tr key={h.id} onClick={() => openRecon(h)} style={{ cursor: 'pointer' }}
-                          onMouseEnter={e => e.currentTarget.style.background = '#faf9f6'}
-                          onMouseLeave={e => e.currentTarget.style.background = ''}>
-                          <td style={{ fontWeight: 600 }}>{h.account || '—'}</td>
-                          <td style={{ color: '#666' }}>{fmtDate(h.period_start)} – {fmtDate(h.period_end)}</td>
-                          <td style={{ textAlign: 'right', color: '#1D9E75', fontWeight: 600 }}>{money(h.statement_in)}</td>
-                          <td style={{ textAlign: 'right', color: '#E24B4A', fontWeight: 600 }}>{money(h.statement_out)}</td>
-                          <td style={{ textAlign: 'right', fontWeight: 700 }}>{money(h.closing_balance)}</td>
-                          <td style={{ color: '#666' }}>
-                            {h.matched_count} cleared
-                            {(() => {
-                              const ig = (h.lines || []).filter(l => l.ignored).length
-                              return ig > 0 ? <span className="rec-pill" style={{ background: '#EFEDFB', color: '#7F77DD', marginLeft: 8 }}><EyeOff size={11} /> {ig} explained</span> : null
-                            })()}
-                            {h.unmatched_count > 0
-                              ? <span className="rec-pill" style={{ background: '#FFF3D6', color: '#b8740a', marginLeft: 8 }}><AlertTriangle size={11} /> {h.unmatched_count} unreviewed</span>
-                              : <span className="rec-pill" style={{ background: '#E1F5EE', color: '#1D9E75', marginLeft: 8 }}><CheckCircle size={11} /> complete</span>}
-                          </td>
-                          <td style={{ whiteSpace: 'nowrap' }} onClick={e => e.stopPropagation()}>
-                            <button onClick={() => openRecon(h)} title="View & edit" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#378ADD', padding: 5 }}><Eye size={14} /></button>
-                            <button onClick={() => deleteRecon(h)} title="Delete" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ccc', padding: 5 }}><Trash2 size={14} /></button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              {overlapping.length > 0 && (
+                <div style={{ fontSize: 13, color: '#ffd88a', lineHeight: 1.55 }}>
+                  <AlertTriangle size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
+                  Overlaps {overlapping.map(h => fmtRange(h.period_start, h.period_end)).join(', ')}, already reconciled. Nothing matches twice, but these totals will count those days again.
                 </div>
               )}
-          </Card>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0 20px' }}>
+                <button className="rq" style={{ color: '#fff', padding: 0 }} aria-expanded={showDates} onClick={() => setShowDates(x => !x)}>{showDates ? 'Hide dates' : 'Change dates'}</button>
+                {!onNextPeriod && <button className="rq" style={{ color: '#fff', padding: 0 }} onClick={() => setPeriod(nextPeriod)}>Back to the next statement</button>}
+              </div>
+              {showDates && (
+                <div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', fontSize: 13.5 }}>
+                    <button className="rg" aria-label="Previous cycle" onClick={() => setPeriod(p => shiftPeriod(p.from, p.to, -1))}>‹</button>
+                    <input type="date" aria-label="From" className="rec-in-field" value={period.from} max={period.to || undefined} onChange={e => setPeriod(p => ({ ...p, from: e.target.value }))} />
+                    <span>to</span>
+                    <input type="date" aria-label="To" className="rec-in-field" value={period.to} min={period.from || undefined} onChange={e => setPeriod(p => ({ ...p, to: e.target.value }))} />
+                    <button className="rg" aria-label="Next cycle" onClick={() => setPeriod(p => shiftPeriod(p.from, p.to, 1))}>›</button>
+                  </div>
+                  <div style={{ fontSize: 13, color: '#c3cbd5', marginTop: 8 }}>
+                    A cycle runs from the {CYCLE_END_DAY + 1}th to the {CYCLE_END_DAY}th, so no day lands in two months.
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Unfinished business only; empty is the goal */}
+            <section className="rec-box" style={{ flex: '1 1 330px' }}>
+              <h2 style={{ marginBottom: 6 }}>Needs you</h2>
+              {unfinished.slice(0, 4).map(h => (
+                <div key={h.id} className="rec-todo">
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{h.unmatched_count} bank line{h.unmatched_count > 1 ? 's' : ''} never reviewed</div>
+                    <div style={{ color: '#5f584d' }}>{fmtRange(h.period_start, h.period_end)}</div>
+                  </div>
+                  <button className="rg" onClick={() => { if (!shownStmts.some(x => x.id === h.id)) setAllStmts(true); setSelStmt(h.id); scrollTo(stmtRef) }}>Show</button>
+                </div>
+              ))}
+              {staleRows.length > 0 && (
+                <div className="rec-todo">
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{staleRows.length} record{staleRows.length > 1 ? 's' : ''} waiting over {STALE_DAYS} days</div>
+                    <div style={{ color: '#5f584d' }}>Often a typing mistake, a double entry or a failed payment</div>
+                  </div>
+                  <button className="rg" onClick={() => { setWaitFilter(`Over ${STALE_DAYS} days`); scrollTo(waitRef) }}>Show</button>
+                </div>
+              )}
+              <div className="rec-note" style={{ paddingTop: 12 }}>
+                {unfinished.length || staleRows.length ? 'Everything else is up to date.' : 'Nothing right now. Everything is up to date.'}
+              </div>
+            </section>
+          </div>
+
+          {/* Past statements */}
+          <section className="rec-box" ref={stmtRef}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <h2>Statements</h2>
+              {statements.length > 5 && <button className="rq" onClick={() => setAllStmts(x => !x)}>{allStmts ? 'Show the last 5' : `Show all ${statements.length}`}</button>}
+            </div>
+            {history.length === 0 ? <div className="rec-note">None yet. Upload a statement to start.</div> : (
+              <div className="rec-stmts">
+                {shownStmts.map(h => (
+                  <button key={h.id} className={`rec-stmt${selStmt === h.id ? ' on' : ''}`} aria-pressed={selStmt === h.id} onClick={() => setSelStmt(x => x === h.id ? null : h.id)}>
+                    <span style={{ fontSize: 13.5, fontWeight: 600 }}>{fmtRange(h.period_start, h.period_end)}</span>
+                    {manyAccounts && <span style={{ fontSize: 12.5, color: '#5f584d' }}>{h.account || '—'}</span>}
+                    <span style={{ fontSize: 12.5, color: '#5f584d' }}>Closed at {money(h.closing_balance)}</span>
+                    <span className={`rec-tag${h.unmatched_count > 0 ? ' warn' : ''}`} style={{ marginTop: 6 }}>{h.unmatched_count > 0 ? `${h.unmatched_count} to review` : 'Complete'}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {stmt && (
+              <div style={{ marginTop: 14, padding: '14px 18px', background: '#f8f7f4', borderRadius: 14, display: 'flex', flexWrap: 'wrap', gap: '10px 26px', alignItems: 'center', fontSize: 13.5 }}>
+                <b style={{ fontWeight: 600 }}>{fmtRange(stmt.period_start, stmt.period_end)}</b>
+                <span>Money in <span className="rec-plus">{money(stmt.statement_in)}</span></span>
+                <span>Money out <span className="rec-minus">{money(stmt.statement_out)}</span></span>
+                <span>{stmt.matched_count || 0} matched, {(stmt.lines || []).filter(l => l.ignored).length} explained, {stmt.unmatched_count || 0} unreviewed</span>
+                <span style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginLeft: 'auto' }}>
+                  <button className={stmt.unmatched_count > 0 ? 'rp' : 'rg'} onClick={() => openRecon(stmt)}>View and edit lines</button>
+                  <button className="rg" onClick={() => exportSaved(stmt, stmt.lines)}><FileSpreadsheet size={15} /> Excel</button>
+                  <button className="rq" onClick={() => deleteRecon(stmt)}>Delete</button>
+                </span>
+              </div>
+            )}
+          </section>
+
+          {justSettled && (
+            <div className="rec-bar" role="status">
+              <span>{justSettled.label} settled. It stays in your books.</span>
+              <button onClick={() => unsettle(justSettled.id)}><Undo2 size={15} /> Undo</button>
+            </div>
+          )}
+
+          {/* In the books, not on any statement yet */}
+          <section className="rec-box" ref={waitRef}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <div>
+                <h2>Waiting for the bank: {unreconciled.rows.length} record{unreconciled.rows.length === 1 ? '' : 's'}</h2>
+                <div className="rec-note">{unreconciled.rows.length ? `${money(unreconciled.totalIn)} in, ${money(unreconciled.totalOut)} out. Each one leaves this list when a statement matches it.` : 'Everything in your books has cleared the bank.'}</div>
+              </div>
+              {unreconciled.rows.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {waitTabs.map(([k, rows]) => (
+                    <button key={k} className={`rec-tab${waitTab[0] === k ? ' on' : ''}`} aria-pressed={waitTab[0] === k} onClick={() => { setWaitFilter(k); setWaitLimit(25) }}>{k} {rows.length}</button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {waitRows.length > 0 && (
+              <table className="rec-wait">
+                <thead><tr><th>Date</th><th>Record</th><th>Waiting</th><th style={{ textAlign: 'right' }}>Amount</th><th style={{ textAlign: 'right' }}>Action</th></tr></thead>
+                <tbody>
+                  {waitRows.slice(0, waitLimit).map(b => {
+                    const d = waitedDays(b)
+                    return (
+                      <tr key={b.id}>
+                        <td className="w-date" style={{ color: '#5f584d', whiteSpace: 'nowrap' }}>{fmtDate(b.date)}</td>
+                        <td className="w-name" style={{ overflowWrap: 'anywhere' }}><span style={{ fontWeight: 500 }}>{b.label}</span>{b.ref ? <span style={{ color: '#6b6459', fontSize: 12.5 }}> · {b.ref}</span> : null}</td>
+                        <td className="w-days">{d > STALE_DAYS ? <span className="rec-tag warn">{d} days, check this</span> : <span style={{ color: '#5f584d' }}>{d === 0 ? 'Today' : `${d} day${d === 1 ? '' : 's'}`}</span>}</td>
+                        <td className={`w-amt ${b.dir === 'in' ? 'rec-plus' : 'rec-minus'}`} style={{ textAlign: 'right' }}>{b.dir === 'in' ? '+' : '−'}{money(b.amount)}</td>
+                        <td className="w-act" style={{ textAlign: 'right' }}><button className="rq" title="Real, but it will never be on this bank statement" onClick={() => openSettle(b)}>Won’t appear</button></td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            )}
+            {waitRows.length > waitLimit && <button className="rg" style={{ marginTop: 12 }} onClick={() => setWaitLimit(n => n + 50)}>Show more ({waitRows.length - waitLimit})</button>}
+          </section>
         </>
       ) : (
         <>
-          {/* Summary cards */}
-          <div className="rec-cards">
-            <div className="rec-card" style={{ background: '#E9F7F1' }}>
-              <div className="v" style={{ color: '#1D9E75' }}>{money(sum.credits)}</div><div className="l">Money in (statement)</div>
-            </div>
-            <div className="rec-card" style={{ background: '#FDECEC' }}>
-              <div className="v" style={{ color: '#E24B4A' }}>{money(sum.debits)}</div><div className="l">Money out (statement)</div>
-            </div>
-            <div className="rec-card" style={{ background: '#EAF2FD' }}>
-              <div className="v" style={{ color: '#2f6fc0' }}>{money(sum.stmtClosing)}</div><div className="l">Closing balance</div>
-            </div>
-            <div className="rec-card" style={{ background: Math.abs(sum.unexplained) < 0.01 ? '#E9F7F1' : '#FFF6E2' }}>
-              <div className="v" style={{ color: Math.abs(sum.unexplained) < 0.01 ? '#1D9E75' : '#b8740a' }}>{money(sum.unexplained)}</div>
-              <div className="l">Unexplained difference</div>
-            </div>
-          </div>
-
-          <Card style={{ marginBottom: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-              <div style={{ fontSize: 13, color: '#555' }}>
-                <strong>{account}</strong> · {fmtDate(period.from)} – {fmtDate(period.to)} · {matches.length} lines ·{' '}
-                <span style={{ color: '#1D9E75', fontWeight: 700 }}>{sum.matchedCount} matched</span>
-                {sum.ignoredCount > 0 && <span style={{ color: '#7F77DD', fontWeight: 700 }}> · {sum.ignoredCount} explained</span>}
-                {sum.unmatchedCount > 0 && <span style={{ color: '#b8740a', fontWeight: 700 }}> · {sum.unmatchedCount} need review</span>}
-                {fileName && <span style={{ color: '#aaa' }}> · {fileName}</span>}
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {sum.suggestionCount > 0 && (
-                  <Button variant="ghost" onClick={acceptAllSuggestions} title="Accept every suggested match at once">
-                    <CheckCircle size={14} /> Accept {sum.suggestionCount} suggestion{sum.suggestionCount > 1 ? 's' : ''}
-                  </Button>
-                )}
-                <Button variant="ghost" onClick={exportWorking}><FileSpreadsheet size={14} /> Excel</Button>
-                <Button variant="ghost" onClick={rerunAutoMatch} title="Match again, keeping anything you set by hand"><RefreshCw size={14} /> Re-match</Button>
-                <Button variant="ghost" onClick={clearAllMatches}>Start over</Button>
-                <Button variant="ghost" onClick={cancelUpload}>Cancel</Button>
-                <Button onClick={finish} disabled={saving}>{saving ? 'Saving…' : <><CheckCircle size={14} /> Finish reconciliation</>}</Button>
-              </div>
-            </div>
-
-            {/* the period, adjustable without starting again */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 12, fontSize: 12, color: '#888' }}>
-              <span style={{ fontWeight: 600 }}>Period</span>
-              <input type="date" value={period.from} onChange={e => setPeriod(p => ({ ...p, from: e.target.value }))}
-                style={{ border: '1px solid #e6e2da', borderRadius: 8, padding: '5px 9px', fontSize: 12, fontFamily: 'inherit' }} />
-              <span>to</span>
-              <input type="date" value={period.to} onChange={e => setPeriod(p => ({ ...p, to: e.target.value }))}
-                style={{ border: '1px solid #e6e2da', borderRadius: 8, padding: '5px 9px', fontSize: 12, fontFamily: 'inherit' }} />
-              <Button size="sm" variant="ghost" onClick={reapplyPeriod}>Re-apply</Button>
-              {outsideCount > 0 && (
-                <span style={{ color: '#bbb' }}>{outsideCount} line{outsideCount > 1 ? 's' : ''} in the file fell outside and were left out</span>
-              )}
-            </div>
-
-            {/* how far through the review you are */}
-            <div style={{ marginTop: 14 }}>
-              <div style={{ height: 7, background: '#f2f0ec', borderRadius: 99, overflow: 'hidden' }}>
-                <div style={{ width: `${sum.progress}%`, height: '100%', borderRadius: 99, transition: 'width .3s', background: sum.progress >= 100 ? '#1D9E75' : 'linear-gradient(90deg,#FFA500,#ff8c00)' }} />
-              </div>
-              <div style={{ fontSize: 11.5, color: '#bbb', marginTop: 5 }}>
-                {sum.progress}% reviewed — {sum.matchedCount + sum.ignoredCount} of {matches.length} lines accounted for
-              </div>
-            </div>
-
-            {sum.backlogCount > 0 && (
-              <div style={{ marginTop: 12, background: '#F5F3FC', border: '1px solid #E4DFF7', borderRadius: 10, padding: '10px 14px', fontSize: 12.5, color: '#5b53a8', lineHeight: 1.6 }}>
-                <History size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
-                <strong>{sum.backlogCount} line{sum.backlogCount > 1 ? 's' : ''}</strong> dated before {fmtDate(booksStart)} settled as backlog
-                {sum.backlogIn > 0 && <> — {money(sum.backlogIn)} in</>}
-                {sum.backlogIn > 0 && sum.backlogOut > 0 && ' and'}
-                {sum.backlogOut > 0 && <> {money(sum.backlogOut)} out</>}.
-                This is real trading from before you kept records here, so there is nothing to match it to.
-                {' '}Open the <strong>Explained</strong> filter to see them, or reopen any line that should have a record.
-              </div>
-            )}
-
-            {Math.abs(sum.unexplained) >= 0.01 && (
-              <div style={{ marginTop: 12, background: '#FFF8E1', border: '1px solid #FAEEDA', borderRadius: 10, padding: '10px 14px', fontSize: 12.5, color: '#a16d0a', lineHeight: 1.6 }}>
-                <strong>{money(Math.abs(sum.unexplained))}</strong> of bank movement isn't accounted for yet
-                {sum.needsReviewIn > 0 && <> — {money(sum.needsReviewIn)} coming in</>}
-                {sum.needsReviewIn > 0 && sum.needsReviewOut > 0 && ' and'}
-                {sum.needsReviewOut > 0 && <> {money(sum.needsReviewOut)} going out</>}.
-                Match the highlighted rows, record the missing expense, or mark them explained to bring this to zero.
-              </div>
-            )}
-          </Card>
-
-          {/* What each state means, and what to do about it */}
-          {showGuide && (
-            <Card style={{ marginBottom: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a' }}>What needs reviewing, and what doesn't</div>
-                  <div style={{ fontSize: 11.5, color: '#aaa', marginTop: 3 }}>
-                    Every line on the statement ends up in one of these three. The job is to empty the amber one.
-                  </div>
-                </div>
-                <button onClick={() => { setShowGuide(false); localStorage.setItem('bnj_recon_guide_hidden', '1') }}
-                  title="Hide this" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ccc', padding: 4 }}>
-                  <X size={15} />
-                </button>
-              </div>
-              <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
-                {[
-                  {
-                    Icon: CheckCircle, colour: '#1D9E75', bg: '#E9F7F1', title: `Matched — ${sum.matchedCount}`,
-                    body: 'The amount is the same and so is the reference — or the customer’s name, when only one sale fits. Nothing else matches on its own.',
-                    todo: 'Nothing to do — a matching reference and amount is proof, not a guess.',
-                  },
-                  {
-                    Icon: EyeOff, colour: '#7F77DD', bg: '#EFEDFB', title: `Explained — ${sum.ignoredCount}`,
-                    body: 'Real money that will never appear in your books: bank charges, interest, a transfer between your own accounts, money you took out or put in yourself.',
-                    todo: 'Pick a reason from Explain… once and it stops asking. The reason is saved with the reconciliation.',
-                  },
-                  {
-                    Icon: AlertTriangle, colour: '#b8740a', bg: '#FFF8E1', title: `Needs review — ${sum.unmatchedCount}`,
-                    body: 'No reference matched. Either your books know nothing about it — a cash sale, an unlogged expense — or the record has no reference saved, so it can only be recognised by eye.',
-                    todo: 'A green dashed suggestion means the amount matches something; click it to accept. Otherwise match it yourself, Record expense, or Explain it.',
-                  },
-                ].map(s => (
-                  <div key={s.title} style={{ background: s.bg, borderRadius: 12, padding: '14px 16px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 7 }}>
-                      <s.Icon size={15} color={s.colour} />
-                      <span style={{ fontSize: 12.5, fontWeight: 800, color: s.colour }}>{s.title}</span>
-                    </div>
-                    <div style={{ fontSize: 11.5, color: '#6b665e', lineHeight: 1.6 }}>{s.body}</div>
-                    <div style={{ fontSize: 11.5, color: '#8a8378', lineHeight: 1.6, marginTop: 7, paddingTop: 7, borderTop: `1px solid ${s.colour}22` }}>
-                      <b>What to do: </b>{s.todo}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div style={{ fontSize: 11.5, color: '#aaa', marginTop: 12, lineHeight: 1.6 }}>
-                <b>Unexplained difference</b> is what the bank moved minus what the matched and explained lines account for.
-                When it reaches zero, your books and this account agree for the period and you can finish.
-              </div>
-            </Card>
+          {showMore && (
+            <section className="rec-box" style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', padding: '16px 24px' }}>
+              <span style={{ fontSize: 13.5, fontWeight: 600 }}>Dates</span>
+              <input type="date" aria-label="From" className="rec-in-field" value={period.from} onChange={e => setPeriod(p => ({ ...p, from: e.target.value }))} />
+              <span className="rec-note">to</span>
+              <input type="date" aria-label="To" className="rec-in-field" value={period.to} onChange={e => setPeriod(p => ({ ...p, to: e.target.value }))} />
+              <button className="rg" onClick={reapplyPeriod}>Use these dates</button>
+              <span style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginLeft: 'auto' }}>
+                <button className="rg" title="Match again, keeping anything you set by hand" onClick={rerunAutoMatch}><RefreshCw size={15} /> Match again</button>
+                <button className="rg" onClick={clearAllMatches}>Start over</button>
+              </span>
+            </section>
           )}
 
-          {/* Proving the balance — the point of the whole exercise */}
-          {proof && (
-            <Card style={{ marginBottom: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap', marginBottom: 14 }}>
+          {/* How far along */}
+          <section className="rec-box">
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 22px', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h2>{matches.length - openIdx.length} of {matches.length} lines done</h2>
+              <span className="rec-note">
+                {sum.matchedCount} matched, {sum.ignoredCount} explained. {openIdx.length ? `${money(sum.needsReviewIn + sum.needsReviewOut)} still to account for.` : 'Nothing left to account for.'}
+              </span>
+              <button className="rg" onClick={() => { setShowAll(x => !x); closePanel() }}>{showAll ? 'Back to one at a time' : `See all ${matches.length} lines`}</button>
+            </div>
+            <div role="progressbar" aria-valuenow={sum.progress} aria-valuemin={0} aria-valuemax={100} aria-label="Lines done" style={{ height: 10, borderRadius: 99, background: '#efeae0', overflow: 'hidden' }}>
+              <div style={{ width: `${sum.progress}%`, height: '100%', borderRadius: 99, transition: 'width .3s', background: openIdx.length ? '#FFA500' : '#1D9E75' }} />
+            </div>
+            <div className="rec-note" style={{ marginTop: 10 }}>
+              Money in {money(sum.credits)}, money out {money(sum.debits)}, closing balance {money(sum.stmtClosing)}.
+              {outsideCount > 0 && ` ${outsideCount} line${outsideCount > 1 ? 's' : ''} in the file fell outside these dates and ${outsideCount > 1 ? 'were' : 'was'} left out.`}
+              {sum.backlogCount > 0 && ` ${sum.backlogCount} line${sum.backlogCount > 1 ? 's' : ''} from before ${fmtDate(booksStart)} settled as backlog.`}
+            </div>
+          </section>
+
+          {/* One line at a time */}
+          {!showAll && line && (
+            <div className="rec-row" style={{ alignItems: 'flex-start' }}>
+              <section className="rec-box" style={{ flex: '1 1 270px', padding: 16 }} aria-label="Lines to review">
+                <div style={{ fontSize: 13.5, fontWeight: 600, padding: '4px 10px 8px' }}>To review: {openIdx.length}</div>
+                <div className="rec-queue">
+                  {openIdx.map(i => (
+                    <button key={i} className={`rec-q${i === at ? ' on' : ''}`} aria-current={i === at} onClick={() => goTo(i)}>
+                      <span style={{ minWidth: 0 }}>
+                        <span style={{ display: 'block', fontWeight: 500, overflowWrap: 'anywhere' }}>{lineName(matches[i])}</span>
+                        <span style={{ fontSize: 12.5, color: '#5f584d' }}>{fmtDay(matches[i].stmt.date)}</span>
+                      </span>
+                      <span className={matches[i].isIn ? 'rec-plus' : 'rec-minus'}>{matches[i].isIn ? '+' : '−'}{money(matches[i].amt)}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              <section className="rec-box" style={{ flex: '2.4 1 480px' }}>
+                <div className="rec-pair">
+                  <div className="rec-side">
+                    <div style={{ color: '#5f584d' }}>The bank says</div>
+                    <div className={`big ${line.isIn ? 'rec-plus' : 'rec-minus'}`}>{line.isIn ? '+' : '−'}{money(line.amt)}</div>
+                    <div style={{ fontWeight: 500 }}>{lineName(line)}</div>
+                    <div style={{ color: '#5f584d' }}>
+                      {[fmtDate(line.stmt.date), line.stmt.party && line.stmt.type, line.stmt.ref, line.stmt.ref2 !== line.stmt.ref && line.stmt.ref2].filter(Boolean).join(' · ')}
+                    </div>
+                    {line.stmt.note && <div style={{ color: '#5f584d' }}>{line.stmt.note}</div>}
+                  </div>
+                  {suggested ? (
+                    <div className="rec-side good">
+                      <div>Your books have</div>
+                      <div className="big">{line.isIn ? '+' : '−'}{money(suggested.ids.reduce((t, id) => t + bookById[id].amount, 0))}</div>
+                      {suggested.ids.map(id => (
+                        <div key={id}><span style={{ fontWeight: 500 }}>{bookById[id].label}</span>, {fmtDate(bookById[id].date)}{isCarriedOver(bookById[id]) ? ' (last period)' : ''}</div>
+                      ))}
+                      <div>{suggested.why}.</div>
+                    </div>
+                  ) : (
+                    <div className="rec-side none">
+                      <div>Your books have</div>
+                      <div style={{ fontSize: 19, fontWeight: 600, margin: '5px 0' }}>{partners.length ? 'Borrowed and returned?' : 'Nothing like this yet'}</div>
+                      <div>{partners.length
+                        ? `The same amount ${line.isIn ? 'went out' : 'came in'} on ${fmtDay(matches[partners[0].i].stmt.date)}. If this was a temporary loan, cancel the two out.`
+                        : line.isIn ? 'Match it to a record yourself, or explain it. If you borrowed this and still owe it, add it on the Loans page.' : 'Record it, match it yourself, or explain it.'}</div>
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9, marginTop: 20 }}>
+                  {suggested && <button className="rp" onClick={() => acceptSuggestion(at, suggested.ids, suggested.why)}>{suggested.confidence === 'check' ? 'Yes, match anyway' : 'Yes, same money'}</button>}
+                  {partners.length > 0 && <button className={`${suggested ? 'rg' : 'rp'}${panel === 'cancel' ? ' on' : ''}`} aria-expanded={panel === 'cancel'} onClick={() => openPanel('cancel')}>Cancel out</button>}
+                  {!line.isIn && <button className={suggested || partners.length ? 'rg' : 'rp'} onClick={() => openAddExpense(at)}>Record as expense</button>}
+                  {line.isIn && <button className="rg" disabled={saving} onClick={() => bankCashFromLine(at)}>Cash from sales</button>}
+                  <button className={`rg${panel === 'match' ? ' on' : ''}`} aria-expanded={panel === 'match'} onClick={() => openPanel('match')}>Match another record</button>
+                  <button className={`rg${panel === 'explain' ? ' on' : ''}`} aria-expanded={panel === 'explain'} onClick={() => openPanel('explain')}>Explain</button>
+                  {openIdx.length > 1 && <button className="rq" onClick={() => goTo(openIdx[(openIdx.indexOf(at) + 1) % openIdx.length])}>Skip for now</button>}
+                </div>
+
+                {panel && (
+                  <div style={{ borderTop: '1px solid #efeae0', marginTop: 20, paddingTop: 18 }}>
+                    {panel === 'cancel' && <>
+                      <div style={{ fontSize: 13.5, fontWeight: 600 }}>Which line cancels this one?</div>
+                      <div className="rec-note" style={{ marginBottom: 10 }}>Together they come to {money(0)}. Nothing is added to your books.</div>
+                      <div className="rec-opts">
+                        {partners.slice(0, 12).map(p => (
+                          <button key={p.i} className="rg" onClick={() => cancelOut(at, p.i)}>
+                            {fmtDay(matches[p.i].stmt.date)}, {lineName(matches[p.i])}{matches[p.i].stmt.ref ? `, ${matches[p.i].stmt.ref}` : ''}, {p.isIn ? '+' : '−'}{money(p.amt)}
+                          </button>
+                        ))}
+                      </div>
+                    </>}
+                    {panel === 'explain' && <>
+                      <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 10 }}>Why will this never be in your books?</div>
+                      <div className="rec-opts">
+                        {IGNORE_REASONS.map(x => <button key={x} className="rg" onClick={() => ignoreLine(at, x)}>{x}</button>)}
+                      </div>
+                      <form onSubmit={e => { e.preventDefault(); if (ownReason.trim()) ignoreLine(at, ownReason.trim()) }} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                        <input className="rec-in-field" style={{ flex: '1 1 220px' }} aria-label="Your own reason" placeholder="Or write your own reason" value={ownReason} onChange={e => setOwnReason(e.target.value)} />
+                        <button type="submit" className="rg" disabled={!ownReason.trim()}>Use this reason</button>
+                      </form>
+                    </>}
+                    {panel === 'match' && (() => {
+                      const list = candidates(line, at, recSearch)
+                      const shown = [...picked.map(id => bookById[id]).filter(b => b && !list.slice(0, 8).includes(b)), ...list.slice(0, 8)]
+                      return <>
+                        <div style={{ fontSize: 13.5, fontWeight: 600 }}>Closest records in your books</div>
+                        <div className="rec-note" style={{ marginBottom: 10 }}>Pick more than one if a single transfer paid for several.</div>
+                        <input className="rec-in-field" style={{ width: '100%', marginBottom: 10 }} aria-label="Search records" placeholder="Search name, invoice, reference or amount" value={recSearch} onChange={e => setRecSearch(e.target.value)} />
+                        <div className="rec-opts">
+                          {shown.map(b => (
+                            <button key={b.id} className={`rg${picked.includes(b.id) ? ' on' : ''}`} aria-pressed={picked.includes(b.id)} onClick={() => pickRecord(b.id)}>
+                              {fmtDay(b.date)}, {b.label}, {money(b.amount)}
+                            </button>
+                          ))}
+                          {shown.length === 0 && <span className="rec-note">No open records found.</span>}
+                        </div>
+                        {picked.length > 0 && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginTop: 12 }}>
+                            <span className="rec-note">Picked {money(pickedTotal)} of {money(line.amt)}, {money(Math.abs(line.amt - pickedTotal))} {pickedTotal < line.amt ? 'short' : 'over'}.</span>
+                            <button className="rg" onClick={() => acceptSuggestion(at, picked, picked.length > 1 ? `${picked.length} records` : 'Matched by hand')}>Match anyway</button>
+                          </div>
+                        )}
+                      </>
+                    })()}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* Proving the balance: what matching every line does not do by itself */}
+          {proof && (showAll || !line) && (
+            <section className="rec-box">
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
                 <div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a', display: 'flex', alignItems: 'center', gap: 7 }}>
-                    <Scale size={14} color="#FFA500" /> What this account should hold
-                  </div>
-                  <div style={{ fontSize: 11.5, color: '#aaa', marginTop: 3 }}>
-                    Matching lines proves you looked at them. This proves the balance.
-                  </div>
+                  <h2 style={{ fontSize: line ? 17 : 23 }}>{line ? 'What this account should hold' : 'Every line is accounted for'}</h2>
+                  <div className="rec-note">{line ? `${openIdx.length} line${openIdx.length > 1 ? 's are' : ' is'} still open, so this will move.` : 'Check the balance below, then finish.'}</div>
                 </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: 9.5, color: '#c4bcb0', textTransform: 'uppercase', letterSpacing: '0.6px', fontWeight: 700 }}>Your true position</div>
-                  <div style={{ fontSize: 22, fontWeight: 800, color: proof.books >= 0 ? '#0d1b2a' : '#E24B4A', letterSpacing: '-0.6px' }}>{money(proof.books)}</div>
-                </div>
+                {!line && <button className="rp" onClick={finish} disabled={saving}><CheckCircle size={15} /> {saving ? 'Saving…' : 'Finish reconciliation'}</button>}
               </div>
-
-              <table className="rec-table" style={{ minWidth: 0 }}>
-                <tbody>
-                  <tr>
-                    <td style={{ padding: '8px 0' }}>Balance on the statement at {fmtDate(period.to)}</td>
-                    <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{money(proof.bank)}</td>
-                  </tr>
-                  <tr>
-                    <td style={{ padding: '8px 0', color: proof.outIn > 0 ? '#0d1b2a' : '#bbb' }}>
-                      Add: money in you have recorded that has not landed
-                      <span style={{ color: '#bbb' }}> · {proof.outstanding.filter(b => b.dir === 'in').length} item(s)</span>
-                    </td>
-                    <td style={{ padding: '8px 0', textAlign: 'right', color: '#1D9E75', fontWeight: 600, whiteSpace: 'nowrap' }}>+{money(proof.outIn)}</td>
-                  </tr>
-                  <tr>
-                    <td style={{ padding: '8px 0', color: proof.outOut > 0 ? '#0d1b2a' : '#bbb' }}>
-                      Less: money out you have recorded that has not been taken
-                      <span style={{ color: '#bbb' }}> · {proof.outstanding.filter(b => b.dir === 'out').length} item(s)</span>
-                    </td>
-                    <td style={{ padding: '8px 0', textAlign: 'right', color: '#E24B4A', fontWeight: 600, whiteSpace: 'nowrap' }}>−{money(proof.outOut)}</td>
-                  </tr>
-                  <tr style={{ borderTop: '2px solid #0d1b2a' }}>
-                    <td style={{ padding: '11px 0 0', fontWeight: 800 }}>What your books should show</td>
-                    <td style={{ padding: '11px 0 0', textAlign: 'right', fontWeight: 800, fontSize: 15, whiteSpace: 'nowrap' }}>{money(proof.books)}</td>
-                  </tr>
-                </tbody>
-              </table>
-
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
+                {[
+                  ['Bank balance', proof.bank],
+                  [`Plus money not landed yet (${proof.outstanding.filter(b => b.dir === 'in').length})`, proof.outIn],
+                  [`Less money not taken yet (${proof.outstanding.filter(b => b.dir === 'out').length})`, proof.outOut],
+                  ['Your true position', proof.books],
+                ].map(([k, v], i) => (
+                  <div key={i} className={`rec-side${i === 3 ? ' good' : ''}`}><div>{k}</div><div style={{ fontSize: 19, fontWeight: 600 }}>{money(v)}</div></div>
+                ))}
+              </div>
               {proof.olderCount > 0 && (
                 <div style={{ marginTop: 12, fontSize: 11.5, color: '#888', lineHeight: 1.6 }}>
                   This account opened on {fmtDate(proof.opened)}, so {proof.olderCount} unreconciled record{proof.olderCount > 1 ? 's' : ''} from before then {proof.olderCount > 1 ? 'are' : 'is'} left out here — {proof.olderCount > 1 ? 'they belong' : 'it belongs'} to the account before it.
                 </div>
               )}
 
-              {sum.unmatchedCount > 0 && (
-                <div style={{ marginTop: 12, fontSize: 11.5, color: '#b8740a' }}>
-                  {sum.unmatchedCount} line{sum.unmatchedCount > 1 ? 's are' : ' is'} still unreviewed, so this figure will move as you work through them.
-                </div>
-              )}
 
               {proof.stale.length > 0 && (
                 <div style={{ marginTop: 12, background: '#fffaf2', border: '1px solid #f3e4c8', borderRadius: 10, padding: '11px 13px' }}>
@@ -1727,93 +1871,17 @@ export default function Reconciliation() {
                   </div>
                 </div>
               )}
-            </Card>
+            </section>
           )}
 
-          {/* Still unexplained — the shortlist, day by day */}
-          {sum.unmatchedCount > 0 && (
-            <Card style={{ marginBottom: 16, background: '#fffdf8', border: '1px solid #f4e7cd' }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a', display: 'flex', alignItems: 'center', gap: 7 }}>
-                    <AlertTriangle size={14} color="#e6940a" />
-                    {sum.unmatchedCount} bank line{sum.unmatchedCount > 1 ? 's' : ''} still unexplained
-                  </div>
-                  <div style={{ fontSize: 11.5, color: '#a9a094', marginTop: 3 }}>
-                    Money the bank moved that your books don't know about — across {unexplainedDays.length} day{unexplainedDays.length > 1 ? 's' : ''}
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: 22 }}>
-                  {sum.needsReviewOut > 0 && (
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: 9.5, color: '#c4bcb0', textTransform: 'uppercase', letterSpacing: '0.6px', fontWeight: 700 }}>Went out</div>
-                      <div style={{ fontSize: 16, fontWeight: 800, color: '#E24B4A' }}>{money(sum.needsReviewOut)}</div>
-                    </div>
-                  )}
-                  {sum.needsReviewIn > 0 && (
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: 9.5, color: '#c4bcb0', textTransform: 'uppercase', letterSpacing: '0.6px', fontWeight: 700 }}>Came in</div>
-                      <div style={{ fontSize: 16, fontWeight: 800, color: '#1D9E75' }}>{money(sum.needsReviewIn)}</div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {unexplainedDays.map(d => (
-                  <div key={d.key}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5 }}>
-                      <span style={{ fontSize: 11, fontWeight: 800, color: '#8a8378', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{fmtDate(d.key)}</span>
-                      <span style={{ flex: 1, height: 1, background: '#f0e8d8' }} />
-                      {d.out > 0 && <span style={{ fontSize: 11, color: '#E24B4A', fontWeight: 700 }}>−{money(d.out)}</span>}
-                      {d.in > 0 && <span style={{ fontSize: 11, color: '#1D9E75', fontWeight: 700 }}>+{money(d.in)}</span>}
-                    </div>
-                    {d.rows.map(({ m, idx }) => (
-                      <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#fff', border: '1px solid #f2eee6', borderRadius: 9, padding: '8px 12px', marginBottom: 5, flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: 12.5, fontWeight: 600, color: '#0d1b2a', flex: '1 1 160px', minWidth: 0 }}>
-                          {m.stmt.party || m.stmt.type || 'Transaction'}
-                          {m.stmt.ref && <span style={{ color: '#c4bcb0', fontWeight: 400 }}> · {m.stmt.ref}</span>}
-                          {m.stmt.ref2 && m.stmt.ref2 !== m.stmt.ref && <span style={{ color: '#ddd', fontWeight: 400 }}> · {m.stmt.ref2}</span>}
-                          {m.stmt.note && <span style={{ display: 'block', color: '#2f6fc0', fontSize: 11.5 }}>{m.stmt.note}</span>}
-                        </span>
-                        <span style={{ fontSize: 13, fontWeight: 800, color: m.isIn ? '#1D9E75' : '#E24B4A', whiteSpace: 'nowrap' }}>
-                          {m.isIn ? '+' : '−'}{money(m.amt)}
-                        </span>
-                        {m.suggestion && m.suggestion.ids.every(id => bookById[id]) && (
-                          <button onClick={() => acceptSuggestion(idx, m.suggestion.ids, m.suggestion.why)} title={`${m.suggestion.why} — click to accept`}
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: '1px dashed #bcd9c9', background: '#f4fbf7', borderRadius: 99, cursor: 'pointer', padding: '4px 10px', fontSize: 11, fontFamily: 'inherit', color: '#3f7a5e' }}>
-                            <Plus size={11} /> {m.suggestion.ids.map(id => bookById[id].label).join(' + ')}
-                            <span style={{ color: '#9dbfae' }}>· {m.suggestion.why}</span>
-                          </button>
-                        )}
-                        {!m.isIn && (
-                          <Button size="sm" variant="ghost" onClick={() => openAddExpense(idx)}><Plus size={11} /> Record expense</Button>
-                        )}
-                        {m.isIn && (
-                          <Button size="sm" variant="ghost" disabled={saving} onClick={() => bankCashFromLine(idx)}><Plus size={11} /> Cash banked</Button>
-                        )}
-                        <select className="rec-sel" style={{ maxWidth: 170 }} value=""
-                          onChange={e => e.target.value && setMatch(idx, e.target.value)}>
-                          <option value="">Match to…</option>
-                          {candidates(m, idx).map(b => (
-                            <option key={b.id} value={b.id}>{money(b.amount)} · {fmtDate(b.date)} · {b.label}</option>
-                          ))}
-                        </select>
-                        <select className="rec-sel" style={{ maxWidth: 140 }} value=""
-                          onChange={e => { if (e.target.value) ignoreLine(idx, e.target.value === '__other' ? (window.prompt('What is this line?') || 'Not in the books') : e.target.value) }}>
-                          <option value="">Explain…</option>
-                          {IGNORE_REASONS.map(r => <option key={r} value={r}>{r}</option>)}
-                          <option value="__other">Something else…</option>
-                        </select>
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            </Card>
+          {undoStack.length > 0 && (
+            <div className="rec-bar" role="status">
+              <span>{undoStack[undoStack.length - 1].label}</span>
+              <button onClick={undoLast}><Undo2 size={15} /> Undo</button>
+            </div>
           )}
 
-          {/* Match table */}
+          {showAll && (
           <Card>
             {/* filter + search */}
             <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1917,39 +1985,19 @@ export default function Reconciliation() {
                           ) : m.ignored ? (
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                               <span className="rec-pill" style={{ background: '#EFEDFB', color: '#7F77DD' }}><EyeOff size={12} /> {m.reason}</span>
+                              {m.cancelId && <span style={{ fontSize: 12, color: '#5f584d' }}>{m.why}</span>}
                               <button onClick={() => unignore(idx)} title="Put it back for review" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ccc' }}><X size={13} /></button>
                             </span>
                           ) : (
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                               <span className="rec-pill" style={{ background: '#FFF3D6', color: '#b8740a' }}><AlertTriangle size={12} /> Needs review</span>
-                              {/* what it thinks this is, without deciding for you */}
-                              {m.suggestion && m.suggestion.ids.every(id => bookById[id]) && (
-                                <button onClick={() => acceptSuggestion(idx, m.suggestion.ids, m.suggestion.why)}
-                                  title={`${m.suggestion.why} — click to accept`}
-                                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: '1px dashed #bcd9c9', background: '#f4fbf7', borderRadius: 99, cursor: 'pointer', padding: '4px 10px', fontSize: 11, fontFamily: 'inherit', color: '#3f7a5e' }}>
-                                  <Plus size={11} /> {m.suggestion.ids.map(id => bookById[id].label).join(' + ')}
-                                  <span style={{ color: '#9dbfae' }}>· {m.suggestion.why}</span>
-                                  {m.suggestion.ids.some(id => isCarriedOver(bookById[id])) && <span style={{ color: '#b8740a', fontWeight: 700 }}>· last period</span>}
+                              {suggestionFor(m, idx) && (
+                                <button onClick={() => acceptSuggestion(idx, m.suggestion.ids, m.suggestion.why)} title={`${m.suggestion.why} — click to accept`}
+                                  style={{ background: '#EFFAF4', border: '1px dashed #1D9E75', color: '#13714f', borderRadius: 99, padding: '5px 11px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                                  <Plus size={11} /> {m.suggestion.ids.map(id => bookById[id].label).join(' + ')} · {m.suggestion.why}
                                 </button>
                               )}
-                              <select className="rec-sel" value="" onChange={e => e.target.value && setMatch(idx, e.target.value)}>
-                                <option value="">Match to…</option>
-                                {candidates(m, idx).map(b => (
-                                  <option key={b.id} value={b.id}>{money(b.amount)} · {fmtDate(b.date)} · {b.label}</option>
-                                ))}
-                              </select>
-                              {!m.isIn && (
-                                <button onClick={() => openAddExpense(idx)} title="Write this into the books as an expense"
-                                  style={{ background: 'none', border: '1px solid #e0e0e0', borderRadius: 8, cursor: 'pointer', color: '#666', fontSize: 11.5, fontWeight: 600, fontFamily: 'inherit', padding: '5px 9px', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                  <Plus size={11} /> Record expense
-                                </button>
-                              )}
-                              <select className="rec-sel" style={{ maxWidth: 150 }} value=""
-                                onChange={e => { if (e.target.value) ignoreLine(idx, e.target.value === '__other' ? (window.prompt('What is this line?') || 'Not in the books') : e.target.value) }}>
-                                <option value="">Explain…</option>
-                                {IGNORE_REASONS.map(r => <option key={r} value={r}>{r}</option>)}
-                                <option value="__other">Something else…</option>
-                              </select>
+                              <button className="rg" style={{ minHeight: 34 }} onClick={() => { setShowAll(false); goTo(idx) }}>Decide</button>
                             </span>
                           )}
                         </td>
@@ -1961,11 +2009,10 @@ export default function Reconciliation() {
               </table>
             </div>
             <div style={{ fontSize: 12, color: '#aaa', marginTop: 12, lineHeight: 1.6 }}>
-              Highlighted rows are bank movements not yet found in your books — usually unrecorded sales, bank fees, or cash you haven't logged.
-              Match one to an existing record, <strong>Record expense</strong> to write it into the books there and then, or <strong>Explain</strong> it
-              if it will never appear (bank charges, a transfer between your own accounts). Click <strong>Finish</strong> to save.
+              Highlighted rows still need you. Click <strong>Decide</strong> to match, record, explain or cancel one out.
             </div>
           </Card>
+          )}
         </>
       )}
 
@@ -2111,7 +2158,7 @@ export default function Reconciliation() {
                               ) : l.ignored ? (
                                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                                   <span className="rec-pill" style={{ background: '#EFEDFB', color: '#7F77DD' }}><EyeOff size={12} /> {l.reason || 'Explained'}</span>
-                                  <button onClick={() => setEditLines(ls => ls.map((x, i) => i === idx ? { ...x, ignored: false, reason: '' } : x))} title="Put it back for review"
+                                  <button onClick={() => setEditLines(ls => ls.map((x, i) => i === idx || (l.cancelId && x.cancelId === l.cancelId) ? { ...x, ignored: false, backlog: false, reason: '', why: '', cancelId: null } : x))} title="Put it back for review"
                                     style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ccc' }}><X size={13} /></button>
                                 </span>
                               ) : (
@@ -2123,6 +2170,16 @@ export default function Reconciliation() {
                                       <option key={b.id} value={b.id}>{money(b.amount)} · {fmtDate(b.date)} · {b.label}</option>
                                     ))}
                                   </select>
+                                  <select className="rec-sel" aria-label="Explain" value="" onChange={e => { const v = e.target.value; if (v) setEditLines(ls => ls.map((x, i) => i === idx ? { ...x, ignored: true, backlog: v === BACKLOG_REASON, reason: v } : x)) }}>
+                                    <option value="">Explain…</option>
+                                    {IGNORE_REASONS.map(x => <option key={x} value={x}>{x}</option>)}
+                                  </select>
+                                  {savedPartners(idx).length > 0 && (
+                                    <select className="rec-sel" aria-label="Cancel out" value="" onChange={e => { if (e.target.value !== '') cancelSaved(idx, Number(e.target.value)) }}>
+                                      <option value="">Cancel out…</option>
+                                      {savedPartners(idx).map(p => <option key={p.i} value={p.i}>{fmtDate(editLines[p.i].date)} · {editLines[p.i].party || editLines[p.i].type || 'Bank line'} · {money(p.amt)}</option>)}
+                                    </select>
+                                  )}
                                 </span>
                               )}
                             </td>
