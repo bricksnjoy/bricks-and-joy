@@ -667,6 +667,12 @@ export default function Accounting() {
           ? `${detail.anchor.account} statement on ${shortDate(detail.anchor.date)}: ${fmt(detail.anchor.closing)} · since then +${fmt(detail.moneyIn)} in, −${fmt(detail.moneyOut)} out`
           : `From your records: ${fmt(detail.moneyIn)} in − ${fmt(detail.moneyOut)} out`
         const red = '#c62828', green = '#1D9E75'
+        // Only what is known, and what to check. The records can't say what it is.
+        const ownerNote = equity.owner > 0.5
+          ? 'Not recorded: total equity is this much more than your profit explains. To do: compare it with the money you put in yourself. If they differ, look for sales, borrowed money or supplier bills that are not recorded.'
+          : equity.owner < -0.5
+            ? 'Not recorded: total equity is this much less than your profit explains. To do: look for costs, personal use or payments that are not recorded, and for sales entered twice.'
+            : 'Your profit explains all of the total equity. Nothing to do.'
         const Line = ({ label, sub, val, color }) => (
           <tr>
             <td style={{ paddingLeft: 24 }}>
@@ -730,7 +736,7 @@ export default function Accounting() {
                 <Total label="TOTAL LIABILITIES" val={liabilities.total} color={red} />
 
                 <Heading>EQUITY</Heading>
-                <Line label="Owner's money & earlier trading" sub="Not recorded anywhere, so it's what's left: money you put in and trading from before the system" val={equity.owner} />
+                <Line label="Owner's money" sub={ownerNote} val={equity.owner} />
                 <Line label="Profit kept" sub="Net profit to date, from the Income Statement (All time)" val={equity.profit} />
                 {equity.personal > 0.005 && <Line label="Less taken out for personal use" sub="Personal use costs, all time" val={-equity.personal} />}
                 <Total label="TOTAL EQUITY" val={equity.total} color={equity.total >= 0 ? green : red} last />
@@ -769,7 +775,7 @@ export default function Accounting() {
                 <div style={{ marginBottom: 6 }}><b>Suppliers</b> — each batch order (with its freight and fees) against what you've paid on it. Unpaid orders still on their way aren't owed yet.</div>
                 <div style={{ marginBottom: 6 }}><b>Loans</b> — split by when it falls due: the next twelve months, and after that. A loan with no date agreed counts as due within the year.</div>
                 <div style={{ marginBottom: 6 }}><b>Profit kept</b> — net sales less what they cost, running costs and loan profit, since the start ({fmt(all.netSales)} − {fmt(all.costOfSales)} − {fmt(all.totalOpex)} − {fmt(all.finance)}{Math.abs(all.cashDiff) > 0.005 ? ` ${all.cashDiff >= 0 ? '+' : '−'} ${fmt(Math.abs(all.cashDiff))} cash counts` : ''}).</div>
-                <div><b>Owner's money</b> — the one figure nothing records, so it's whatever makes the sheet balance. If it looks wrong, something above is missing from the records.</div>
+                <div><b>Owner's money</b> — worked out, not recorded: total equity, less the profit kept, plus what was taken out for personal use.</div>
                 {periodFilter !== 'all' && <div style={{ marginTop: 10, color: '#999' }}>A balance sheet shows one day, so this is today's position whichever month is picked above.</div>}
               </div>
             </div>

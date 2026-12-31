@@ -201,7 +201,7 @@ function balanceReport(ctx) {
   line('loansLong', 'Loans due after 12 months', l.loansLong)
   total('total', 'liabilities', 'Total liabilities', l.total, ['payable', 'loansCurrent', 'adUnmatched', 'loansLong'])
   head('Equity')
-  line('owner', 'Owner’s money and earlier trading', e.owner, 'Not recorded anywhere, so it is the figure that makes the sheet balance', true)
+  line('owner', 'Owner’s money', e.owner, 'Worked out: total equity, less profit kept, plus personal use', true)
   line('profit', 'Profit kept', e.profit, 'Net profit to date', true)
   line('personal', 'Taken out for personal use', -e.personal)
   total('total', 'equity', 'Total equity', e.total, ['owner', 'profit', 'personal'])
