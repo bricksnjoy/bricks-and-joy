@@ -7,6 +7,7 @@ import { logAudit } from '../lib/audit'
 import { blockedByLock } from '../lib/periodLock'
 import { PageHeader, Card, Button, Input, Select, Table, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
 import { Plus, Trash2, Edit2, Gift, FlaskConical, Megaphone, Instagram, Users, Package, Truck, User, Store, Lightbulb, Undo2, FileText, ArrowLeftRight, Tag, PieChart, Filter, Paperclip, X, Laptop, ScrollText, Home, Zap, Briefcase, Car, Landmark, Wrench, ShoppingBag, Wallet } from 'lucide-react'
+import { FormStyles, Section, Segmented } from '../components/FormKit'
 import { adjustStock, announceStock } from '../lib/stock'
 import { cleanSplit } from '../lib/stockLocations'
 import { AD_CATS, PLATFORMS, PAY_METHODS, topupInfo, rateText } from '../lib/adLedger'
@@ -91,6 +92,7 @@ export default function CostManagement() {
   const [gaForm, setGaForm] = useState({ category: 'Giveaway', description: '', expense_date: localToday() })
   const toast = useToast()
   const slip = useSlipScan()
+  const [slipOver, setSlipOver] = useState(false)   // a file is being dragged over the slip box
 
   useEffect(() => { load(); loadProducts() }, [])
 
@@ -482,156 +484,145 @@ export default function CostManagement() {
       </div>
 
       {modal && (
-        <Modal title={editItem ? 'Edit cost' : 'Add cost'} subtitle={editItem ? 'Update this expense entry' : 'Log a new business expense'} onClose={() => setModal(false)}>
+        <Modal title={editItem ? 'Edit cost' : 'Add cost'} subtitle={editItem ? 'Update this expense entry' : 'Log a new business expense'} onClose={() => setModal(false)} width={980} noBackdropClose stickyHead tint
+          footer={
+            <div className="fk-foot">
+              <span className="info">{!form.description || !form.amount
+                ? `Add ${[!form.description && 'a description', !form.amount && 'an amount'].filter(Boolean).join(' and ')} to save`
+                : parseFloat(form.amount) > 0 ? <><b>MVR {previewMVR}</b> or <b>${previewUSD}</b></> : ''}</span>
+              <button type="button" className="ghost" onClick={() => setModal(false)}>Cancel</button>
+              <button type="button" onClick={save} disabled={saving || !form.description || !form.amount}>{saving ? 'Saving…' : editItem ? 'Save changes' : 'Add cost'}</button>
+            </div>
+          }>
+          <div className="fk">
+          <FormStyles />
           <SlipNote ocr={slip.ocr} onDismiss={slip.clear}
             onUndo={() => slip.undo(before => setForm(p => ({ ...p, ...before })))} />
-          <FormRow>
-            <Input label="Description *" value={form.description} onChange={f('description')} placeholder="e.g. Instagram giveaway for June" style={{ gridColumn: 'span 2' }} />
-          </FormRow>
-          <FormRow>
-            <Select label="Category *" value={form.category} onChange={f('category')} options={COST_CATEGORIES.map(c => ({ value: c.value, label: c.label }))} />
-            <Input label="Date" type="date" value={form.expense_date} onChange={f('expense_date')} />
-          </FormRow>
-
-          {/* Currency + Amount */}
-          <div style={{ marginBottom: 14 }}>
-            <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: 6 }}>Amount *</label>
-            <div style={{ display: 'flex', border: '1px solid #ddd', borderRadius: 8, overflow: 'hidden' }}>
-              <button onClick={() => setForm(p => ({ ...p, currency: 'MVR' }))}
-                style={{ padding: '9px 16px', border: 'none', borderRight: '1px solid #ddd', cursor: 'pointer', fontWeight: 700, fontSize: 13, fontFamily: 'inherit', background: form.currency === 'MVR' ? '#FFA500' : '#f8f8f8', color: form.currency === 'MVR' ? '#fff' : '#666', transition: 'all 0.15s' }}>MVR</button>
-              <button onClick={() => setForm(p => ({ ...p, currency: 'USD' }))}
-                style={{ padding: '9px 16px', border: 'none', borderRight: '1px solid #ddd', cursor: 'pointer', fontWeight: 700, fontSize: 13, fontFamily: 'inherit', background: form.currency === 'USD' ? '#FFA500' : '#f8f8f8', color: form.currency === 'USD' ? '#fff' : '#666', transition: 'all 0.15s' }}>USD</button>
-              <input type="number" step="0.01" min="0" value={form.amount} placeholder="0.00"
-                onChange={e => { const v = e.target.value; setForm(p => {
-                  const u = parseFloat(v), m = parseFloat(p.fx_mvr)
-                  return { ...p, amount: v, ...(p.currency === 'USD' && m > 0 && u > 0 ? { fx_rate: String(+(m / u).toFixed(4)) } : {}) }
-                }) }}
-                style={{ flex: 1, padding: '9px 12px', border: 'none', fontSize: 16, fontFamily: 'inherit', outline: 'none' }} />
-            </div>
-            {form.currency === 'USD' && (() => {
-              const usdAmt = parseFloat(form.amount) || 0
-              const box = { width: '100%', boxSizing: 'border-box', padding: '8px 10px', border: '1px solid #ddd', borderRadius: 8, fontSize: 14, fontFamily: 'inherit' }
-              const lab = { fontSize: 11, color: '#888', display: 'block', marginBottom: 4 }
-              return (
-                <div style={{ marginTop: 10, background: '#f8f7f4', borderRadius: 10, padding: '10px 12px' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                    <label><span style={lab}>Rate the bank charged (MVR per $)</span>
-                      <input type="number" step="0.0001" min="0" value={form.fx_rate} placeholder={String(MVR_RATE)} style={box}
-                        onChange={e => setForm(p => ({ ...p, fx_rate: e.target.value, fx_mvr: '' }))} /></label>
-                    <label><span style={lab}>…or the MVR that left the bank</span>
-                      <input type="number" step="0.01" min="0" placeholder={(usdAmt * formRate).toFixed(2)} style={box}
-                        value={form.fx_mvr ? form.fx_mvr : (form.fx_rate !== '' && usdAmt > 0 ? (usdAmt * (parseFloat(form.fx_rate) || 0)).toFixed(2) : '')}
-                        onChange={e => { const t = e.target.value; const m = parseFloat(t); setForm(p => ({ ...p, fx_mvr: t, fx_rate: usdAmt > 0 && m > 0 ? String(+(m / usdAmt).toFixed(4)) : '' })) }} /></label>
-                  </div>
-                  <div style={{ fontSize: 11, color: '#999', marginTop: 6 }}>Use your statement, so the books show what really came out. Left empty, your rate of {MVR_RATE} is used.</div>
+          <div className="fk-cols side-left">
+          {/* The slip comes first: it fills in the amount, date and reference */}
+          <div className="fk-col fk-stick">
+            <Section title="Payment slip">
+              {(form.slips || []).length > 0 && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 8, marginBottom: 8 }}>
+                  {form.slips.map((sl, i) => (
+                    <div key={i} className="fk-photo">
+                      <button type="button" title={sl.name} aria-label={`View ${sl.name || 'slip'}`} onClick={() => setViewSlip(sl)}
+                        style={{ width: '100%', height: '100%', padding: 0, border: 0, background: 'none', cursor: 'pointer' }}>
+                        {(sl.type || '').startsWith('image/')
+                          ? <img src={sl.url} alt="" style={{ objectFit: 'cover' }} />
+                          : <span className="fk-note" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}><FileText size={24} />PDF</span>}
+                      </button>
+                      <button type="button" className="x" aria-label="Remove slip" onClick={() => setForm(p => ({ ...p, slips: p.slips.filter((_, j) => j !== i) }))}><X size={14} /></button>
+                    </div>
+                  ))}
                 </div>
+              )}
+              <label className={`fk-drop${slipOver ? ' over' : ''}`} style={{ minHeight: (form.slips || []).length ? 84 : 180 }}
+                onDragOver={e => { e.preventDefault(); setSlipOver(true) }} onDragLeave={() => setSlipOver(false)}
+                onDrop={e => { e.preventDefault(); setSlipOver(false); attachSlip(Array.from(e.dataTransfer.files).filter(x => /^image\/|\/pdf$/.test(x.type))) }}>
+                <Paperclip size={(form.slips || []).length ? 20 : 26} color="#8a5600" aria-hidden="true" />
+                <span style={{ fontWeight: 600, color: '#0d1b2a' }}>{uploading ? 'Uploading…' : (form.slips || []).length ? 'Attach another slip' : 'Attach BML slip'}</span>
+                {!(form.slips || []).length && <span className="fk-note">Drop it here or click to choose. Photo or PDF.</span>}
+                <input type="file" accept="image/*,application/pdf" multiple onChange={e => { attachSlip(e.target.files); e.target.value = '' }} />
+              </label>
+              {(form.slips || []).some(isImageSlip) && (
+                <div style={{ marginTop: 10 }}>
+                  <RescanButton busy={slip.ocr?.busy} label={form.slips.filter(isImageSlip).length > 1 ? 'Read attached slips' : undefined} onClick={() => {
+                    const urls = (form.slips || []).filter(isImageSlip).map(x => x.url)
+                    if (urls.length) scanCostSlip(urls)
+                  }} />
+                </div>
+              )}
+              <div className="fk-note" style={{ marginTop: 10 }}>A photo of the slip fills in the amount, date and reference for you.</div>
+            </Section>
+          </div>
+
+          <div className="fk-col">
+            <Section title="What was it for?">
+              <div className="fk-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))' }}>
+                <div className="wide"><Input label="Description *" value={form.description} onChange={f('description')} placeholder="e.g. Instagram giveaway for June" /></div>
+                <Select label="Category *" value={form.category} onChange={f('category')} options={COST_CATEGORIES.map(c => ({ value: c.value, label: c.label }))} />
+                <Input label="Date" type="date" value={form.expense_date} onChange={f('expense_date')} />
+              </div>
+              <div role="group" aria-label="Quick select a category" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
+                {['Meta Ads', 'Promotions', 'Sponsorship', 'Delivery', 'Packaging', 'Shipping'].map(cat => (
+                  <button key={cat} type="button" className={`fk-btn${form.category === cat ? ' on' : ''}`} aria-pressed={form.category === cat} onClick={() => setForm(p => ({ ...p, category: cat }))}>
+                    <CatLabel value={cat} size={14} />
+                  </button>
+                ))}
+              </div>
+            </Section>
+
+            <Section title="Payment">
+              <label htmlFor="cost-amount" style={{ display: 'block', marginBottom: 5 }}>Amount *</label>
+              <div className="fk-line">
+                <Segmented label="Currency" value={form.currency} onChange={k => setForm(p => ({ ...p, currency: k }))} options={[['MVR', 'MVR'], ['USD', 'USD']]} />
+                <input id="cost-amount" type="number" step="0.01" min="0" value={form.amount} placeholder="0.00" style={{ minWidth: 0 }}
+                  onChange={e => { const v = e.target.value; setForm(p => {
+                    const u = parseFloat(v), m = parseFloat(p.fx_mvr)
+                    return { ...p, amount: v, ...(p.currency === 'USD' && m > 0 && u > 0 ? { fx_rate: String(+(m / u).toFixed(4)) } : {}) }
+                  }) }} />
+              </div>
+              {form.currency === 'USD' && (() => {
+                const usdAmt = parseFloat(form.amount) || 0
+                return (
+                  <div style={{ marginTop: 14, padding: 16, borderRadius: 14, background: '#f8f7f4' }}>
+                    <div className="fk-grid" style={{ alignItems: 'end' }}>
+                      <Input label="Rate the bank charged (MVR per $)" type="number" step="0.0001" min="0" value={form.fx_rate} placeholder={String(MVR_RATE)}
+                        onChange={e => setForm(p => ({ ...p, fx_rate: e.target.value, fx_mvr: '' }))} />
+                      <Input label="Or the MVR that left the bank" type="number" step="0.01" min="0" placeholder={(usdAmt * formRate).toFixed(2)}
+                        value={form.fx_mvr ? form.fx_mvr : (form.fx_rate !== '' && usdAmt > 0 ? (usdAmt * (parseFloat(form.fx_rate) || 0)).toFixed(2) : '')}
+                        onChange={e => { const t = e.target.value; const m = parseFloat(t); setForm(p => ({ ...p, fx_mvr: t, fx_rate: usdAmt > 0 && m > 0 ? String(+(m / usdAmt).toFixed(4)) : '' })) }} />
+                    </div>
+                    <div className="fk-note" style={{ marginTop: 8 }}>Use your statement, so the books show what really came out. Left empty, your rate of {MVR_RATE} is used.</div>
+                  </div>
+                )
+              })()}
+              {parseFloat(form.amount) > 0 && (
+                <div className="fk-stats">
+                  <div>In MVR<b>MVR {previewMVR}</b></div>
+                  <div>In USD<b>${previewUSD}</b></div>
+                </div>
+              )}
+
+              {/* Which pot it came out of — cash costs reduce the drawer, not the bank */}
+              <div style={{ marginTop: 16 }}>
+                <div style={{ fontSize: 13, fontWeight: 500, color: '#4a443b', marginBottom: 5 }}>Paid from</div>
+                <Segmented fill label="Paid from" value={form.paid_from} onChange={k => setForm(p => ({ ...p, paid_from: k }))} options={[['bank', 'Bank', Landmark], ['cash', 'Cash in hand', Wallet]]} />
+                {form.paid_from === 'cash' && (
+                  <div className="fk-note" style={{ marginTop: 8 }}>Comes out of the drawer, so it never appears on your bank statement and won't need explaining when you reconcile.</div>
+                )}
+              </div>
+              <Input label="Reference / transaction no." value={form.reference} onChange={f('reference')}
+                placeholder="On the slip. Used to match the bank statement" style={{ marginTop: 16 }} />
+            </Section>
+
+            {/* An advertising cost is a top-up of the ad account */}
+            {AD_CATS.includes(form.category) && (() => {
+              const amt = form.currency === 'USD' ? parseFloat(form.amount || 0) * formRate : parseFloat(form.amount || 0)
+              const t = topupInfo({ amount: amt, usd_credited: form.usd_credited, ad_rate: form.usd_credited === '' ? form.ad_rate : '' })
+              return (
+                <Section title="Ad top-up">
+                  <div className="fk-note" style={{ marginBottom: 14 }}>Shown in Ads & Campaigns, where campaigns draw from it.</div>
+                  <div className="fk-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))' }}>
+                    <Select label="Platform" value={form.ad_platform} onChange={f('ad_platform')} options={PLATFORMS} />
+                    <Input label="Ad account" value={form.ad_account} onChange={f('ad_account')} placeholder="e.g. Current account" />
+                    <Select label="Payment method" value={form.ad_payment_method} onChange={f('ad_payment_method')} options={[{ value: '', label: 'Not set' }, ...PAY_METHODS]} />
+                  </div>
+                  <div className="fk-grid" style={{ marginTop: 14 }}>
+                    <Input label="USD credited" type="number" step="0.01" min="0" value={form.usd_credited} onChange={f('usd_credited')} placeholder="What Meta added" />
+                    {form.usd_credited !== ''
+                      ? <Input label="Rate (MVR per $)" value={t.rate ? t.rate.toFixed(4) : ''} readOnly />
+                      : <Input label="Rate (MVR per $), type it" type="number" step="0.0001" min="0" value={form.ad_rate} onChange={f('ad_rate')} placeholder="Rate not set" />}
+                  </div>
+                  <div className={t.rateSet ? 'fk-good' : 'fk-note'} style={{ marginTop: 10 }}>
+                    {t.rateSet ? `MVR ${amt.toFixed(2)} ÷ $${parseFloat(form.usd_credited).toFixed(2)} = ${rateText(t.rate)}` : t.rate ? 'Rate typed by hand' : 'Rate not set. Fill in USD credited when you know it.'}
+                  </div>
+                </Section>
               )
             })()}
           </div>
-
-          {/* Which pot it came out of — cash costs reduce the drawer, not the bank */}
-          <div style={{ marginBottom: 14 }}>
-            <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: 6 }}>Paid from</label>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {[['bank', 'Bank'], ['cash', 'Cash in hand']].map(([v, label]) => (
-                <button key={v} type="button" onClick={() => setForm(p => ({ ...p, paid_from: v }))}
-                  style={{ flex: 1, padding: '9px 14px', borderRadius: 9, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13,
-                    fontWeight: form.paid_from === v ? 700 : 500,
-                    border: `1px solid ${form.paid_from === v ? '#FFA500' : '#e0e0e0'}`,
-                    background: form.paid_from === v ? '#FFA500' : '#fff',
-                    color: form.paid_from === v ? '#fff' : '#666' }}>{label}</button>
-              ))}
-            </div>
-            {form.paid_from === 'cash' && (
-              <div style={{ fontSize: 11, color: '#bbb', marginTop: 5 }}>
-                Comes out of the drawer, so it never appears on your bank statement and won't need explaining when you reconcile.
-              </div>
-            )}
           </div>
-
-          <Input label="Reference / transaction no." value={form.reference} onChange={f('reference')}
-            placeholder="Read off the slip — used to match the bank statement" style={{ marginBottom: 14 }} />
-
-          {/* BML slip */}
-          <div style={{ marginBottom: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 7, flexWrap: 'wrap' }}>
-              <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px' }}>Payment slip</label>
-              {(form.slips || []).some(isImageSlip) && (
-                <RescanButton busy={slip.ocr?.busy} label={(form.slips || []).filter(isImageSlip).length > 1 ? 'Read attached slips' : undefined} onClick={() => {
-                  const urls = (form.slips || []).filter(isImageSlip).map(x => x.url)
-                  if (urls.length) scanCostSlip(urls)
-                }} />
-              )}
-            </div>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', border: '1px dashed #ddd', borderRadius: 9, cursor: 'pointer', fontSize: 12.5, color: '#888' }}>
-              <Paperclip size={13} /> {uploading ? 'Uploading…' : 'Attach BML slip'}
-              <input type="file" accept="image/*,application/pdf" multiple onChange={e => { attachSlip(e.target.files); e.target.value = '' }} style={{ display: 'none' }} />
-            </label>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-              {(form.slips || []).map((sl, i) => (
-                <div key={i} style={{ position: 'relative', width: 62, height: 62, borderRadius: 8, overflow: 'hidden', border: '1px solid #eee', background: '#faf9f7', cursor: 'pointer' }}
-                  title={sl.name} onClick={() => setViewSlip(sl)}>
-                  {(sl.type || '').startsWith('image/')
-                    ? <img src={sl.url} alt={sl.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    : <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 3 }}><FileText size={16} color="#bbb" /><span style={{ fontSize: 8, color: '#bbb' }}>PDF</span></div>}
-                  <button onClick={e => { e.stopPropagation(); setForm(p => ({ ...p, slips: p.slips.filter((_, j) => j !== i) })) }}
-                    style={{ position: 'absolute', top: 2, right: 2, background: 'rgba(0,0,0,0.55)', border: 'none', borderRadius: '50%', width: 16, height: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0 }}>
-                    <X size={9} color="#fff" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {parseFloat(form.amount) > 0 && (
-            <div style={{ background: '#f8f7f4', borderRadius: 10, padding: '12px 16px', marginBottom: 16, display: 'flex', justifyContent: 'space-around' }}>
-              <div style={{ textAlign: 'center' }}><div style={{ fontSize: 11, color: '#aaa' }}>MVR</div><div style={{ fontSize: 18, fontWeight: 700, color: '#1D9E75' }}>MVR {previewMVR}</div></div>
-              <ArrowLeftRight size={18} color="#ddd" style={{ alignSelf: 'center' }} />
-              <div style={{ textAlign: 'center' }}><div style={{ fontSize: 11, color: '#aaa' }}>USD</div><div style={{ fontSize: 18, fontWeight: 700, color: '#378ADD' }}>${previewUSD}</div></div>
-            </div>
-          )}
-
-          {/* An advertising cost is a top-up of the ad account */}
-          {AD_CATS.includes(form.category) && (() => {
-            const amt = form.currency === 'USD' ? parseFloat(form.amount || 0) * formRate : parseFloat(form.amount || 0)
-            const t = topupInfo({ amount: amt, usd_credited: form.usd_credited, ad_rate: form.usd_credited === '' ? form.ad_rate : '' })
-            return (
-              <div style={{ background: '#fffdf6', border: '1px solid #f4e7cd', borderRadius: 11, padding: '12px 14px 2px', marginBottom: 16 }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#8a6a2a', marginBottom: 10 }}>Ad top-up — shown in Ads & Campaigns, where campaigns draw from it</div>
-                <FormRow>
-                  <Select label="Platform" value={form.ad_platform} onChange={f('ad_platform')} options={PLATFORMS} />
-                  <Input label="Ad account" value={form.ad_account} onChange={f('ad_account')} placeholder="e.g. Current account" />
-                  <Select label="Payment method" value={form.ad_payment_method} onChange={f('ad_payment_method')} options={[{ value: '', label: '—' }, ...PAY_METHODS]} />
-                </FormRow>
-                <FormRow>
-                  <Input label="USD credited" type="number" step="0.01" min="0" value={form.usd_credited} onChange={f('usd_credited')} placeholder="What Meta added to the account" />
-                  {form.usd_credited !== ''
-                    ? <Input label="Rate (MVR per $)" value={t.rate ? t.rate.toFixed(4) : ''} readOnly />
-                    : <Input label="Rate (MVR per $) — type it" type="number" step="0.0001" min="0" value={form.ad_rate} onChange={f('ad_rate')} placeholder="Rate not set" />}
-                </FormRow>
-                <div style={{ fontSize: 11.5, color: t.rateSet ? '#1D9E75' : '#b8740a', margin: '-6px 0 10px' }}>
-                  {t.rateSet ? `MVR ${amt.toFixed(2)} ÷ $${parseFloat(form.usd_credited).toFixed(2)} = ${rateText(t.rate)}` : t.rate ? 'Rate typed by hand' : 'Rate not set — fill in USD credited when you know it'}
-                </div>
-              </div>
-            )
-          })()}
-
-          {/* Quick category */}
-          <div style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: 8 }}>Quick select</div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {['Meta Ads', 'Promotions', 'Sponsorship', 'Delivery', 'Packaging', 'Shipping'].map(cat => (
-                <button key={cat} onClick={() => setForm(p => ({ ...p, category: cat }))}
-                  style={{ padding: '5px 12px', borderRadius: 99, border: '1px solid #ddd', fontSize: 12, cursor: 'pointer', fontFamily: 'inherit', background: form.category === cat ? '#FFA500' : '#fff', color: form.category === cat ? '#fff' : '#555', fontWeight: form.category === cat ? 600 : 500, transition: 'all 0.15s' }}>
-                  <CatLabel value={cat} size={12} />
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <Button variant="ghost" onClick={() => setModal(false)}>Cancel</Button>
-            <Button onClick={save} disabled={saving || !form.description || !form.amount}>{saving ? 'Saving…' : editItem ? 'Save changes' : 'Add cost'}</Button>
           </div>
         </Modal>
       )}
