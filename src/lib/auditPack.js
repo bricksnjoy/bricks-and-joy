@@ -283,8 +283,8 @@ function readiness(c, data, lock) {
     'reconciliation')
   const lockedThrough = lock?.lockedThrough || lock?.locked_through || null
   add(!!lockedThrough && lockedThrough >= yearEndOf(c.year), 'The year is locked',
-    lockedThrough ? `Locked through ${lockedThrough}.` : 'Lock the year in Financial Reports once it is final, so nothing dated in it can change after the pack is sent.',
-    'profit-loss')
+    lockedThrough ? `Locked through ${lockedThrough}.${lockedThrough >= yearEndOf(c.year) ? '' : ' Close the rest of the year in Month closing once it is final.'}` : 'Close the year’s months in Month closing once they are final, so nothing dated in them can change after the pack is sent.',
+    'month-closing')
   const recorded = c.cash.close.total
   const sheetCash = c.pos.sheet.assets.bank + c.pos.sheet.assets.cash + c.pos.sheet.assets.dollars
   add(Math.abs(sheetCash - recorded) <= 0.5, 'Cash flow matches the bank and cash balance',

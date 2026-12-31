@@ -647,7 +647,7 @@ export default function Accounting() {
       </div>
 
       {/* ── AUDIT PACK ── */}
-      {activeTab === 'audit' && <AuditPack onChecklist={() => setActiveTab('checks')} />}
+      {activeTab === 'audit' && <AuditPack inTab />}
 
       {/* ── GST / TAX ── */}
       {activeTab === 'gst' && (() => {

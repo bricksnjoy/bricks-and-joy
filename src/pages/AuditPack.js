@@ -50,9 +50,8 @@ function cleanInfo(v) {
   return out
 }
 
-// Also a tab of Financial Reports, which passes `onChecklist`: that page is then
-// already open, so what is fixed there is a tab away rather than a page away.
-export default function AuditPack({ onChecklist }) {
+// `inTab`: shown as a tab of Financial Reports, under that page's own title
+export default function AuditPack({ inTab = false }) {
   const today = useMemo(() => localToday(), [])
   const [data, setData] = useState(null)
   const [suppliers, setSuppliers] = useState([])
@@ -156,7 +155,7 @@ export default function AuditPack({ onChecklist }) {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   const subtitle = 'Year-end financial statements and the schedules behind them, ready for your auditor.'
-  const header = action => onChecklist
+  const header = action => inTab
     ? (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
         <div>
@@ -255,7 +254,7 @@ export default function AuditPack({ onChecklist }) {
                   <div>
                     <div className="ap-check-title">{x.title}</div>
                     <div className="ap-check-detail">{x.detail}</div>
-                    {!x.ok && x.page && <button className="ap-link" onClick={() => (onChecklist && x.page === 'profit-loss' ? onChecklist() : go(x.page))}>Open <ChevronRight size={12} /></button>}
+                    {!x.ok && x.page && <button className="ap-link" onClick={() => go(x.page)}>Open <ChevronRight size={12} /></button>}
                   </div>
                 </li>
               ))}

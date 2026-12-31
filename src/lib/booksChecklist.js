@@ -77,11 +77,11 @@ export function buildChecklist(data, ledger, lock = {}, today = new Date()) {
   if (lastEnd) {
     const through = lock?.lockedThrough || null
     add({
-      id: 'lock', level: 'tidy', page: 'reconciliation', pageLabel: 'Reconciliation',
+      id: 'lock', level: 'tidy', page: 'month-closing', pageLabel: 'Month closing',
       ok: !!through && through >= lastEnd,
       title: through && through >= lastEnd ? `Books closed up to ${fmtDay(through)}` : `Books not closed up to ${fmtDay(lastEnd)}`,
       detail: through && through >= lastEnd ? 'Nothing dated in a closed month can change by accident.'
-        : `You've reconciled up to ${fmtDay(lastEnd)}${through ? ` but closed only up to ${fmtDay(through)}` : ''}. Use "Close up to this date" on the Reconciliation page so those months can't change by accident.`,
+        : `You've reconciled up to ${fmtDay(lastEnd)}${through ? ` but closed only up to ${fmtDay(through)}` : ''}. Close them on the Month closing page so those months can't change by accident.`,
     })
   }
 
