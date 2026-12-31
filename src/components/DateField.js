@@ -27,6 +27,7 @@ function split(type, value) {
 }
 const join = (type, { date, time }) => type === 'time' ? time : type === 'date' ? date : date && time ? `${date}T${time}` : ''
 
+const SLOTS = Array.from({ length: 96 }, (_, i) => `${pad(Math.floor(i / 4))}:${pad((i % 4) * 15)}`)
 const showTime = t => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}` }
 function show(type, value) {
   const { date, time } = split(type, value)
@@ -101,8 +102,10 @@ const CSS = `
   .dtp { position:fixed; z-index:3000; box-sizing:border-box; max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); overflow:auto; background:#fff; border:1px solid #ebe6dc; border-radius:18px; box-shadow:0 18px 50px rgba(13,27,42,.24); padding:14px; color:#0d1b2a; font-family:Poppins,sans-serif; font-size:13.5px; animation:backdropIn .12s ease both; }
   .dtp * { box-sizing:border-box; }
   .dtp-cols { display:flex; flex-wrap:wrap; gap:16px; }
-  .dtp-cal { width:280px; } .dtp-time { width:216px; }
-  .dtp-cols > .dtp-cal + .dtp-time { border-left:1px solid #ebe6dc; padding-left:16px; width:232px; }
+  .dtp-cal { width:280px; }
+  .dtp-times { position:relative; flex:1 1 132px; min-width:132px; height:264px; overflow-y:auto; overscroll-behavior:contain; }
+  .dtp-cal + .dtp-times { height:304px; border-left:1px solid #ebe6dc; padding-left:12px; }
+  .dtp .dtp-times button { display:block; width:100%; height:40px; padding:0 12px; text-align:left; font-variant-numeric:tabular-nums; }
   .dtp button { font-family:inherit; font-size:13.5px; cursor:pointer; border:0; background:none; color:#0d1b2a; border-radius:11px; padding:0; transition:background .12s; }
   .dtp button:hover:not(:disabled) { background:#fff0d2; }
   .dtp button:focus-visible { outline:2px solid #0d1b2a; outline-offset:1px; }
@@ -118,16 +121,8 @@ const CSS = `
   .dtp button.on, .dtp button.on:hover { background:#FFA500; font-weight:600; color:#0d1b2a; }
   .dtp-big { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
   .dtp-big button { height:56px; }
-  .dtp-lab { font-size:12px; color:#6b6458; margin:12px 0 5px; }
-  .dtp-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; }
-  .dtp-grid button { height:36px; background:#f8f7f4; font-variant-numeric:tabular-nums; }
-  .dtp-seg { display:flex; padding:3px; gap:2px; border-radius:13px; background:#f1ece2; }
-  .dtp-seg button { flex:1; height:34px; border-radius:10px; font-weight:500; }
-  .dtp-seg button.on, .dtp-seg button.on:hover { background:#fff; box-shadow:0 1px 4px rgba(13,27,42,.16); }
   .dtp-foot { display:flex; align-items:center; gap:6px; margin-top:12px; padding-top:10px; border-top:1px solid #ebe6dc; }
   .dtp-foot button { height:38px; padding:0 14px; font-weight:500; }
-  .dtp-foot .go { margin-left:auto; background:#0d1b2a; color:#fff; font-weight:600; } .dtp-foot .go:hover { background:#24384f !important; }
-  .dtp-note { font-size:12px; color:#6b6458; line-height:1.5; margin-top:10px; }
 `
 if (typeof document !== 'undefined' && !document.getElementById('dtf-css')) {
   const el = document.createElement('style')
@@ -148,7 +143,7 @@ function Picker({ type = 'date', value, onChange, min, max, className = '', onKe
   const [day, setDay] = useState(has.date)      // where the calendar is
   const [view, setView] = useState('days')
   const [pos, setPos] = useState(null)
-  const field = useRef(null), pop = useRef(null), moved = useRef(false)
+  const field = useRef(null), pop = useRef(null), times = useRef(null), moved = useRef(false)
   const withDate = type !== 'time', withTime = type !== 'date'
   const today = toLocalISO(new Date())
   const okDay = d => !(min && d < String(min).slice(0, 10)) && !(max && d > String(max).slice(0, 10))
@@ -183,18 +178,18 @@ function Picker({ type = 'date', value, onChange, min, max, className = '', onKe
     const place = () => {
       const a = field.current?.getBoundingClientRect(), p = pop.current
       if (!a || !p) return
-      const w = p.offsetWidth, h = p.offsetHeight, room = window.innerHeight
+      const w = withDate ? p.offsetWidth : Math.max(170, a.width), h = p.offsetHeight, room = window.innerHeight
       const below = a.bottom + 6 + h <= room - 8, above = a.top - 6 - h >= 8
       const top = below ? a.bottom + 6 : above ? a.top - 6 - h : Math.max(8, room - 8 - h)
       // No room under or over the box: go beside it, so what is picked stays in sight
       const wide = window.innerWidth - 8 - w
       const left = below || above ? a.left : a.right + 8 <= wide ? a.right + 8 : a.left - 8 - w >= 8 ? a.left - 8 - w : a.left
-      setPos({ top, left: Math.max(8, Math.min(left, wide)) })
+      setPos({ top, ...(withDate ? {} : { width: Math.max(170, a.width) }), left: Math.max(8, Math.min(left, wide)) })
     }
     place()
     window.addEventListener('scroll', place, true); window.addEventListener('resize', place)
     return () => { window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place) }
-  }, [open, view])
+  }, [open, view, withDate])
 
   useEffect(() => {
     if (!open) return
@@ -202,6 +197,12 @@ function Picker({ type = 'date', value, onChange, min, max, className = '', onKe
     document.addEventListener('mousedown', away)
     return () => document.removeEventListener('mousedown', away)
   }, [open])
+
+  // The list opens at the time already set, or at the start of the day's work
+  useLayoutEffect(() => {
+    const box = times.current, at = box?.querySelector(`[data-t="${draft.time || '09:00'}"]`)
+    if (at) box.scrollTop = at.offsetTop - (draft.time ? (box.clientHeight - at.offsetHeight) / 2 : 6)
+  }, [open, draft.time])
 
   // Arrow keys carry the focus along with the day
   useEffect(() => {
@@ -211,7 +212,7 @@ function Picker({ type = 'date', value, onChange, min, max, className = '', onKe
   function fieldKey(e) {
     if (e.key === 'ArrowDown') {
       e.preventDefault(); if (!open) start()
-      setTimeout(() => (pop.current?.querySelector(withDate ? '.dtp-days [tabindex="0"]' : '.on, .dtp-grid button'))?.focus(), 30)
+      setTimeout(() => (pop.current?.querySelector(withDate ? '.dtp-days [tabindex="0"]' : '.dtp-times [tabindex="0"]'))?.focus(), 30)
     } else if (e.key === 'Enter' && (open || text !== null)) { e.preventDefault(); e.stopPropagation(); takeText(); close(); return }
     else if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); setText(null); close(); return }
     else if (e.key === 'Tab') close()
@@ -220,6 +221,11 @@ function Picker({ type = 'date', value, onChange, min, max, className = '', onKe
   function popKey(e) {
     e.stopPropagation()
     if (e.key === 'Escape') { e.preventDefault(); return close(true) }
+    if (e.target.dataset?.t) {
+      const to = e.key === 'ArrowDown' ? e.target.nextSibling : e.key === 'ArrowUp' ? e.target.previousSibling : null
+      if (/^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); to?.focus() }
+      return
+    }
     if (!e.target.dataset?.day) return
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key]
     const next = step ? plus(day, step) : e.key === 'PageUp' ? plusMonths(day, -1) : e.key === 'PageDown' ? plusMonths(day, 1) : ''
@@ -230,8 +236,8 @@ function Picker({ type = 'date', value, onChange, min, max, className = '', onKe
   const first = withDate && new Date(y, m, 1)
   const cells = withDate ? Array.from({ length: 42 }, (_, i) => toLocalISO(new Date(y, m, 1 - first.getDay() + i))) : []
   const tenYears = Math.floor(y / 12) * 12
-  const [h, mi] = draft.time ? draft.time.split(':').map(Number) : [null, null]
-  const setTime = (hh, mm) => pick({ date: draft.date || (withDate ? today : ''), time: `${pad(hh)}:${pad(mm)}` })
+  // Every quarter of an hour, and the exact time when it was typed in between
+  const slots = draft.time && !SLOTS.includes(draft.time) ? [...SLOTS, draft.time].sort() : SLOTS
   const shift = n => setDay(plusMonths(day, view === 'days' ? n : view === 'months' ? n * 12 : n * 144))
   const now = () => { const d = new Date(); pick({ date: withDate ? today : '', time: `${pad(d.getHours())}:${pad(d.getMinutes())}` }) }
 
@@ -281,33 +287,18 @@ function Picker({ type = 'date', value, onChange, min, max, className = '', onKe
               </div>
             )}
             {withTime && (
-              <div className="dtp-time">
-                <div className="dtp-seg" role="group" aria-label="Morning or afternoon">
-                  {['AM', 'PM'].map((x, i) => (
-                    <button key={x} type="button" disabled={h === null} aria-pressed={h !== null && (h >= 12) === !!i} className={h !== null && (h >= 12) === !!i ? 'on' : ''} onClick={() => setTime((h % 12) + i * 12, mi)}>{x}</button>
-                  ))}
-                </div>
-                <div className="dtp-lab">Hour</div>
-                <div className="dtp-grid">
-                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(n => (
-                    <button key={n} type="button" className={h !== null && (h % 12 || 12) === n ? 'on' : ''} aria-label={`${n} o'clock`} onClick={() => setTime(h === null ? shopHour(n) : (n % 12) + (h >= 12 ? 12 : 0), mi || 0)}>{n}</button>
-                  ))}
-                </div>
-                <div className="dtp-lab">Minutes</div>
-                <div className="dtp-grid">
-                  {Array.from({ length: 12 }, (_, i) => i * 5).map(n => (
-                    <button key={n} type="button" disabled={h === null} className={mi === n ? 'on' : ''} aria-label={`${n} minutes`} onClick={() => setTime(h, n)}>:{pad(n)}</button>
-                  ))}
-                </div>
-                <div className="dtp-note">{withDate && draft.date && h === null ? 'Now pick the hour.' : 'For an exact minute, type it in the box, like 1:07 PM.'}</div>
+              <div className="dtp-times" ref={times} role="listbox" aria-label="Time">
+                {slots.map(t => (
+                  <button key={t} type="button" role="option" data-t={t} tabIndex={t === (draft.time || '09:00') ? 0 : -1} aria-selected={t === draft.time} className={t === draft.time ? 'on' : ''}
+                    onClick={() => { const date = draft.date || (withDate ? today : ''); pick({ date, time: t }); close(true) }}>{showTime(t)}</button>
+                ))}
               </div>
             )}
           </div>
           <div className="dtp-foot">
-            {withTime ? <button type="button" onClick={now}>Now</button>
+            {withTime ? <button type="button" onClick={() => { now(); close(true) }}>Now</button>
               : <button type="button" disabled={!okDay(today)} onClick={() => { pick({ ...draft, date: today }); close(true) }}>Today</button>}
             {!rest.required && <button type="button" onClick={() => { setText(null); setDraft({ date: '', time: '' }); send(''); close(true) }}>Clear</button>}
-            {withTime && <button type="button" className="go" onClick={() => close(true)}>Done</button>}
           </div>
         </div>, document.body)}
     </>
