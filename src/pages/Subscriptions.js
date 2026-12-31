@@ -4,7 +4,7 @@ import { localToday } from '../lib/dates'
 import { logAudit } from '../lib/audit'
 import { uploadImage, PHOTO } from '../lib/uploadImage'
 import { useUsdRate } from '../lib/fx'
-import { addMonths, nextEnd, endOf, daysTo, stateOf, periodName } from '../lib/subscriptions'
+import { addMonths, addDays, nextEnd, renewOf, endOf, daysTo, stateOf, periodName } from '../lib/subscriptions'
 import { PageHeader, Card, Button, Input, Modal, Spinner, useToast, Toasts } from '../components/UI'
 import { FormStyles, Section, Segmented } from '../components/FormKit'
 import { Plus, Pencil, Trash2, Eye, EyeOff, Copy, Repeat, ImagePlus, AlertTriangle, Lock, Search } from 'lucide-react'
@@ -17,7 +17,7 @@ const money = (n, cur) => (cur === 'USD' ? `$${two(n)}` : `MVR ${two(n)}`)
 const inDays = n => (n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`)
 const SOON = 14        // days ahead that count as coming up
 const HIDE_AFTER = 30  // seconds a password stays on the screen
-const EMPTY = { name: '', logo_url: '', login_email: '', password: '', clearPassword: false, description: '', price: '', currency: 'USD', billing: 'month', months: '24', renews: true }
+const EMPTY = { name: '', logo_url: '', login_email: '', password: '', clearPassword: false, description: '', price: '', currency: 'USD', billing: 'month', months: '24', renews: true, renew_gap: 0 }
 
 const STATE = {
   on:     { label: 'Active',                  bg: '#dff3ea', fg: '#13543d' },
@@ -68,6 +68,11 @@ function Logo({ src, name, size = 48 }) {
   )
 }
 
+// A date on a card. The one that comes next also says how far away it is.
+const When = ({ date, next, left }) => (
+  <span style={{ fontWeight: 600, color: next && left <= SOON ? '#9a5b00' : undefined }}>{nice(date)}{next && <span style={{ fontWeight: 400, color: '#5f584d' }}> · {inDays(left)}</span>}</span>
+)
+
 export default function Subscriptions() {
   const [rows, setRows] = useState([])
   const [saved, setSaved] = useState(new Set())   // the ones with a password kept
@@ -114,11 +119,12 @@ export default function Subscriptions() {
   // Soonest first, and the ones that have run out at the bottom
   const list = useMemo(() => rows
     .map(s => ({ ...s, end: endOf(s, today), state: stateOf(s, today) }))
-    .sort((a, b) => (a.state === 'over') - (b.state === 'over') || (a.state === 'over' ? b.end.localeCompare(a.end) : a.end.localeCompare(b.end)) || a.name.localeCompare(b.name)), [rows, today])
+    .map(s => ({ ...s, next: s.renews ? renewOf(s, s.end) : s.end }))   // what happens next: it renews, or it runs out
+    .sort((a, b) => (a.state === 'over') - (b.state === 'over') || (a.state === 'over' ? b.end.localeCompare(a.end) : a.next.localeCompare(b.next)) || a.name.localeCompare(b.name)), [rows, today])
   const count = k => list.filter(s => s.state === k).length
   const live = list.filter(s => s.state !== 'over')
   const monthly = live.reduce((t, s) => t + num(s.price) * (s.currency === 'USD' ? rate : 1) / s.months, 0)
-  const soon = live.filter(s => daysTo(s.end, today) <= SOON)
+  const soon = live.filter(s => daysTo(s.next, today) <= SOON)
   const seen = filter === 'all' ? list : list.filter(s => s.state === filter)
 
   // ── The form ───────────────────────────────────────────────────────────
@@ -128,13 +134,20 @@ export default function Subscriptions() {
   // The start date or the length changed: work the expire date out again
   const setTime = (k, v) => setForm(f => {
     const n = { ...f, [k]: v }
-    if (n.start_date && goodMonths(n)) n.expires_on = n.renews ? nextEnd(n.start_date, monthsOf(n), today) : addMonths(n.start_date, monthsOf(n))
+    if (n.start_date && goodMonths(n)) n.expires_on = n.renews ? nextEnd(n.start_date, monthsOf(n), addDays(today, -n.renew_gap)) : addMonths(n.start_date, monthsOf(n))
     return n
   })
   // Turning it off keeps the date: it runs out when the time already paid for ends
   const setRenews = on => setForm(f => ({ ...f, renews: on,
     expires_on: on && f.start_date && f.expires_on && goodMonths(f)
-      ? endOf({ start_date: f.start_date, months: monthsOf(f), expires_on: f.expires_on, renews: true }, today) : f.expires_on }))
+      ? endOf({ start_date: f.start_date, months: monthsOf(f), expires_on: f.expires_on, renews: true, renew_gap: f.renew_gap }, today) : f.expires_on }))
+
+  // The renew date is kept as days away from the expire date. Until it is given a
+  // day of its own it is the same day and follows along.
+  const setExpires = v => setForm(f => ({ ...f, expires_on: v,
+    renew_gap: f.renew_gap && v && f.expires_on ? daysTo(addDays(f.expires_on, f.renew_gap), v) : f.renew_gap }))
+  const setRenewDate = v => setForm(f => ({ ...f, renew_gap: v && f.expires_on ? daysTo(v, f.expires_on) : 0 }))
+  const renewDate = form.expires_on ? addDays(form.expires_on, form.renew_gap) : ''
 
   function openForm(s, over = {}) {
     formNo.current++; lookNo.current++
@@ -143,7 +156,7 @@ export default function Subscriptions() {
     setForm(s ? {
       ...EMPTY, name: s.name, logo_url: s.logo_url || '', login_email: s.login_email || '', description: s.description || '',
       price: String(+num(s.price)), currency: s.currency, billing: s.months === 1 ? 'month' : s.months === 12 ? 'year' : 'other',
-      months: s.months === 1 || s.months === 12 ? '24' : String(s.months), start_date: day(s.start_date), expires_on: s.end, renews: s.renews, ...over,
+      months: s.months === 1 || s.months === 12 ? '24' : String(s.months), start_date: day(s.start_date), expires_on: s.end, renews: s.renews, renew_gap: s.renew_gap || 0, ...over,
     } : { ...EMPTY, start_date: today, expires_on: addMonths(today, 1) })
     setModal(s || 'new')
   }
@@ -184,19 +197,20 @@ export default function Subscriptions() {
   const missing = {
     name: !form.name.trim(), price: form.price === '' || !(num(form.price) >= 0), months: !goodMonths(form),
     start_date: !form.start_date, expires_on: !form.expires_on || (form.start_date && form.expires_on < form.start_date),
+    renews_on: form.renews && !!renewDate && (Math.abs(form.renew_gap) > 400 || (!!form.start_date && renewDate < form.start_date)),
   }
 
   async function save() {
     setTried(true)
     if (Object.values(missing).some(Boolean)) {
-      toast.error(form.expires_on && form.start_date && missing.expires_on ? 'The expire date is before the start date' : 'Fill in the boxes marked in red'); return
+      toast.error(form.expires_on && form.start_date && missing.expires_on ? 'The expire date is before the start date' : missing.renews_on ? 'Check the renew date. It is before the start date, or too far from the expire date' : 'Fill in the boxes marked in red'); return
     }
     setBusy(true)
     const isNew = modal === 'new'
     const row = {
       name: form.name.trim(), logo_url: form.logo_url || null, login_email: form.login_email.trim() || null, description: form.description.trim() || null,
       price: +num(form.price).toFixed(2), currency: form.currency, months: monthsOf(form),
-      start_date: form.start_date, expires_on: form.expires_on, renews: form.renews,
+      start_date: form.start_date, expires_on: form.expires_on, renews: form.renews, renew_gap: form.renew_gap,
     }
     const { data, error } = isNew
       ? await supabase.from('subscriptions').insert(row).select().single()
@@ -225,7 +239,7 @@ export default function Subscriptions() {
     const { error } = await supabase.from('subscriptions').update({ renews, expires_on: s.end }).eq('id', s.id)
     if (error) { toast.error('Not saved: ' + error.message); return }
     logAudit('update', 'subscription', s.name, { status: renews ? 'renews' : 'not renewing' })
-    toast.success(renews ? `Renews on ${nice(s.end)}` : `Runs out on ${nice(s.end)}`)
+    toast.success(renews ? `Renews on ${nice(renewOf({ ...s, renews }, endOf({ ...s, renews }, today)))}` : `Runs out on ${nice(s.end)}`)
     load()
   }
 
@@ -312,7 +326,7 @@ export default function Subscriptions() {
 
       <div className="sb-list">
         {seen.map(s => {
-          const st = STATE[s.state], left = daysTo(s.end, today), pw = shown?.id === s.id ? shown.password : null
+          const st = STATE[s.state], left = daysTo(s.next, today), pw = shown?.id === s.id ? shown.password : null
           return (
             <article key={s.id} className={`sb-card ${s.state}`} aria-label={s.name}>
               <div className="sb-top">
@@ -334,9 +348,8 @@ export default function Subscriptions() {
                     : <><dd aria-label="Hidden">••••••••••</dd><button className="sb-mini" onClick={() => ask(s)}><Eye size={14} /> Show</button></>}
                 </div>
                 <div><dt>Started</dt><dd>{nice(s.start_date)}</dd></div>
-                <div><dt>{s.state === 'on' ? 'Renews' : s.state === 'ending' ? 'Runs out' : 'Ran out'}</dt>
-                  <dd style={{ fontWeight: 600, color: s.state !== 'over' && left <= SOON ? '#9a5b00' : undefined }}>
-                    {nice(s.end)}{s.state !== 'over' && <span style={{ fontWeight: 400, color: '#5f584d' }}> · {inDays(left)}</span>}</dd></div>
+                <div><dt>{s.state === 'over' ? 'Expired' : 'Expires'}</dt><dd><When date={s.end} next={s.state === 'ending'} left={left} /></dd></div>
+                <div><dt>Renews</dt><dd>{s.renews ? <When date={s.next} next left={left} /> : <span style={{ color: '#5f584d' }}>Not renewing</span>}</dd></div>
               </dl>
               <div className="sb-foot">
                 <label className="sb-switch"><input type="checkbox" role="switch" checked={s.renews} onChange={() => switchRenew(s)} aria-label={`${s.name} renews by itself`} />{s.renews ? 'Renews by itself' : 'Renewal off'}</label>
@@ -352,7 +365,7 @@ export default function Subscriptions() {
         <Modal title={editing ? 'Edit subscription' : 'Add subscription'} subtitle={editing ? modal.name : ''} onClose={() => setModal(null)} width={680} noBackdropClose stickyHead tint
           footer={
             <div className="fk-foot">
-              <div className="info">{form.expires_on && <>{form.renews ? 'Renews on ' : form.expires_on < today ? 'Ran out on ' : 'Runs out on '}<b>{nice(form.expires_on)}</b></>}</div>
+              <div className="info">{form.expires_on && <>{form.renews ? 'Renews on ' : form.expires_on < today ? 'Ran out on ' : 'Runs out on '}<b>{nice(form.renews ? renewDate : form.expires_on)}</b></>}</div>
               <button className="ghost" onClick={() => setModal(null)}>Cancel</button>
               <button onClick={save} disabled={busy || uploading}>{busy ? 'Saving…' : uploading ? 'Adding logo…' : editing ? 'Save' : 'Add'}</button>
             </div>
@@ -406,13 +419,14 @@ export default function Subscriptions() {
                   <div><div style={{ fontSize: 13, fontWeight: 500, color: '#4a443b', marginBottom: 5 }}>Currency</div>
                     <Segmented label="Currency" value={form.currency} onChange={v => set('currency', v)} fill options={[['USD', 'USD'], ['MVR', 'MVR']]} /></div>
                   <div className={red('start_date')}><Input label="Start date" type="date" value={form.start_date} onChange={e => setTime('start_date', e.target.value)} /></div>
-                  <div className={red('expires_on')}><Input label={form.renews ? 'Expire date (renews that day)' : 'Expire date'} type="date" value={form.expires_on} onChange={e => set('expires_on', e.target.value)} /></div>
+                  <div className={red('expires_on')}><Input label="Expire date" type="date" value={form.expires_on} onChange={e => setExpires(e.target.value)} /></div>
+                  {form.renews && <div className={red('renews_on')}><Input label="Renew date" type="date" value={renewDate} onChange={e => setRenewDate(e.target.value)} /></div>}
                 </div>
                 <label className="fk-switch" style={{ marginTop: 12 }}>
                   <input type="checkbox" role="switch" checked={form.renews} onChange={e => setRenews(e.target.checked)} />
                   <span>Renews by itself</span>
                 </label>
-                <div className="fk-note">{form.renews ? 'It goes on until you turn this off. The expire date moves forward by itself each time.'
+                <div className="fk-note">{form.renews ? 'The renew date is the same as the expire date unless you change it. Both move forward by themselves each time.'
                   : form.expires_on && form.expires_on < today ? 'That expire date has passed, so it will show as Expired.'
                   : 'It works until the expire date, then shows as Expired.'}</div>
               </Section>

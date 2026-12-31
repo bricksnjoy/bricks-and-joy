@@ -2429,3 +2429,7 @@ create table if not exists subscription_passwords (
   sealed text not null,
   set_at timestamptz not null default now()
 );
+
+-- Some renew on the day they expire, others some days before or after it:
+-- the renew date is expires_on plus this many days
+alter table subscriptions add column if not exists renew_gap integer not null default 0 check (renew_gap between -400 and 400);

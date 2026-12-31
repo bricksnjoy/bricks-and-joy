@@ -17,10 +17,17 @@ export function nextEnd(start, months, today = localToday()) {
   return addMonths(start, k * months)
 }
 
-// The day it renews or runs out. One that renews moves on by itself; if the
-// saved date was typed by hand, the periods are counted from that instead.
-export function endOf(s, today = localToday()) {
+export const addDays = (date, n) => new Date(Date.parse(day(date)) + n * 864e5).toISOString().slice(0, 10)
+
+// The renew date can be some days before or after the expire date
+export const renewOf = (s, end = endOf(s)) => addDays(end, s.renew_gap || 0)
+
+// The day it expires. One that renews moves on by itself once its renew date
+// has passed; if the saved date was typed by hand, the periods are counted from
+// that instead.
+export function endOf(s, now = localToday()) {
   const saved = day(s.expires_on)
+  const today = s.renews ? addDays(now, -(s.renew_gap || 0)) : now
   if (!s.renews || saved >= today) return saved
   for (let k = 1; k < 2400; k++) {
     const d = addMonths(s.start_date, k * s.months)
