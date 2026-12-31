@@ -66,6 +66,9 @@ function Files({ list, onRemove, big }) {
   )
 }
 
+// How a cost remembers the periods it paid for: the first, and the others
+const link = covers => { const l = [...covers].sort(); return { subscription_period: l[0] || null, subscription_also: l.slice(1) } }
+
 // Which months one payment was for. More than one when they were paid together.
 function Covers({ sub, periods, normal, value, onChange, paidBy }) {
   const [all, setAll] = useState(false)
@@ -128,7 +131,6 @@ export default function SubscriptionPayments({ sub, costs, rate, toast, onClose,
     const same = !f.cost && num(sub.price) > 0 && f.currency === sub.currency && f.covers.length && f.amount === usual(f.covers.length)
     return { ...f, covers, ...(same && covers.length ? { amount: usual(covers.length), mvr: '' } : {}) }
   })
-  const link = covers => { const l = [...covers].sort(); return { subscription_period: l[0] || null, subscription_also: l.slice(1) } }
   const startRate = validRate(rate) || 15.42
   const mvrOf = f => +(f.currency === 'USD' ? (num(f.mvr) || num(f.amount) * startRate) : num(f.amount)).toFixed(2)
 
@@ -388,6 +390,72 @@ export function AllPayments({ subs, costs, toast, onClose, onChanged, onOpen }) 
           {!paid.length && <Section><div className="fk-note" style={{ textAlign: 'center', padding: '14px 0' }}>No payments yet. Open a subscription’s Payments to add one.</div></Section>}
           {paid.length > shown && <button type="button" className="fk-btn" style={{ alignSelf: 'center' }} onClick={() => setShown(n => n + 100)}>Show more</button>}
         </div>
+      </div>
+    </Modal>
+  )
+}
+
+// From the Cost Management list: which subscription one cost paid for, and which months
+export function ConnectCost({ cost, subs, costs, toast, onClose, onChanged, onOpenSubs }) {
+  const today = localToday()
+  const of = id => { const s = subs.find(x => x.id === id); return s ? periodsOf(s, today, 12) : [] }
+  // Its own months when it is already there, otherwise the one it was paid in
+  const usual = id => {
+    if (id && id === cost.subscription_id) return periodsOfCost(of(id), cost).map(p => p.from)
+    const s = subs.find(x => x.id === id)
+    return s ? [periodPaidOn(periodsOf(s, today), day(cost.expense_date))?.from].filter(Boolean) : []
+  }
+  const named = subs.filter(s => (cost.description || '').toLowerCase().includes(s.name.trim().toLowerCase()))
+  const first = cost.subscription_id || (named.length === 1 ? named[0].id : subs.length === 1 ? subs[0].id : '')
+  const [id, setId] = useState(first)
+  const [covers, setCovers] = useState(() => usual(first))
+  const [busy, setBusy] = useState(false)
+  const sub = subs.find(s => s.id === id)
+  const every = of(id)
+  // A cost from before the start date has no month; that is allowed
+  const ready = sub && (covers.length || !usual(id).length)
+
+  async function save(row, note, done) {
+    setBusy(true)
+    const { error } = await supabase.from('expenses').update(row).eq('id', cost.id)
+    setBusy(false)
+    if (error) { toast.error('Not saved: ' + error.message); return }
+    logAudit('update', 'subscription', note)
+    toast.success(done); onChanged(); onClose()
+  }
+  const connect = () => save({ subscription_id: id, ...link(covers) }, `${sub.name} — ${cost.description} connected`, `Connected to ${sub.name}`)
+  const disconnect = () => save({ subscription_id: null, ...link([]) }, `${cost.description} disconnected`, 'Disconnected. The cost is still here.')
+
+  return (
+    <Modal title="Connect to subscription" subtitle={`${cost.description} · MVR ${two(cost.amount)} · ${nice(cost.expense_date)}`} onClose={onClose} width={620} stickyHead tint
+      footer={subs.length ? (
+        <div className="fk-foot">
+          <span className="info">{covers.length > 1 && <>About <b>MVR {two(num(cost.amount) / covers.length)}</b> each</>}</span>
+          {cost.subscription_id && <button className="ghost" onClick={disconnect} disabled={busy}>Disconnect</button>}
+          <button onClick={connect} disabled={busy || !ready}>{busy ? 'Saving…' : cost.subscription_id ? 'Save' : 'Connect'}</button>
+        </div>
+      ) : null}>
+      <div className="fk">
+        <FormStyles /><Styles />
+        {subs.length ? (
+          <div className="fk-col">
+            <Section title="Which subscription?">
+              <div className="sp-covers" role="group" aria-label="Subscription">
+                {subs.map(s => (
+                  <button key={s.id} type="button" className={`fk-btn${s.id === id ? ' on' : ''}`} aria-pressed={s.id === id} onClick={() => { setId(s.id); setCovers(usual(s.id)) }}>{s.name}</button>
+                ))}
+              </div>
+            </Section>
+            {sub && <Covers key={id} sub={sub} periods={every} normal={periodsOf(sub, today)} value={covers} onChange={setCovers}
+              paidBy={p => costs.some(c => c.subscription_id === id && c.id !== cost.id && periodsOfCost(every, c).some(x => x.from === p.from))} />}
+            {sub && !covers.length && !usual(id).length && <div className="fk-note">This was paid before {sub.name} started. You can still connect it, or choose a month above.</div>}
+          </div>
+        ) : (
+          <Section><div style={{ textAlign: 'center', padding: '14px 0' }}>
+            <div className="fk-note" style={{ marginBottom: 12 }}>There are no subscriptions yet. Add one first, then connect this cost to it.</div>
+            <button type="button" className="fk-btn" onClick={onOpenSubs}>Open Subscriptions</button>
+          </div></Section>
+        )}
       </div>
     </Modal>
   )

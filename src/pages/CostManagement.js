@@ -6,13 +6,15 @@ import { localToday, localMonth } from '../lib/dates'
 import { logAudit } from '../lib/audit'
 import { blockedByLock } from '../lib/periodLock'
 import { PageHeader, Card, Button, Input, Select, Table, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
-import { Plus, Trash2, Edit2, Gift, FlaskConical, Megaphone, Instagram, Users, Package, Truck, User, Store, Lightbulb, Undo2, FileText, ArrowLeftRight, Tag, PieChart, Filter, Paperclip, X, Laptop, ScrollText, Home, Zap, Briefcase, Car, Landmark, Wrench, ShoppingBag, Wallet } from 'lucide-react'
+import { Plus, Trash2, Edit2, Gift, FlaskConical, Megaphone, Instagram, Users, Package, Truck, User, Store, Lightbulb, Undo2, FileText, ArrowLeftRight, Tag, PieChart, Filter, Paperclip, X, Laptop, ScrollText, Home, Zap, Briefcase, Car, Landmark, Wrench, ShoppingBag, Wallet, Link2 } from 'lucide-react'
 import { FormStyles, Section, Segmented } from '../components/FormKit'
 import { adjustStock, announceStock } from '../lib/stock'
 import { cleanSplit } from '../lib/stockLocations'
 import { AD_CATS, PLATFORMS, PAY_METHODS, topupInfo, rateText } from '../lib/adLedger'
 import { useUsdRate, validRate } from '../lib/fx'
 import { periodsOf, periodPaidOn } from '../lib/subscriptions'
+import { openPage } from '../lib/openPage'
+import { ConnectCost } from '../components/SubscriptionPayments'
 
 // Open Ads & Campaigns on one top-up
 function viewInAds(id) {
@@ -88,6 +90,7 @@ export default function CostManagement() {
   const [filterMonth, setFilterMonth] = useState('all')
   const [sortBy, setSortBy] = useState('recent')
   const [products, setProducts] = useState([])
+  const [linking, setLinking] = useState(null)   // the cost being connected to a subscription
   const [subs, setSubs] = useState([])   // Subscriptions, for the Software costs that paid for them
   const [gaModal, setGaModal] = useState(false)
   const [gaRows, setGaRows] = useState([{ ...EMPTY_GA_ROW }])
@@ -101,8 +104,9 @@ export default function CostManagement() {
     supabase.from('subscriptions').select('*').order('name').then(({ data }) => setSubs(data || []))
   }, [])
 
-  async function load() {
-    setLoading(true)
+  // Quiet: the list stays where it is while it refreshes
+  async function load(quiet) {
+    if (!quiet) setLoading(true)
     const { data } = await supabase.from('expenses').select('*').order('expense_date', { ascending: false })
     setCosts(data || [])
     setLoading(false)
@@ -361,9 +365,17 @@ export default function CostManagement() {
     { key: 'description', label: 'Description', render: r => (
       <span style={{ fontWeight: 500 }}>
         {r.description}
-        {r.subscription_id && subs.some(x => x.id === r.subscription_id) && (
-          <span style={{ display: 'block', marginTop: 3, fontSize: 11.5, fontWeight: 500, color: '#5f584d' }}>Subscription: {subs.find(x => x.id === r.subscription_id).name}</span>
-        )}
+        {(r.category === 'Software' || r.subscription_id) && (() => {
+          const s = subs.find(x => x.id === r.subscription_id)
+          const n = 1 + (r.subscription_also?.length || 0)
+          return (
+            <span style={{ display: 'block', marginTop: 5 }}>
+              <button type="button" className={`cm-sub${s ? ' on' : ''}`} onClick={() => setLinking(r)} title={s ? 'Subscription it paid for. Press to change' : undefined}>
+                <Link2 size={13} aria-hidden="true" style={{ flexShrink: 0 }} /> {s ? <>{s.name}{n > 1 && ` · ${n} ${s.months === 1 ? 'months' : s.months === 12 ? 'years' : 'periods'}`}</> : 'Connect subscription'}
+              </button>
+            </span>
+          )
+        })()}
         {AD_CATS.includes(r.category) && (
           <span style={{ display: 'block', marginTop: 3, fontSize: 11.5, fontWeight: 500 }}>
             <button onClick={() => viewInAds(r.id)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 11.5, fontWeight: 700, color: '#b8740a' }}>View in Ads & Campaigns →</button>
@@ -397,6 +409,10 @@ export default function CostManagement() {
         .cm-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 24px; }
         .cm-split { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
         @media (max-width: 768px) { .cm-grid { grid-template-columns: repeat(2, minmax(0,1fr))!important; } .cm-split { grid-template-columns: minmax(0,1fr)!important; } }
+        .cm-sub { display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:4px 11px; border:1px solid #ddd7cc; border-radius:10px; background:#fff; color:#0d1b2a; font-family:inherit; font-size:12px; font-weight:500; line-height:1.35; text-align:left; cursor:pointer; }
+        .cm-sub:hover { background:#fff0d2; border-color:#FFA500; }
+        .cm-sub.on { background:#E1F5EE; border-color:#bfe6d8; color:#0f5f46; }
+        .cm-sub.on:hover { border-color:#1D9E75; }
         /* On a phone two figures side by side are unreadable — stack them */
         @media (max-width: 520px) { .cm-grid { grid-template-columns: minmax(0,1fr)!important; } }
       `}</style>
@@ -741,6 +757,10 @@ export default function CostManagement() {
         </Modal>
       )}
       {/* slip lightbox */}
+      {linking && (
+        <ConnectCost cost={linking} subs={subs} costs={costs} toast={toast} onClose={() => setLinking(null)} onChanged={() => load(true)} onOpenSubs={() => openPage('subscriptions')} />
+      )}
+
       {viewSlip && (
         <div onClick={() => setViewSlip(null)}
           style={{ position: 'fixed', inset: 0, background: 'rgba(13,27,42,0.82)', zIndex: 3000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>

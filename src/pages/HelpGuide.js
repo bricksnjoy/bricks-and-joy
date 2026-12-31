@@ -319,7 +319,7 @@ const GUIDES = [
       { text: 'Choose Monthly, Yearly or a number of months. The expire and renew dates fill in by themselves.', tip: 'If the software renews on a different day than it expires, change the renew date.' },
       { text: 'Cancelled it, but it still works until the period ends? Turn "Renews by itself" off. It shows the day it runs out.' },
       { text: 'To see a password, press "Show" and type your own back office password.', tip: 'It hides again after 30 seconds, and every look is written in the Audit Log.' },
-      { text: 'Press "Payments" to add what you paid for each month, year or period, with the invoice they sent. It is saved in Cost Management as a Software cost.', tip: 'Already added it in Cost Management? Use "Connect costs" so it is not counted twice.' },
+      { text: 'Press "Payments" to add what you paid for each month, year or period, with the invoice they sent. It is saved in Cost Management as a Software cost.', tip: 'Already added it in Cost Management? Use "Connect costs" so it is not counted twice. Or press "Connect subscription" on the cost in Cost Management.' },
       { text: 'Several months paid together? Choose all of them when you add, connect or edit the payment. The money is counted once.' },
     ],
   },
