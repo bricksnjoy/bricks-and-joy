@@ -7,7 +7,8 @@ import { useUsdRate } from '../lib/fx'
 import { addMonths, addDays, nextEnd, renewOf, endOf, daysTo, stateOf, periodName } from '../lib/subscriptions'
 import { PageHeader, Card, Button, Input, Modal, Spinner, useToast, Toasts } from '../components/UI'
 import { FormStyles, Section, Segmented } from '../components/FormKit'
-import { Plus, Pencil, Trash2, Eye, EyeOff, Copy, Repeat, ImagePlus, AlertTriangle, Lock, Search } from 'lucide-react'
+import SubscriptionPayments, { AllPayments } from '../components/SubscriptionPayments'
+import { Plus, Pencil, Trash2, Eye, EyeOff, Copy, Repeat, ImagePlus, AlertTriangle, Lock, Search, Receipt } from 'lucide-react'
 
 const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n }
 const two = n => num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -76,6 +77,9 @@ const When = ({ date, next, left }) => (
 export default function Subscriptions() {
   const [rows, setRows] = useState([])
   const [saved, setSaved] = useState(new Set())   // the ones with a password kept
+  const [costs, setCosts] = useState([])          // Cost Management: what paid for them, or could have
+  const [allPaid, setAllPaid] = useState(false)   // the list of every payment is open
+  const [paying, setPaying] = useState(null)      // the id whose payments are open
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [filter, setFilter] = useState('all')
@@ -108,10 +112,11 @@ export default function Subscriptions() {
   useEffect(() => { load(); return () => clearTimeout(hideTimer.current) }, [])
 
   async function load() {
-    const [list, pw] = await Promise.all([supabase.from('subscriptions').select('*'), supabase.subscriptions.saved()])
-    const err = list.error || pw.error
+    const [list, pw, spent] = await Promise.all([supabase.from('subscriptions').select('*'), supabase.subscriptions.saved(), supabase.from('expenses').select('*')])
+    const err = list.error || pw.error || spent.error
     setLoadError(err ? err.message || 'Could not load the subscriptions' : '')
     if (!list.error) setRows(list.data || [])
+    if (!spent.error) setCosts(spent.data || [])
     if (!pw.error) setSaved(new Set((pw.data || []).map(p => p.id)))
     setLoading(false)
   }
@@ -125,6 +130,9 @@ export default function Subscriptions() {
   const live = list.filter(s => s.state !== 'over')
   const monthly = live.reduce((t, s) => t + num(s.price) * (s.currency === 'USD' ? rate : 1) / s.months, 0)
   const soon = live.filter(s => daysTo(s.next, today) <= SOON)
+  const paidFor = id => costs.filter(c => c.subscription_id === id)
+  const sum = rowsOf => rowsOf.reduce((t, c) => t + num(c.amount), 0)
+  const yearSpent = sum(costs.filter(c => c.subscription_id && day(c.expense_date).slice(0, 4) === today.slice(0, 4)))
   const seen = filter === 'all' ? list : list.filter(s => s.state === filter)
 
   // ── The form ───────────────────────────────────────────────────────────
@@ -244,7 +252,7 @@ export default function Subscriptions() {
   }
 
   async function remove(s) {
-    if (!window.confirm(`Delete ${s.name}?${saved.has(s.id) ? ' Its saved password goes too.' : ''} This doesn't cancel it with the company.`)) return
+    if (!window.confirm(`Delete ${s.name}?${saved.has(s.id) ? ' Its saved password goes too.' : ''}${paidFor(s.id).length ? ' Its payments stay in Cost Management.' : ''} This doesn't cancel it with the company.`)) return
     const { error } = await supabase.from('subscriptions').delete().eq('id', s.id)
     if (error) { toast.error('Not deleted: ' + error.message); return }
     logAudit('delete', 'subscription', s.name)
@@ -282,7 +290,10 @@ export default function Subscriptions() {
     <div className="sb">
       <Styles />
       <PageHeader title="Subscriptions" subtitle="Software the shop pays for, its logins, and when each one renews or runs out"
-        action={<Button onClick={() => openForm(null)} disabled={!!loadError}><Plus size={15} /> Add subscription</Button>} />
+        action={<div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {rows.length > 0 && <Button variant="secondary" onClick={() => setAllPaid(true)} disabled={!!loadError}><Receipt size={15} /> All payments</Button>}
+          <Button onClick={() => openForm(null)} disabled={!!loadError}><Plus size={15} /> Add subscription</Button>
+        </div>} />
 
       {loadError && (
         <Card style={{ marginBottom: 16, background: '#fffaf2', border: '1px solid #f3e4c8', fontSize: 13, color: '#7a4d00' }}>
@@ -295,6 +306,7 @@ export default function Subscriptions() {
           {[
             ['Active now', String(live.length), '#f5f5f7', count('ending') ? `${count('ending')} not renewing` : 'all renewing'],
             ['Cost a month', `MVR ${two(monthly)}`, '#E9F7F1', `about ${money(monthly / rate, 'USD')}, longer ones shared out`],
+            [`Spent in ${today.slice(0, 4)}`, `MVR ${two(yearSpent)}`, '#EAF2FD', 'payments connected here'],
             ['Next 14 days', String(soon.length), soon.length ? '#fff0d2' : '#f5f5f7', soon.length ? soon.slice(0, 2).map(s => s.name).join(', ') + (soon.length > 2 ? ' and more' : '') : 'nothing renews or runs out'],
           ].map(([label, value, bg, sub]) => (
             <div key={label} style={{ background: bg, borderRadius: 14, padding: '15px 17px', minWidth: 0 }}>
@@ -350,6 +362,8 @@ export default function Subscriptions() {
                 <div><dt>Started</dt><dd>{nice(s.start_date)}</dd></div>
                 <div><dt>{s.state === 'over' ? 'Expired' : 'Expires'}</dt><dd><When date={s.end} next={s.state === 'ending'} left={left} /></dd></div>
                 <div><dt>Renews</dt><dd>{s.renews ? <When date={s.next} next left={left} /> : <span style={{ color: '#5f584d' }}>Not renewing</span>}</dd></div>
+                <div><dt>Paid</dt><dd>{paidFor(s.id).length ? <>MVR {two(sum(paidFor(s.id)))} <span style={{ color: '#5f584d' }}>· {paidFor(s.id).length} payment{paidFor(s.id).length === 1 ? '' : 's'}</span></> : <span style={{ color: '#5f584d' }}>Nothing added</span>}</dd>
+                  <button className="sb-mini" onClick={() => setPaying(s.id)} aria-label={`Payments for ${s.name}`}><Receipt size={14} /> Payments</button></div>
               </dl>
               <div className="sb-foot">
                 <label className="sb-switch"><input type="checkbox" role="switch" checked={s.renews} onChange={() => switchRenew(s)} aria-label={`${s.name} renews by itself`} />{s.renews ? 'Renews by itself' : 'Renewal off'}</label>
@@ -360,6 +374,11 @@ export default function Subscriptions() {
           )
         })}
       </div>
+
+      {allPaid && <AllPayments subs={list} costs={costs} toast={toast} onClose={() => setAllPaid(false)} onChanged={load} onOpen={id => { setAllPaid(false); setPaying(id) }} />}
+      {paying && rows.some(s => s.id === paying) && (
+        <SubscriptionPayments sub={rows.find(s => s.id === paying)} costs={costs} rate={rate} toast={toast} onClose={() => setPaying(null)} onChanged={load} />
+      )}
 
       {modal && (
         <Modal title={editing ? 'Edit subscription' : 'Add subscription'} subtitle={editing ? modal.name : ''} onClose={() => setModal(null)} width={680} noBackdropClose stickyHead tint

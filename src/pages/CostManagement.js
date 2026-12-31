@@ -12,6 +12,7 @@ import { adjustStock, announceStock } from '../lib/stock'
 import { cleanSplit } from '../lib/stockLocations'
 import { AD_CATS, PLATFORMS, PAY_METHODS, topupInfo, rateText } from '../lib/adLedger'
 import { useUsdRate, validRate } from '../lib/fx'
+import { periodsOf, periodPaidOn } from '../lib/subscriptions'
 
 // Open Ads & Campaigns on one top-up
 function viewInAds(id) {
@@ -87,6 +88,7 @@ export default function CostManagement() {
   const [filterMonth, setFilterMonth] = useState('all')
   const [sortBy, setSortBy] = useState('recent')
   const [products, setProducts] = useState([])
+  const [subs, setSubs] = useState([])   // Subscriptions, for the Software costs that paid for them
   const [gaModal, setGaModal] = useState(false)
   const [gaRows, setGaRows] = useState([{ ...EMPTY_GA_ROW }])
   const [gaForm, setGaForm] = useState({ category: 'Giveaway', description: '', expense_date: localToday() })
@@ -94,7 +96,10 @@ export default function CostManagement() {
   const slip = useSlipScan()
   const [slipOver, setSlipOver] = useState(false)   // a file is being dragged over the slip box
 
-  useEffect(() => { load(); loadProducts() }, [])
+  useEffect(() => {
+    load(); loadProducts()
+    supabase.from('subscriptions').select('*').order('name').then(({ data }) => setSubs(data || []))
+  }, [])
 
   async function load() {
     setLoading(true)
@@ -172,6 +177,12 @@ export default function CostManagement() {
       usd_credited: form.usd_credited === '' ? null : parseFloat(parseFloat(form.usd_credited).toFixed(2)),
       ad_rate: form.usd_credited === '' && parseFloat(form.ad_rate) > 0 ? parseFloat(form.ad_rate) : null,
     } : (editItem && AD_CATS.includes(editItem.category) ? { ad_platform: null, ad_account: null, ad_payment_method: null, usd_credited: null, ad_rate: null } : {}))
+    // Which subscription it paid for. One already in the right place keeps its period.
+    const subId = form.subscription_id || null
+    if (subId !== (editItem?.subscription_id || null)) {
+      const s = subs.find(x => x.id === subId)
+      Object.assign(payload, { subscription_id: subId, subscription_period: (s && periodPaidOn(periodsOf(s), form.expense_date)?.from) || null })
+    }
     const run = pl => editItem
       ? supabase.from('expenses').update(pl).eq('id', editItem.id)
       : supabase.from('expenses').insert(pl)
@@ -350,6 +361,9 @@ export default function CostManagement() {
     { key: 'description', label: 'Description', render: r => (
       <span style={{ fontWeight: 500 }}>
         {r.description}
+        {r.subscription_id && subs.some(x => x.id === r.subscription_id) && (
+          <span style={{ display: 'block', marginTop: 3, fontSize: 11.5, fontWeight: 500, color: '#5f584d' }}>Subscription: {subs.find(x => x.id === r.subscription_id).name}</span>
+        )}
         {AD_CATS.includes(r.category) && (
           <span style={{ display: 'block', marginTop: 3, fontSize: 11.5, fontWeight: 500 }}>
             <button onClick={() => viewInAds(r.id)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 11.5, fontWeight: 700, color: '#b8740a' }}>View in Ads & Campaigns →</button>
@@ -554,6 +568,10 @@ export default function CostManagement() {
                 <Select label="Category *" value={form.category} onChange={f('category')} options={COST_CATEGORIES.map(c => ({ value: c.value, label: c.label }))} />
                 <Input label="Date" type="date" value={form.expense_date} onChange={f('expense_date')} />
               </div>
+              {subs.length > 0 && (form.category === 'Software' || form.subscription_id) && (
+                <Select label="Subscription it paid for" value={form.subscription_id || ''} onChange={f('subscription_id')} style={{ marginTop: 14 }}
+                  options={[{ value: '', label: 'None' }, ...subs.map(s => ({ value: s.id, label: s.name }))]} />
+              )}
               <div role="group" aria-label="Quick select a category" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
                 {['Meta Ads', 'Promotions', 'Sponsorship', 'Delivery', 'Packaging', 'Shipping'].map(cat => (
                   <button key={cat} type="button" className={`fk-btn${form.category === cat ? ' on' : ''}`} aria-pressed={form.category === cat} onClick={() => setForm(p => ({ ...p, category: cat }))}>

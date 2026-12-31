@@ -2433,3 +2433,8 @@ create table if not exists subscription_passwords (
 -- Some renew on the day they expire, others some days before or after it:
 -- the renew date is expires_on plus this many days
 alter table subscriptions add column if not exists renew_gap integer not null default 0 check (renew_gap between -400 and 400);
+
+-- A cost that paid for a subscription, and the first day of the period it paid for
+alter table expenses add column if not exists subscription_id uuid references subscriptions(id) on delete set null;
+alter table expenses add column if not exists subscription_period date;
+create index if not exists expenses_subscription on expenses (subscription_id) where subscription_id is not null;
