@@ -1322,8 +1322,8 @@ export default function Reconciliation() {
   const waitTabs = [['All', unreconciled.rows], ...unreconciled.groups.map(g => [g.name, g.rows]),
     ...(staleRows.length ? [[`Over ${STALE_DAYS} days`, staleRows]] : [])]
   const waitTab = (waitTabs.find(([k]) => k === waitFilter) || waitTabs[0])
-  // Longest wait first: those are the ones worth chasing
-  const waitRows = [...waitTab[1]].sort((a, b) => (a.date || 0) - (b.date || 0))
+  // Newest first. Long waits are flagged under "Needs you" and have their own tab.
+  const waitRows = [...waitTab[1]].sort((a, b) => (b.date || 0) - (a.date || 0))
   const statements = [...history].sort((a, b) => String(b.period_end || '').localeCompare(String(a.period_end || '')))
   const shownStmts = (allStmts ? statements : statements.slice(0, 5)).slice().reverse()
   const stmt = history.find(h => h.id === selStmt)
@@ -1349,7 +1349,11 @@ export default function Reconciliation() {
         .rec-out { color:#E24B4A; font-weight:700; }
         .rec-pill { font-size:11px; font-weight:700; padding:3px 9px; border-radius:99px; display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
         .rec-sel { border:1px solid #ddd; border-radius:8px; padding:6px 8px; font-size:12px; font-family:inherit; max-width:230px; background:#fff; outline:none; }
-        .rec-page { max-width:1320px; margin:0 auto; color:#0d1b2a; }
+        .rec-page { color:#0d1b2a; }
+        /* A big monitor shows the statements and the waiting list side by side */
+        @media (min-width:1800px){
+          .rec-home { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:18px; align-items:start; }
+        }
         .rec-page button:focus-visible, .rec-page input:focus-visible { outline:3px solid #0d1b2a; outline-offset:2px; }
         .rp, .rg, .rq { font-family:inherit; cursor:pointer; min-height:42px; font-size:13.5px; display:inline-flex; align-items:center; justify-content:center; gap:7px; }
         .rp { padding:0 18px; border:0; border-radius:12px; background:#FFA500; color:#0d1b2a; font-weight:600; }
@@ -1528,6 +1532,8 @@ export default function Reconciliation() {
           )}
           </>)}
 
+          <div className="rec-home">
+          <div>
           <div className="rec-row">
             {/* The next statement, and the one thing to do about it */}
             <section className="rec-hero">
@@ -1632,6 +1638,9 @@ export default function Reconciliation() {
             )}
           </section>
 
+          </div>
+
+          <div>
           {justSettled && (
             <div className="rec-bar" role="status">
               <span>{justSettled.label} settled. It stays in your books.</span>
@@ -1675,6 +1684,8 @@ export default function Reconciliation() {
             )}
             {waitRows.length > waitLimit && <button className="rg" style={{ marginTop: 12 }} onClick={() => setWaitLimit(n => n + 50)}>Show more ({waitRows.length - waitLimit})</button>}
           </section>
+          </div>
+          </div>
         </>
       ) : (
         <>
