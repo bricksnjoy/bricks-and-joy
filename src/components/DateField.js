@@ -168,6 +168,16 @@ function Picker({ type = 'date', value, onChange, min, max, className = '', onKe
     if (v && (!withDate || okDay(v.slice(0, 10)))) { send(v); setDraft(split(type, v)); if (withDate) setDay(v.slice(0, 10)) }
   }
 
+  // Something typed out in full counts at once, as in the browser's own box. If it
+  // waited until the box was left, a form that changes size with the date could
+  // move its Save button out from under the click that left the box.
+  function typing(t) {
+    setText(t)
+    const whole = (!withDate || /\d{4}/.test(t)) && (!withTime || /\d[:.]\d\d\s*([ap]\.?m\.?)?$|\d\s*[ap]\.?m\.?$/i.test(t.trim()))
+    const v = whole && read(type, t)
+    if (v && (!withDate || okDay(v.slice(0, 10)))) { send(v); setDraft(split(type, v)); if (withDate) setDay(v.slice(0, 10)) }
+  }
+
   useLayoutEffect(() => {
     if (!open) return
     const place = () => {
@@ -231,7 +241,7 @@ function Picker({ type = 'date', value, onChange, min, max, className = '', onKe
         size={type === 'date' ? 11 : type === 'time' ? 8 : 18} className={`${className} dtf k-${withDate ? 'date' : 'time'}`}
         placeholder={rest.placeholder || (type === 'time' ? 'Pick a time' : type === 'date' ? 'Pick a date' : 'Pick date and time')}
         title={rest.title || show(type, value) || undefined}
-        value={text ?? show(type, value)} onChange={e => setText(e.target.value)}
+        value={text ?? show(type, value)} onChange={e => typing(e.target.value)}
         onClick={e => { if (!open && !rest.disabled && !rest.readOnly) start(); onClick?.(e) }} onKeyDown={fieldKey}
         onBlur={e => { takeText(); onBlur?.(e) }} />
       {open && createPortal(

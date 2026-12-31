@@ -5,7 +5,7 @@ import { orderAddress } from '../lib/orderAddress'
 import { hasNumber, orderPhone, NUMBER_NEEDED } from '../lib/contactNumber'
 import { uploadImage, SLIP, savingLabel } from '../lib/uploadImage'
 import { PageHeader, Card, Button, Input, Select, SearchSelect, Table, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
-import { Plus, Trash2, AlertTriangle, Package, Upload, Eye, CreditCard, X, Edit2, RotateCcw, MessageSquare, MoreVertical, LayoutGrid, List, Instagram, Printer, Phone, MapPin, Minus, ScanBarcode, Ship, Store, Truck, UserPlus } from 'lucide-react'
+import { Plus, Trash2, AlertTriangle, Package, Upload, Eye, FileText, CreditCard, X, Edit2, RotateCcw, MessageSquare, MoreVertical, LayoutGrid, List, Instagram, Printer, Phone, MapPin, Minus, ScanBarcode, Ship, Store, Truck, UserPlus } from 'lucide-react'
 import BarcodeScanner from '../components/BarcodeScanner'
 import { FormStyles, Section, Segmented } from '../components/FormKit'
 import { SlipNote, RescanButton, useSlipScan } from '../components/SlipScan'
@@ -129,6 +129,7 @@ export default function Orders() {
   const [saving, setSaving] = useState(false)
   const [filter, setFilter] = useState(() => startView('orders', 'review'))
   const [uploadingSlip, setUploadingSlip] = useState(false)
+  const [slipOver, setSlipOver] = useState(false)   // a file is being dragged over the slip box
   const [scanning, setScanning] = useState(null)
   const [contacts, setContacts] = useState([])
   const [smsModal, setSmsModal] = useState(null)
@@ -751,8 +752,7 @@ export default function Orders() {
     setModal(false); load()
   }
 
-  async function uploadSlip(e) {
-    const file = e.target.files[0]
+  async function uploadSlip(file) {
     if (!file) return
     setUploadingSlip(true)
     const { url, before, after } = await uploadImage(file, { prefix: 'slip', preset: SLIP })
@@ -1886,64 +1886,82 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
 
       {/* ── PAYMENT MODAL ── */}
       {payModal && (
-        <Modal title={`Record payment — ${payModal.invoice_number || payModal.customer_name}`} onClose={() => setPayModal(null)} width={480}>
-          <div style={{ background: '#f8f7f4', borderRadius: 10, padding: '12px 16px', marginBottom: 16, display: 'flex', justifyContent: 'space-between' }}>
-            <div>
-              <div style={{ fontSize: 12, color: '#aaa' }}>Order total</div>
-              {/* The whole invoice — every product and charge is paid together */}
-              <div style={{ fontSize: 20, fontWeight: 800, color: '#0d1b2a' }}>MVR {invoiceTotal(payModal).toFixed(2)}</div>
-              {invoiceRows(payModal).filter(r => !isChargeLine(r)).length > 1 && (
-                <div style={{ fontSize: 11.5, color: '#aaa', marginTop: 2 }}>
-                  {invoiceRows(payModal).filter(r => !isChargeLine(r)).length} products, paid together
-                </div>
-              )}
+        <Modal title="Record payment" subtitle={[payModal.invoice_number, payModal.customer_name || 'Walk-in'].filter(Boolean).join(' · ')} onClose={() => setPayModal(null)} width={860} noBackdropClose stickyHead tint
+          footer={
+            <div className="fk-foot">
+              <span className="info">Order total <b>MVR {invoiceTotal(payModal).toFixed(2)}</b></span>
+              <button type="button" className="ghost" onClick={() => setPayModal(null)}>Cancel</button>
+              <button type="button" onClick={savePayment} disabled={saving || uploadingSlip}>{saving ? 'Saving…' : 'Save payment'}</button>
             </div>
-            <div><div style={{ fontSize: 12, color: '#aaa' }}>Customer</div><div style={{ fontSize: 14, fontWeight: 600 }}>{payModal.customer_name || 'Walk-in'}</div></div>
-          </div>
-          <FormRow>
-            <Select label="Payment status" value={payForm.payment_status} onChange={pf('payment_status')} options={[{ value: 'paid', label: '✅ Paid' },{ value: 'partial', label: '⚠️ Partial' },{ value: 'unpaid', label: '❌ Unpaid' }]} />
-            <Select label="Payment method" value={payForm.payment_method} onChange={pf('payment_method')} options={PAY_METHODS.map(m => ({ value: m, label: m }))} />
-          </FormRow>
-          {payForm.payment_status === 'paid' && (
-            <div style={{ marginBottom: 12 }}>
-              <Input label="Payment date" type="date" max={today()} value={payForm.paid_on || ''}
-                onChange={e => { const v = e.target.value; setPayForm(p => ({ ...p, paid_on: v, move_sale: !!v && v !== payModal.order_date })) }} />
-              {payForm.paid_on && payForm.paid_on !== payModal.order_date && (
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12.5, color: '#555', marginTop: 8, lineHeight: 1.5, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={!!payForm.move_sale} onChange={e => { const on = e.target.checked; setPayForm(p => ({ ...p, move_sale: on })) }} style={{ marginTop: 3 }} />
-                  <span>Count the sale on this day too, on the Dashboard and in every report. It counts on {payModal.order_date} now.</span>
+          }>
+          <div className="fk">
+          <FormStyles />
+          <SlipNote ocr={slip.ocr} onDismiss={slip.clear}
+            onUndo={() => slip.undo(before => setPayForm(p => ({ ...p, ...before })))} />
+          <div className="fk-cols side-left">
+          {/* The slip comes first: reading it fills in most of the rest */}
+          <div className="fk-col">
+            <Section title="Transfer slip">
+              {payForm.transfer_slip_url ? (
+                <>
+                  <div className="fk-photo" style={{ aspectRatio: 'auto', minHeight: 110, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <a href={payForm.transfer_slip_url} target="_blank" rel="noreferrer" title="Open the slip" style={{ color: 'inherit', textDecoration: 'none', display: 'block' }}>
+                      {payForm.transfer_slip_url.match(/\.pdf$/i)
+                        ? <span className="fk-note" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}><FileText size={26} />PDF slip attached</span>
+                        : <img src={payForm.transfer_slip_url} alt="Transfer slip" style={{ maxHeight: 260 }} />}
+                    </a>
+                    <button type="button" className="x" aria-label="Remove slip" title="Remove slip" onClick={() => setPayForm(p => ({ ...p, transfer_slip_url: '' }))}><X size={14} /></button>
+                  </div>
+                  {!payForm.transfer_slip_url.match(/\.pdf$/i) && (
+                    <div style={{ marginTop: 10 }}><RescanButton busy={slip.ocr?.busy} onClick={() => scanCustomerSlip(payForm.transfer_slip_url)} /></div>
+                  )}
+                </>
+              ) : (
+                <label className={`fk-drop${slipOver ? ' over' : ''}`} style={{ minHeight: 170 }}
+                  onDragOver={e => { e.preventDefault(); setSlipOver(true) }} onDragLeave={() => setSlipOver(false)}
+                  onDrop={e => { e.preventDefault(); setSlipOver(false); if (!uploadingSlip) uploadSlip(Array.from(e.dataTransfer.files).find(x => /^image\/|\/pdf$/.test(x.type))) }}>
+                  <Upload size={26} color="#8a5600" aria-hidden="true" />
+                  <span style={{ fontWeight: 600, color: '#0d1b2a' }}>{uploadingSlip ? 'Uploading…' : 'Attach the slip'}</span>
+                  <span className="fk-note">Drop it here or click to choose. Photo or PDF.</span>
+                  <input type="file" accept="image/*,.pdf" onChange={e => { uploadSlip(e.target.files[0]); e.target.value = '' }} disabled={uploadingSlip} />
                 </label>
               )}
-            </div>
-          )}
-          <Input label="Transfer reference / note" value={payForm.transfer_reference} onChange={pf('transfer_reference')} placeholder="e.g. TXN123456" style={{ marginBottom: 12 }} />
-          <div style={{ marginBottom: 16 }}>
-            <SlipNote ocr={slip.ocr} onDismiss={slip.clear}
-              onUndo={() => slip.undo(before => setPayForm(p => ({ ...p, ...before })))} />
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6, flexWrap: 'wrap' }}>
-              <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px' }}>Attach transfer slip</label>
-              {payForm.transfer_slip_url && !payForm.transfer_slip_url.match(/\.pdf$/i) && (
-                <RescanButton busy={slip.ocr?.busy} onClick={() => scanCustomerSlip(payForm.transfer_slip_url)} />
-              )}
-            </div>
-            {payForm.transfer_slip_url ? (
-              <div style={{ position: 'relative', display: 'inline-block' }}>
-                {payForm.transfer_slip_url.match(/\.pdf$/i)
-                  ? <div style={{ padding: '10px 14px', background: '#f0f0f0', borderRadius: 8, fontSize: 13 }}>📎 PDF slip attached</div>
-                  : <img src={payForm.transfer_slip_url} alt="slip" style={{ maxHeight: 150, maxWidth: '100%', borderRadius: 8, border: '1px solid #eee', display: 'block', objectFit: 'contain' }} />
-                }
-                <button onClick={() => setPayForm(p => ({ ...p, transfer_slip_url: '' }))} style={{ position: 'absolute', top: -6, right: -6, background: '#c62828', border: 'none', borderRadius: '50%', width: 20, height: 20, cursor: 'pointer', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={11} /></button>
-              </div>
-            ) : (
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', background: '#f0f0f0', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 500, color: '#555' }}>
-                <Upload size={14} /> {uploadingSlip ? 'Uploading…' : 'Upload slip (photo/PDF)'}
-                <input type="file" accept="image/*,.pdf" onChange={uploadSlip} style={{ display: 'none' }} disabled={uploadingSlip} />
-              </label>
-            )}
+              <div className="fk-note" style={{ marginTop: 10 }}>A photo of the slip fills in the status, date and reference for you.</div>
+            </Section>
           </div>
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <Button variant="ghost" onClick={() => setPayModal(null)}>Cancel</Button>
-            <Button onClick={savePayment} disabled={saving}>{saving ? 'Saving…' : 'Save payment'}</Button>
+
+          <div className="fk-col">
+            <Section title="Payment">
+              <div className="fk-stats" style={{ margin: '0 0 16px' }}>
+                {/* The whole invoice — every product and charge is paid together */}
+                <div>Order total<b>MVR {invoiceTotal(payModal).toFixed(2)}</b>
+                  {invoiceRows(payModal).filter(r => !isChargeLine(r)).length > 1 && <span className="fk-note">{invoiceRows(payModal).filter(r => !isChargeLine(r)).length} products, paid together</span>}
+                </div>
+              </div>
+              <div style={{ fontSize: 13, fontWeight: 500, color: '#4a443b', marginBottom: 5 }}>Payment status</div>
+              <Segmented fill label="Payment status" value={payForm.payment_status} onChange={k => setPayForm(p => ({ ...p, payment_status: k }))} options={[['paid', 'Paid'], ['partial', 'Partial'], ['unpaid', 'Unpaid']]} />
+              <div className="fk-grid" style={{ marginTop: 16 }}>
+                <Select label="Payment method" value={payForm.payment_method} onChange={pf('payment_method')} options={PAY_METHODS.map(m => ({ value: m, label: m }))} />
+                {payForm.payment_status === 'paid' && (
+                  <Input label="Payment date" type="date" max={today()} value={payForm.paid_on || ''}
+                    onChange={e => { const v = e.target.value; setPayForm(p => ({ ...p, paid_on: v, move_sale: !!v && v !== payModal.order_date })) }} />
+                )}
+              </div>
+              {/* Always the same height, so Save stays put when the date changes */}
+              {payForm.payment_status === 'paid' && (
+                <div style={{ marginTop: 14, minHeight: 64, display: 'flex', alignItems: 'center' }}>
+                  {payForm.paid_on && payForm.paid_on !== payModal.order_date ? (
+                    <label className="fk-switch">
+                      <input type="checkbox" checked={!!payForm.move_sale} onChange={e => { const on = e.target.checked; setPayForm(p => ({ ...p, move_sale: on })) }} />
+                      <span>Count the sale on this day too, on the Dashboard and in every report. It counts on {payModal.order_date} now.</span>
+                    </label>
+                  ) : <div className="fk-note">The sale counts on {payModal.order_date}, on the Dashboard and in every report.</div>}
+                </div>
+              )}
+              <Input label="Transfer reference / note" value={payForm.transfer_reference} onChange={pf('transfer_reference')} placeholder="e.g. TXN123456" style={{ marginTop: 16 }} />
+            </Section>
+          </div>
+          </div>
           </div>
         </Modal>
       )}
