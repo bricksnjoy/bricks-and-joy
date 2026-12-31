@@ -50,7 +50,9 @@ function cleanInfo(v) {
   return out
 }
 
-export default function AuditPack() {
+// Also a tab of Financial Reports, which passes `onChecklist`: that page is then
+// already open, so what is fixed there is a tab away rather than a page away.
+export default function AuditPack({ onChecklist }) {
   const today = useMemo(() => localToday(), [])
   const [data, setData] = useState(null)
   const [suppliers, setSuppliers] = useState([])
@@ -154,7 +156,18 @@ export default function AuditPack() {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   const subtitle = 'Year-end financial statements and the schedules behind them, ready for your auditor.'
-  if (loading || !pack) return <div><PageHeader title="Audit Pack" subtitle={subtitle} /><Spinner /></div>
+  const header = action => onChecklist
+    ? (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: NAVY }}>Audit Pack</h2>
+          <div style={{ fontSize: 12.5, color: '#6b6458', marginTop: 2 }}>{subtitle}</div>
+        </div>
+        {action}
+      </div>
+    )
+    : <PageHeader title="Audit Pack" subtitle={subtitle} action={action} />
+  if (loading || !pack) return <div>{header()}<Spinner /></div>
 
   const c = pack.cur, p = pack.prev
   const y1 = String(pack.year), y0 = p ? String(pack.year - 1) : null
@@ -171,16 +184,12 @@ export default function AuditPack() {
     <div className="ap">
       <style>{CSS}</style>
       <Toasts toasts={toast.toasts} />
-      <PageHeader
-        title="Audit Pack"
-        subtitle={subtitle}
-        action={
+      {header(
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Button variant="ghost" onClick={downloadExcel}><Download size={14} /> Excel schedules</Button>
             <Button onClick={downloadPdf} disabled={making}><FileDown size={14} /> {making ? 'Making PDF…' : 'Download PDF'}</Button>
           </div>
-        }
-      />
+      )}
 
       {loadError && (
         <div className="ap-alert" role="alert">
@@ -246,7 +255,7 @@ export default function AuditPack() {
                   <div>
                     <div className="ap-check-title">{x.title}</div>
                     <div className="ap-check-detail">{x.detail}</div>
-                    {!x.ok && x.page && <button className="ap-link" onClick={() => go(x.page)}>Open <ChevronRight size={12} /></button>}
+                    {!x.ok && x.page && <button className="ap-link" onClick={() => (onChecklist && x.page === 'profit-loss' ? onChecklist() : go(x.page))}>Open <ChevronRight size={12} /></button>}
                   </div>
                 </li>
               ))}

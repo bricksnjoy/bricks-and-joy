@@ -3,10 +3,11 @@ import { supabase } from '../lib/supabase'
 import { startView } from '../lib/openPage'
 import { printHtml } from '../lib/printWindow'
 import { PageHeader, Card, Spinner } from '../components/UI'
+import AuditPack from './AuditPack'
 import { FinancialBusiness } from '../components/BusinessSections'
 import { exportBusinessSummary } from '../lib/business'
 import { downloadMiraSchedule2, getMiraTin } from '../lib/miraSchedule2'
-import { FileText, BookOpen, Calendar, Download, TrendingUp, Receipt, CheckCircle, AlertTriangle, Info, Table2, ListChecks, ArrowRight, ChevronDown } from 'lucide-react'
+import { FileText, BookOpen, Calendar, Download, TrendingUp, Receipt, CheckCircle, AlertTriangle, Info, Table2, ListChecks, ClipboardCheck, ArrowRight, ChevronDown } from 'lucide-react'
 import { toLocalISO } from '../lib/dates'
 import { netOf, discountOf, isRevenue, costOfRow } from '../lib/money'
 import { buildStatements, priorMonth, CASH_LINES } from '../lib/statements'
@@ -600,7 +601,7 @@ export default function Accounting() {
       <PageHeader
         title="Accounting"
         subtitle="Income statement, journal, monthly reports & downloadable documents"
-        action={
+        action={activeTab !== 'audit' &&   /* the pack has its own year, and is always in rufiyaa */
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             <select value={periodFilter} onChange={e => setPeriodFilter(e.target.value)}
               style={{ padding: '7px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', cursor: 'pointer' }}>
@@ -634,7 +635,7 @@ export default function Accounting() {
 
       {/* Tabs */}
       <div className="acc-tabs">
-        {[['income', 'Income Statement', FileText], ['gst', 'GST / Tax', Receipt], ['balance', 'Balance Sheet', BookOpen], ['cashflow', 'Cash Flow', TrendingUp], ['sheet', 'Business Sheet', Table2], ['transactions', 'Transactions', Calendar], ['monthly', 'Monthly Reports', Calendar], ['journal', 'Journal', BookOpen], ['download', 'Download Documents', Download], ['checks', 'Books checklist', ListChecks]].map(([id, label, Icon]) => (
+        {[['income', 'Income Statement', FileText], ['gst', 'GST / Tax', Receipt], ['balance', 'Balance Sheet', BookOpen], ['cashflow', 'Cash Flow', TrendingUp], ['sheet', 'Business Sheet', Table2], ['transactions', 'Transactions', Calendar], ['monthly', 'Monthly Reports', Calendar], ['journal', 'Journal', BookOpen], ['download', 'Download Documents', Download], ['checks', 'Books checklist', ListChecks], ['audit', 'Audit Pack', ClipboardCheck]].map(([id, label, Icon]) => (
           <button key={id} className="acc-tab" onClick={() => setActiveTab(id)}
             style={{ background: activeTab === id ? '#fff' : 'transparent', color: activeTab === id ? '#0d1b2a' : '#888', boxShadow: activeTab === id ? '0 1px 4px rgba(0,0,0,0.1)' : 'none', fontWeight: activeTab === id ? 700 : 500 }}>
             <Icon size={14} /> {label}
@@ -644,6 +645,9 @@ export default function Accounting() {
           </button>
         ))}
       </div>
+
+      {/* ── AUDIT PACK ── */}
+      {activeTab === 'audit' && <AuditPack onChecklist={() => setActiveTab('checks')} />}
 
       {/* ── GST / TAX ── */}
       {activeTab === 'gst' && (() => {

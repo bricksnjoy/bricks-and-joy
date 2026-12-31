@@ -289,7 +289,7 @@ const GUIDES = [
     title: 'Audit Pack',
     desc: 'Year-end financial statements and schedules to hand to your auditor.',
     steps: [
-      { text: 'Open Audit Pack (under Accounting) and pick the year. The statements are cut off at 31 December, with last year alongside.' },
+      { text: 'Open Audit Pack (under Accounting, or the last tab in Financial Reports) and pick the year. The statements are cut off at 31 December, with last year alongside.' },
       { text: 'Work through "Before you send it": reconcile the bank to 31 December, lock the year, give every toy a cost and every cost a kind.' },
       { text: 'Tap "Edit" under "On the cover" once to add the owner\'s name, registration number and TIN. They are saved for everyone.' },
       { text: '"Download PDF" gives the financial statements: cover, approval page to sign, the statement of financial position, comprehensive income, changes in equity, cash flows, and notes.' },
