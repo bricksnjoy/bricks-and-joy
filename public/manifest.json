@@ -1,24 +1,15 @@
 {
-  "short_name": "BJ Backoffice",
-  "name": "BJ Backoffice",
-  "description": "Toy company inventory, orders, customers and financials",
-  "start_url": "/backoffice",
+  "id": "/",
+  "short_name": "Bricks & Joy",
+  "name": "Bricks & Joy",
+  "description": "Toys, building sets & gifts that spark joy, delivered across the Maldives.",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "theme_color": "#1a1a2e",
-  "background_color": "#f8f7f4",
-  "orientation": "any",
+  "background_color": "#f5f8ff",
   "icons": [
-    {
-      "src": "bo-icon-192.png?v=3",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "bo-icon-512.png?v=3",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    }
+    { "src": "icon-192.png?v=3", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png?v=3", "sizes": "512x512", "type": "image/png", "purpose": "any" }
   ]
 }

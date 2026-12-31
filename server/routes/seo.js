@@ -251,6 +251,7 @@ async function render(req, file) {
   if (url === '/backoffice' || url.startsWith('/backoffice/')) {
     return setMeta(setTitle(html, 'BJ Backoffice'), 'name', 'apple-mobile-web-app-title', 'BJ Backoffice')
       .replace(/\/((?:favicon|icon)-\d+\.png)/g, '/bo-$1')
+      .replace(/\/manifest\.json(?:\?v=\d+)?/, '/bo-manifest.json')   // saved to a home screen, each opens itself
   }
 
   const s = await readSettings()
