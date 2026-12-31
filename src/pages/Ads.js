@@ -734,7 +734,7 @@ export default function Ads() {
               <tbody>
                 {form.months.map(m => (
                   <tr key={m.key}>
-                    <td><input type="month" value={m.month} onChange={e => setMonth(m.key, { month: e.target.value })} style={{ minWidth: 130 }} /></td>
+                    <td><DateField type="month" aria-label="Month" value={m.month} onChange={e => setMonth(m.key, { month: e.target.value })} style={{ minWidth: 130 }} /></td>
                     <td><input type="number" min="0" step="0.01" value={m.usd_spent} placeholder="0.00" onChange={e => setMonth(m.key, { usd_spent: e.target.value })} /></td>
                     {MONTH_FIELDS.map(f => <td key={f.key}><input type="number" min="0" step="1" value={m[f.key]} placeholder="0" onChange={e => setMonth(m.key, { [f.key]: e.target.value })} /></td>)}
                     <td><button className="icon-btn danger" title="Remove this month" onClick={() => setForm(f => ({ ...f, months: f.months.filter(x => x.key !== m.key) }))}><X size={13} /></button></td>

@@ -15,6 +15,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react'
 import * as XLSX from 'xlsx'
+import DateField from '../components/DateField'
 import {
   Download, Search, AlertTriangle, RefreshCw, Check, Settings2, ShoppingCart, DollarSign, Tag, Clock,
   Package, X, Plus, Trash2, Info, Undo2, BellOff, Truck, ChevronRight, Layers, Calculator, TrendingUp,
@@ -963,7 +964,7 @@ function RoutineModal({ draft, setDraft, saving, onClose, onSave }) {
           {draft.everyMonths > 1 && (
             <label className="rp-field">
               <span>Starting with</span>
-              <input type="month" value={draft.anchor} onChange={e => set({ anchor: e.target.value })} />
+              <DateField type="month" value={draft.anchor} onChange={e => set({ anchor: e.target.value })} />
             </label>
           )}
         </div>
