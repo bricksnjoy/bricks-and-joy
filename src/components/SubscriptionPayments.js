@@ -6,7 +6,7 @@ import { blockedByLock } from '../lib/periodLock'
 import { uploadImages, SLIP } from '../lib/uploadImage'
 import { validRate } from '../lib/fx'
 import { AD_CATS } from '../lib/adLedger'
-import { periodsOf, periodPaidOn, periodOfCost } from '../lib/subscriptions'
+import { periodsOf, periodPaidOn, periodsOfCost, periodName } from '../lib/subscriptions'
 import { Input, Modal } from './UI'
 import { FormStyles, Section, Segmented } from './FormKit'
 import { Plus, Link2, Unlink, Pencil, Paperclip, FileText, X, Landmark, Wallet } from 'lucide-react'
@@ -20,6 +20,15 @@ const two = n => num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maxi
 const day = d => String(d || '').slice(0, 10)
 const nice = d => new Date(day(d) + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 const span = p => `${nice(p.from)} to ${nice(p.to)}`
+// "19 Oct to 18 Nov 2026" for the buttons, where there is little room
+const short = p => `${nice(p.from).replace(` ${p.to.slice(0, 4)}`, '')} to ${nice(p.to)}`
+// Periods next to each other read as one stretch
+const spanAll = (list, months) => {
+  const l = [...list].sort((a, b) => a.from.localeCompare(b.from))
+  const joined = l.every((p, i) => !i || Date.parse(p.from) - Date.parse(l[i - 1].to) === 864e5)
+  return joined ? span({ from: l[0].from, to: l[l.length - 1].to }) : `${l.length} ${unit(months, l.length)}: ${l.map(short).join(', ')}`
+}
+const unit = (months, n) => (months === 1 || months === 12 ? periodName(months) : 'period') + (n === 1 ? '' : 's')
 const isPic = f => (f.type || '').startsWith('image/')
 const slipsOf = c => (Array.isArray(c.slips) ? c.slips : [])
 
@@ -36,6 +45,7 @@ const Styles = () => <style>{`
   .sp-file img { width:100%; height:100%; object-fit:cover; }
   .sp-file button { position:absolute; right:2px; top:2px; width:24px; height:24px; padding:0; border:0; border-radius:50%; background:rgba(13,27,42,.75); color:#fff; cursor:pointer; display:flex; align-items:center; justify-content:center; }
   .sp-files.big .sp-file { width:84px; height:84px; }
+  .sp-covers { display:flex; flex-wrap:wrap; gap:8px; }
   .sp-pick { display:flex; align-items:center; gap:12px; padding:10px 4px; border-top:1px solid #f1ece2; cursor:pointer; }
   .sp-pick input { width:20px; height:20px; flex-shrink:0; accent-color:#1D9E75; cursor:pointer; }
 `}</style>
@@ -56,6 +66,28 @@ function Files({ list, onRemove, big }) {
   )
 }
 
+// Which months one payment was for. More than one when they were paid together.
+function Covers({ sub, periods, normal, value, onChange, paidBy }) {
+  const [all, setAll] = useState(false)
+  const near = new Set(normal.slice(0, 12).map(p => p.from))
+  const list = all ? periods : periods.filter(p => near.has(p.from) || value.includes(p.from))
+  return (
+    <Section title={`Which ${unit(sub.months, 2)} did it pay for?`}>
+      <div className="fk-note" style={{ marginBottom: 10 }}>Paid together? Choose all of them. The money is counted once.</div>
+      <div className="sp-covers" role="group" aria-label="What it paid for">
+        {list.map(p => {
+          const on = value.includes(p.from)
+          return (
+            <button key={p.from} type="button" className={`fk-btn${on ? ' on' : ''}`} aria-pressed={on} data-cover={p.from}
+              onClick={() => onChange(on ? value.filter(d => d !== p.from) : [...value, p.from])}>{short(p)}{!on && paidBy(p) ? ' · paid' : ''}</button>
+          )
+        })}
+        {!all && list.length < periods.length && <button type="button" className="fk-btn" onClick={() => setAll(true)}>Show more</button>}
+      </div>
+    </Section>
+  )
+}
+
 export default function SubscriptionPayments({ sub, costs, rate, toast, onClose, onChanged }) {
   const today = localToday()
   const [form, setForm] = useState(null)      // a payment being added or changed
@@ -69,24 +101,34 @@ export default function SubscriptionPayments({ sub, costs, rate, toast, onClose,
 
   const periods = useMemo(() => periodsOf(sub, today), [sub, today])
   const mine = useMemo(() => costs.filter(c => c.subscription_id === sub.id).sort((a, b) => day(b.expense_date).localeCompare(day(a.expense_date))), [costs, sub.id])
-  const inPeriod = p => mine.filter(c => periodOfCost(periods, c) === p)
-  const loose = mine.filter(c => !periodOfCost(periods, c))
+  const every = useMemo(() => periodsOf(sub, today, 12), [sub, today])   // with the ones ahead, for paying early
+  const inPeriod = p => mine.filter(c => periodsOfCost(every, c).some(x => x.from === p.from))
+  const loose = mine.filter(c => !periodsOfCost(every, c).length)
   const total = mine.reduce((t, c) => t + num(c.amount), 0)
   const unpaid = num(sub.price) > 0 ? periods.filter(p => p.from <= today && !inPeriod(p).length).length : 0
-  const shown = all ? periods : periods.slice(0, 12)
+  // The ones ahead are only listed once something has paid for them
+  const listed = every.filter(p => periods.some(x => x.from === p.from) || inPeriod(p).length)
+  const shown = all ? listed : listed.slice(0, 12)
 
   // ── Adding or changing one ─────────────────────────────────────────────
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
   function openAdd(period) {
     setTried(false)
-    setForm({ period, amount: num(sub.price) ? String(+num(sub.price)) : '', currency: sub.currency, mvr: '', expense_date: period.from < today ? period.from : today, paid_from: 'bank', reference: '', slips: [] })
+    setForm({ covers: [period.from], amount: num(sub.price) ? String(+num(sub.price)) : '', currency: sub.currency, mvr: '', expense_date: period.from < today ? period.from : today, paid_from: 'bank', reference: '', slips: [] })
   }
   function openEdit(c) {
     const usd = c.currency === 'USD' && num(c.usd_amount) > 0
     setTried(false)
-    setForm({ cost: c, amount: String(+num(usd ? c.usd_amount : c.amount)), currency: usd ? 'USD' : 'MVR', mvr: usd ? String(num(c.amount)) : '',
+    setForm({ cost: c, covers: periodsOfCost(every, c).map(p => p.from), amount: String(+num(usd ? c.usd_amount : c.amount)), currency: usd ? 'USD' : 'MVR', mvr: usd ? String(num(c.amount)) : '',
       expense_date: day(c.expense_date), paid_from: c.paid_from || 'bank', reference: c.reference || '', slips: slipsOf(c) })
   }
+  // Two months together cost twice the price, unless another amount was typed
+  const setCovers = covers => setForm(f => {
+    const usual = n => String(+(num(sub.price) * n).toFixed(2))
+    const same = !f.cost && num(sub.price) > 0 && f.currency === sub.currency && f.covers.length && f.amount === usual(f.covers.length)
+    return { ...f, covers, ...(same && covers.length ? { amount: usual(covers.length), mvr: '' } : {}) }
+  })
+  const link = covers => { const l = [...covers].sort(); return { subscription_period: l[0] || null, subscription_also: l.slice(1) } }
   const startRate = validRate(rate) || 15.42
   const mvrOf = f => +(f.currency === 'USD' ? (num(f.mvr) || num(f.amount) * startRate) : num(f.amount)).toFixed(2)
 
@@ -105,6 +147,7 @@ export default function SubscriptionPayments({ sub, costs, rate, toast, onClose,
   async function save() {
     setTried(true)
     if (!(num(form.amount) > 0) || !form.expense_date) { toast.error('Fill in the amount and the date'); return }
+    if (!form.covers.length && !(form.cost && !periodsOfCost(every, form.cost).length)) { toast.error(`Choose at least one ${unit(sub.months, 1)}`); return }
     const usd = form.currency === 'USD', amount = mvrOf(form), old = form.cost
     const money = {
       amount, currency: form.currency, usd_amount: usd ? +num(form.amount).toFixed(2) : null, fx_rate: usd ? +(amount / num(form.amount)).toFixed(4) : null,
@@ -118,10 +161,10 @@ export default function SubscriptionPayments({ sub, costs, rate, toast, onClose,
       if (twin && !window.confirm(`Cost Management already has “${twin.description}” for MVR ${two(twin.amount)} on ${nice(twin.expense_date)}. If it is the same payment, press Cancel and use “Connect a cost”, so it isn’t counted twice.\n\nSave a new cost anyway?`)) return
     }
     setBusy(true)
-    const row = { ...(moved ? money : {}), reference: form.reference.trim() || null, slips: form.slips }
+    const row = { ...(moved ? money : {}), reference: form.reference.trim() || null, slips: form.slips, ...(form.covers.length ? link(form.covers) : {}) }
     const { error } = old
       ? await supabase.from('expenses').update(row).eq('id', old.id)
-      : await supabase.from('expenses').insert({ ...row, category: 'Software', description: `${sub.name} (${span(form.period)})`, subscription_id: sub.id, subscription_period: form.period.from })
+      : await supabase.from('expenses').insert({ ...row, category: 'Software', description: `${sub.name} (${spanAll(every.filter(p => form.covers.includes(p.from)), sub.months)})`.slice(0, 300), subscription_id: sub.id })
     setBusy(false)
     if (error) { toast.error('Not saved: ' + error.message); return }
     logAudit(old ? 'update' : 'create', 'expense', `Software · ${old ? old.description : sub.name}`, { amount, expense_date: form.expense_date, paid_from: form.paid_from })
@@ -140,7 +183,7 @@ export default function SubscriptionPayments({ sub, costs, rate, toast, onClose,
     setSearch('')
     // Connecting everything at once: the ones with its name are ticked already
     setTicked(new Set(period ? [] : free.filter(c => c.category === 'Software' && looksLike(c)).map(c => c.id)))
-    setPicking({ period })
+    setPicking({ period, covers: period ? [period.from] : [] })
   }
   const tick = id => setTicked(t => { const n = new Set(t); if (n.has(id)) n.delete(id); else n.add(id); return n })
 
@@ -149,8 +192,8 @@ export default function SubscriptionPayments({ sub, costs, rate, toast, onClose,
     setBusy(true)
     let done = 0, failed = null
     for (const c of picked) {
-      const p = picking.period || periodPaidOn(periods, day(c.expense_date))
-      const { error } = await supabase.from('expenses').update({ subscription_id: sub.id, subscription_period: p?.from || null }).eq('id', c.id)
+      const at = picking.period ? picking.covers : [periodPaidOn(periods, day(c.expense_date))?.from].filter(Boolean)
+      const { error } = await supabase.from('expenses').update({ subscription_id: sub.id, ...link(at) }).eq('id', c.id)
       if (error) { failed = error; break }
       done++
     }
@@ -162,27 +205,38 @@ export default function SubscriptionPayments({ sub, costs, rate, toast, onClose,
   }
   async function disconnect(c) {
     if (!window.confirm(`Disconnect “${c.description}”? It stays in Cost Management.`)) return
-    const { error } = await supabase.from('expenses').update({ subscription_id: null, subscription_period: null }).eq('id', c.id)
+    const { error } = await supabase.from('expenses').update({ subscription_id: null, ...link([]) }).eq('id', c.id)
     if (error) { toast.error('Not disconnected: ' + error.message); return }
     logAudit('update', 'subscription', `${sub.name} — a cost disconnected`)
     toast.success('Disconnected'); onChanged()
   }
 
+  // "3 months together, about MVR 51.33 each"
+  const together = c => { const n = periodsOfCost(every, c).length; return n > 1 ? `${n} ${unit(sub.months, n)} together, about MVR ${two(num(c.amount) / n)} each` : '' }
+  // A payment for several is shown in full at the newest, and in one line at the others
+  const isMain = (c, p) => periodsOfCost(every, c)[0]?.from === p.from
+  const Also = c => (
+    <div key={c.id} className="sp-pay">
+      <div className="main"><span className="fk-good">Paid together</span><div className="fk-note">In the MVR {two(c.amount)} payment of {nice(c.expense_date)}</div></div>
+      <button type="button" className="fk-btn" onClick={() => openEdit(c)}><Pencil size={14} /> Edit</button>
+    </div>
+  )
   const Pay = c => (
     <div key={c.id} className="sp-pay">
       <div className="main">
         <span className="amt">MVR {two(c.amount)}</span>{c.currency === 'USD' && num(c.usd_amount) > 0 && <span className="fk-note"> · ${two(c.usd_amount)}</span>}
         <div className="fk-note">{nice(c.expense_date)} · {c.paid_from === 'cash' ? 'Cash' : 'Bank'}{c.category !== 'Software' && ` · ${c.category}`}{slipsOf(c).length ? '' : ' · no invoice yet'}</div>
+        {together(c) && <div className="fk-note"><span className="fk-count">{together(c)}</span></div>}
       </div>
       <Files list={slipsOf(c)} />
-      <button type="button" className="fk-btn" onClick={() => openEdit(c)}><Pencil size={14} /> {slipsOf(c).length ? 'Edit' : 'Add invoice'}</button>
+      <button type="button" className="fk-btn" onClick={() => openEdit(c)}><Pencil size={14} /> Edit</button>
       <button type="button" className="fk-icon" onClick={() => disconnect(c)} aria-label={`Disconnect ${c.description}`} title="Disconnect"><Unlink size={15} /></button>
     </div>
   )
 
   const back = () => { setForm(null); setPicking(null) }
   return (
-    <Modal title={form ? (form.cost ? 'Edit payment' : 'Add payment') : picking ? 'Connect costs' : 'Payments'} subtitle={form?.period || picking?.period ? `${sub.name} · ${span(form?.period || picking.period)}` : sub.name}
+    <Modal title={form ? (form.cost ? 'Edit payment' : 'Add payment') : picking ? 'Connect costs' : 'Payments'} subtitle={sub.name}
       onClose={form || picking ? back : onClose} width={720} noBackdropClose stickyHead tint
       footer={form ? (
         <div className="fk-foot">
@@ -194,13 +248,14 @@ export default function SubscriptionPayments({ sub, costs, rate, toast, onClose,
         <div className="fk-foot">
           <span className="info">{ticked.size ? <><b>{ticked.size}</b> chosen, MVR {two(free.filter(c => ticked.has(c.id)).reduce((t, c) => t + num(c.amount), 0))}</> : 'Tick the ones that paid for it'}</span>
           <button className="ghost" onClick={back}>Back</button>
-          <button onClick={connect} disabled={busy || !ticked.size}>{busy ? 'Connecting…' : 'Connect'}</button>
+          <button onClick={connect} disabled={busy || !ticked.size || (picking.period && !picking.covers.length)}>{busy ? 'Connecting…' : 'Connect'}</button>
         </div>
       ) : null}>
       <div className="fk">
         <FormStyles /><Styles />
         {form ? (
           <div className="fk-col">
+            <Covers sub={sub} periods={every} normal={periods} value={form.covers} onChange={setCovers} paidBy={p => inPeriod(p).some(c => c.id !== form.cost?.id)} />
             <Section title="Invoice from them">
               <Files list={form.slips} big onRemove={i => setForm(f => ({ ...f, slips: f.slips.filter((_, j) => j !== i) }))} />
               <label className="fk-drop" style={{ minHeight: 84, marginTop: form.slips.length ? 10 : 0 }} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); attach(e.dataTransfer.files) }}>
@@ -225,9 +280,11 @@ export default function SubscriptionPayments({ sub, costs, rate, toast, onClose,
             </Section>
           </div>
         ) : picking ? (
+          <div className="fk-col">
+          {picking.period && <Covers sub={sub} periods={every} normal={periods} value={picking.covers} onChange={covers => setPicking(x => ({ ...x, covers }))} paidBy={p => inPeriod(p).length > 0} />}
           <Section title={q ? 'Found in all costs' : 'Software costs not connected yet'}>
             <Input label="Search all costs" value={search} onChange={e => setSearch(e.target.value)} placeholder="Name, amount or reference" />
-            {!picking.period && <div className="fk-note" style={{ marginTop: 10 }}>Each one goes to the period it was paid in. Only the connection is saved; the cost itself doesn’t change.</div>}
+            {!picking.period && <div className="fk-note" style={{ marginTop: 10 }}>Each one goes to the period it was paid in. If one paid for several together, press Edit on it afterwards and choose them. The cost itself doesn’t change.</div>}
             <div style={{ marginTop: 10 }}>
               {choices.slice(0, 100).map(c => (
                 <label key={c.id} className="sp-pick">
@@ -240,6 +297,7 @@ export default function SubscriptionPayments({ sub, costs, rate, toast, onClose,
               {choices.length > 100 && <div className="fk-note" style={{ paddingTop: 10 }}>Showing the newest 100. Search to find older ones.</div>}
             </div>
           </Section>
+          </div>
         ) : (
           <div className="fk-col">
             <Section title={`MVR ${two(total)} spent so far`} action={<button type="button" className="fk-btn" onClick={() => openPick(null)}><Link2 size={15} /> Connect costs</button>}>
@@ -256,11 +314,11 @@ export default function SubscriptionPayments({ sub, costs, rate, toast, onClose,
                       <button type="button" className="fk-btn" onClick={() => openAdd(p)}><Plus size={15} /> {paid.length ? 'Add another' : 'Add payment'}</button>
                       {!paid.length && <button type="button" className="fk-btn" onClick={() => openPick(p)}><Link2 size={15} /> Connect a cost</button>}
                     </div>
-                    {paid.map(Pay)}
+                    {paid.map(c => (isMain(c, p) ? Pay(c) : Also(c)))}
                   </div>
                 )
               })}
-              {periods.length > shown.length && <button type="button" className="fk-btn" style={{ marginTop: 10 }} onClick={() => setAll(true)}>Show all {periods.length}</button>}
+              {listed.length > shown.length && <button type="button" className="fk-btn" style={{ marginTop: 10 }} onClick={() => setAll(true)}>Show all {listed.length}</button>}
             </Section>
             {loose.length > 0 && <Section title="Outside these dates"><div className="fk-note">Paid before the start date, or after it ended.</div>{loose.map(Pay)}</Section>}
           </div>
@@ -289,7 +347,7 @@ export function AllPayments({ subs, costs, toast, onClose, onChanged, onOpen }) 
     const s = subs.find(x => x.id === id)
     if (!s) return
     setBusy(c.id)
-    const { error } = await supabase.from('expenses').update({ subscription_id: id, subscription_period: periodPaidOn(periodsOf(s), day(c.expense_date))?.from || null }).eq('id', c.id)
+    const { error } = await supabase.from('expenses').update({ subscription_id: id, subscription_also: [], subscription_period: periodPaidOn(periodsOf(s), day(c.expense_date))?.from || null }).eq('id', c.id)
     setBusy('')
     if (error) { toast.error('Not connected: ' + error.message); return }
     logAudit('update', 'subscription', `${s.name} — 1 cost connected`)

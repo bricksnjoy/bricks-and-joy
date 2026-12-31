@@ -181,7 +181,7 @@ export default function CostManagement() {
     const subId = form.subscription_id || null
     if (subId !== (editItem?.subscription_id || null)) {
       const s = subs.find(x => x.id === subId)
-      Object.assign(payload, { subscription_id: subId, subscription_period: (s && periodPaidOn(periodsOf(s), form.expense_date)?.from) || null })
+      Object.assign(payload, { subscription_id: subId, subscription_also: [], subscription_period: (s && periodPaidOn(periodsOf(s), form.expense_date)?.from) || null })
     }
     const run = pl => editItem
       ? supabase.from('expenses').update(pl).eq('id', editItem.id)

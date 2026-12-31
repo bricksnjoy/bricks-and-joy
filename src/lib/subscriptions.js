@@ -48,21 +48,24 @@ export function stateOf(s, today = localToday()) {
 export const periodName = months => (months === 1 ? 'month' : months === 12 ? 'year' : `${months} months`)
 
 // Every period it has had so far: each month, year or block of months, newest
-// first. One about to start is there too, since it is often paid a little early.
+// first. One about to start is there too, since it is often paid a little early,
+// and `ahead` more after that when asked for.
 const EARLY = 7
-export function periodsOf(s, today = localToday()) {
+export function periodsOf(s, today = localToday(), ahead = 0) {
   const out = []
   for (let k = 0; k < 2400; k++) {
     const from = addMonths(s.start_date, k * s.months)
-    if (k && (from > addDays(today, EARLY) || (!s.renews && from >= day(s.expires_on)))) break
+    if (k && !s.renews && from >= day(s.expires_on)) break
+    if (k && from > addDays(today, EARLY) && --ahead < 0) break
     out.unshift({ from, to: addDays(addMonths(s.start_date, (k + 1) * s.months), -1) })
   }
   return out
 }
 // The period a payment made on this day was for
 export const periodPaidOn = (periods, date) => periods.find(p => p.from <= addDays(date, EARLY)) || null
-// The period a connected cost sits in, also after the length or start was changed
-export const periodOfCost = (periods, cost) => {
-  const d = day(cost.subscription_period)
-  return d ? periods.find(p => p.from <= d && d <= p.to) || null : null
+// The periods a connected cost paid for (one, or several paid together), also
+// after the length or start was changed
+export const periodsOfCost = (periods, cost) => {
+  const days = [cost.subscription_period, ...(Array.isArray(cost.subscription_also) ? cost.subscription_also : [])].map(day).filter(Boolean)
+  return periods.filter(p => days.some(d => p.from <= d && d <= p.to))
 }

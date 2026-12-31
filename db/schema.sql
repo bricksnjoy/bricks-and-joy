@@ -2438,3 +2438,6 @@ alter table subscriptions add column if not exists renew_gap integer not null de
 alter table expenses add column if not exists subscription_id uuid references subscriptions(id) on delete set null;
 alter table expenses add column if not exists subscription_period date;
 create index if not exists expenses_subscription on expenses (subscription_id) where subscription_id is not null;
+
+-- Several periods paid together: the first days of the others it also paid for
+alter table expenses add column if not exists subscription_also jsonb not null default '[]'::jsonb;
