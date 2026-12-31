@@ -157,7 +157,7 @@ const GUIDES = [
       { text: 'Open Vendors & Catalog and press "Add vendor".' },
       { text: 'Fill in the company, contact name, phone and any notes correctly.', tip: 'The contact name shows as the main name in the list, with the company underneath.' },
       { text: 'Once added, the vendor appears in the list and when creating batch orders.' },
-      { text: 'Choose a vendor to see its products. "Orders & details" shows what you ordered, paid and still owe. The Vendors tab compares all of them.' },
+      { text: 'Choose a vendor to see its products. "Orders & details" shows what you ordered, paid and still owe. With "All vendors" chosen, "Compare vendors" shows them side by side.' },
     ],
   },
   {
@@ -168,7 +168,7 @@ const GUIDES = [
     desc: 'Bulk-add a supplier’s products from an Excel sheet.',
     steps: [
       { text: 'Add the vendor first (see "Setting up suppliers").' },
-      { text: 'In Vendors & Catalog, stay on Products, download the import template and fill it in.', tip: 'If a column doesn’t apply to a product, just leave it blank.' },
+      { text: 'In Vendors & Catalog, open Tools, download the import template and fill it in.', tip: 'If a column doesn’t apply to a product, just leave it blank.' },
       { text: 'No picture link? Leave the image column empty — you can add each photo after importing.' },
       { text: 'Select the supplier, then import your filled-in template.' },
       { text: 'The importer marks each row as New, Changed or Duplicate. Press Import to add the new ones and update the changed ones.', tip: 'Re-importing the same sheet won’t create duplicates — unchanged rows are skipped.' },

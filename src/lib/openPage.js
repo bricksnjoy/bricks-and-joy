@@ -5,7 +5,7 @@
 
 // Pages that became part of another one. Saved task lists still use the old name.
 const MOVED = { invoices: 'customers', 'stock-report': 'restock-planner', categories: 'website', 'audit-pack': 'profit-loss', vendors: 'supplier-catalog' }
-const MOVED_TO_TAB = { categories: 'categories', 'audit-pack': 'audit', vendors: 'vendors' }
+const MOVED_TO_TAB = { categories: 'categories', 'audit-pack': 'audit' }
 export const pageNow = page => MOVED[page] || page
 
 let asked = null

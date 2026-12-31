@@ -1,10 +1,16 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { PageHeader, Card, Button, Input, Select, Table, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
-import { Plus, Trash2, Edit2, Eye, Package, ShoppingCart, User, Mail, Phone, MapPin, CalendarDays, Search, Building2, TrendingUp, Download, Layers, BookOpen } from 'lucide-react'
+import { logAudit } from '../lib/audit'
+import { Button, Input, Select, Table, Modal, Badge } from './UI'
+import { FormStyles, Section } from './FormKit'
+import { Trash2, Edit2, Package, User, Mail, Phone, MapPin, CalendarDays, Download, BookOpen, Eye, Layers } from 'lucide-react'
 
 const EMPTY = { name: '', contact_name: '', email: '', phone: '', address: '', payment_terms: 'Net 30', currency: 'MVR', notes: '', is_overseas: false }
 const PAYMENT_TERMS = ['Net 7', 'Net 15', 'Net 30', 'Net 60', 'Due on receipt', 'Prepaid']
+
+const money = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+// The company, where the list already shows the person. Not when both are the same.
+export const otherName = v => (v.contact_name && v.contact_name.trim().toLowerCase() !== (v.name || '').trim().toLowerCase() ? v.name : '')
 
 const AVATAR_COLORS = ['#7F77DD', '#1D9E75', '#FFA500', '#378ADD', '#E24B4A', '#0F6E56']
 function avatarColor(name = '') {
@@ -23,56 +29,38 @@ function Avatar({ name }) {
   )
 }
 
-// `box` shows only one vendor's window, over another page: { mode: 'view' | 'edit' | 'add', id }.
-// onClose then says whether anything was saved.
-export default function Vendors({ tabs = null, onProducts, box = null, onClose, toast: theirs }) {
-  const [vendors, setVendors] = useState([])
+// Everything about the vendors themselves, for the Vendors & Catalog page: their
+// numbers, the windows to add, change and look into one, and the comparison of all.
+//   vendors, catalog   what the page has loaded already
+//   onSaved            the vendors have to be read again
+//   onDeleted(id)      one is gone, and its catalog products with it
+export function useVendorDesk({ vendors, catalog, toast, onSaved, onDeleted }) {
   const [products, setProducts] = useState([])
   const [purchaseOrders, setPurchaseOrders] = useState([])
   const [payments, setPayments] = useState([])
-  const [catalog, setCatalog] = useState([])
-  const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(null)
   const [viewModal, setViewModal] = useState(null)
   const [form, setForm] = useState(EMPTY)
   const [saving, setSaving] = useState(false)
-  const [search, setSearch] = useState('')
-  const ownToast = useToast()
-  const toast = theirs || ownToast
 
-  useEffect(() => { load(true) }, [])
-  const shut = changed => { setModal(null); setViewModal(null); if (box) onClose(!!changed) }
-
-  async function load(first) {
-    setLoading(true)
-    if (first && box?.mode === 'add') openAdd()
-    const [v, p, po, sp, sc] = await Promise.all([
-      supabase.from('suppliers').select('*').order('name'),
+  const load = useCallback(async () => {
+    const [p, po, sp] = await Promise.all([
       supabase.from('products').select('id, name, supplier_id, cost_price, stock_qty'),
       supabase.from('purchase_orders').select('*').order('created_at', { ascending: false }),
       supabase.from('supplier_payments').select('*'),
-      supabase.from('supplier_products').select('id, supplier_id'),
     ])
-    setVendors(v.data || [])
     setProducts(p.data || [])
     setPurchaseOrders(po.data || [])
     setPayments(sp.data || [])
-    setCatalog(sc.data || [])
-    if (first && box?.id) {
-      const it = (v.data || []).find(x => x.id === box.id)
-      if (!it) { toast.error('This vendor could not be opened. Refresh and try again.'); shut(false) }
-      else if (box.mode === 'edit') openEdit(it)
-      else openView(it)
-    }
-    setLoading(false)
-  }
+  }, [])
+  useEffect(() => { load() }, [load])
 
   function openAdd() { setForm(EMPTY); setModal('add') }
   function openEdit(v) { setForm(v); setModal('edit') }
-  function openView(v) { setViewModal(v) }
+  function openView(v) { load(); setViewModal(v) }
 
   async function save() {
-    if (!form.name) { toast.error('Vendor name is required'); return }
+    if (!(form.name || '').trim()) { toast.error('Vendor name is required'); return }
     setSaving(true)
     let payload = {
       name: form.name,
@@ -98,8 +86,8 @@ export default function Vendors({ tabs = null, onProducts, box = null, onClose, 
     setSaving(false)
     if (error) { toast.error('Failed to save: ' + error.message); return }
     toast.success(modal === 'add' ? 'Vendor added!' : 'Updated!')
-    if (box) { shut(true); return }
-    setModal(null); load()
+    logAudit(modal === 'add' ? 'create' : 'update', 'vendor', form.name)
+    setModal(null); onSaved()
   }
 
   async function del(id) {
@@ -107,7 +95,8 @@ export default function Vendors({ tabs = null, onProducts, box = null, onClose, 
     if (!window.confirm(`Delete ${v?.name || 'this vendor'}?${n ? ` Its ${n} catalog product${n === 1 ? '' : 's'} will be deleted too.` : ''} Batch orders and inventory stay.`)) return
     const { error } = await supabase.from('suppliers').delete().eq('id', id)
     if (error) { toast.error('Not deleted: ' + error.message); return }
-    toast.success('Deleted'); load()
+    logAudit('delete', 'vendor', v?.name || '')
+    toast.success('Vendor deleted'); onDeleted(id)
   }
 
   const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
@@ -177,99 +166,55 @@ export default function Vendors({ tabs = null, onProducts, box = null, onClose, 
     downloadCSV(`${slug(vendor.name)}-batch-history.csv`, ['Batch', 'Date', 'Product', 'Qty', 'Unit cost (MVR)', 'Total (MVR)', 'Status', 'Batch paid (MVR)', 'Batch outstanding (MVR)'], rows)
   }
 
-  const filtered = vendors.filter(v =>
-    v.name.toLowerCase().includes(search.toLowerCase()) ||
-    (v.contact_name || '').toLowerCase().includes(search.toLowerCase()) ||
-    (v.email || '').toLowerCase().includes(search.toLowerCase())
-  )
-
-  const totalSpentAll = vendors.reduce((s, v) => s + getVendorStats(v.id).totalSpent, 0)
-  const totalPendingAll = vendors.reduce((s, v) => s + getVendorStats(v.id).pendingOrders, 0)
-
-  const columns = [
+  const columnsFor = onPick => [
     { key: 'name', label: 'Vendor', render: r => {
       const main = r.contact_name || r.name
-      const sub = r.contact_name ? r.name : (r.email || '')
+      const sub = otherName(r) || r.email || ''
       return (
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <Avatar name={main} />
         <div>
           <div style={{ fontWeight: 600, color: '#0d1b2a' }}>{main}</div>
-          <div style={{ fontSize: 11, color: '#aaa' }}>{sub || '—'}</div>
+          {sub && <div style={{ fontSize: 12, color: '#5f584d' }}>{sub}</div>}
         </div>
       </div>
     )}},
     { key: 'payment_terms', label: 'Terms', render: r => <Badge color="blue">{r.payment_terms || '—'}</Badge> },
-    { key: 'catalog', label: 'Catalog', render: r => <Button variant="ghost" size="sm" onClick={() => onProducts?.(r.id)} title="See its products"><BookOpen size={13} /> {catalogOf(r.id)}</Button> },
+    { key: 'catalog', label: 'Catalog', render: r => <Button variant="ghost" size="sm" onClick={() => onPick(r)} title="See its products" ><BookOpen size={13} /> {catalogOf(r.id)}</Button> },
     { key: 'products', label: 'In inventory', render: r => { const s = getVendorStats(r.id); return <strong>{s.productCount}</strong> }},
     { key: 'orders', label: 'POs', render: r => { const s = getVendorStats(r.id); return <span>{s.totalOrders}</span> }},
-    { key: 'spent', label: 'Total purchased', render: r => { const s = getVendorStats(r.id); return <span style={{ fontWeight: 600, color: '#1D9E75' }}>MVR {s.totalSpent.toFixed(2)}</span> }},
+    { key: 'spent', label: 'Total purchased', render: r => { const s = getVendorStats(r.id); return <span style={{ fontWeight: 600, color: '#1D9E75' }}>MVR {money(s.totalSpent)}</span> }},
     { key: 'pending', label: 'Pending', render: r => { const s = getVendorStats(r.id); return s.pendingOrders > 0 ? <Badge color="amber">{s.pendingOrders} orders</Badge> : <span style={{ color: '#aaa' }}>—</span> }},
     { key: 'actions', label: '', render: r => {
       const batches = batchesFor(r.id)
       return (
       <div style={{ display: 'flex', gap: 5 }}>
         {batches.length > 0 && <Button variant="ghost" size="sm" title="Download batch history" onClick={() => downloadAllBatches(r, batches)}><Download size={13} /></Button>}
-        <Button variant="ghost" size="sm" onClick={() => openView(r)}><Eye size={13} /></Button>
-        <Button variant="ghost" size="sm" onClick={() => openEdit(r)}><Edit2 size={13} /></Button>
-        <Button variant="danger" size="sm" onClick={() => del(r.id)}><Trash2 size={13} /></Button>
+        <Button variant="ghost" size="sm" title="Orders & details" onClick={() => openView(r)}><Eye size={13} /></Button>
+        <Button variant="ghost" size="sm" title="Edit vendor" onClick={() => openEdit(r)}><Edit2 size={13} /></Button>
+        <Button variant="danger" size="sm" title="Delete vendor" onClick={() => del(r.id)}><Trash2 size={13} /></Button>
       </div>
     )}},
   ]
 
   const viewStats = viewModal ? getVendorStats(viewModal.id) : null
 
-  return (
-    <div>
-      {!box && <>
-      <PageHeader title="Vendors & Catalog" subtitle="Who you buy from, what they sell and what you paid them"
-        action={<Button onClick={openAdd}><Plus size={15} /> Add vendor</Button>} />
-      {tabs}
+  // Every vendor side by side
+  const compare = onPick => <Table columns={columnsFor(onPick)} data={vendors} emptyMessage="No vendors yet. Add your first one." />
 
-      {/* Summary */}
-      <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 24 }}>
-        {[
-          { label: 'Total vendors', value: vendors.length, color: '#0d1b2a', icon: Building2 },
-          { label: 'Total purchased', value: `MVR ${totalSpentAll.toFixed(2)}`, color: '#1D9E75', icon: TrendingUp },
-          { label: 'Pending orders', value: totalPendingAll, color: totalPendingAll > 0 ? '#f57f17' : '#1D9E75', icon: ShoppingCart },
-        ].map((m, i) => (
-          <div key={i} style={{ background: '#fff', borderRadius: 14, padding: '18px 20px', border: '1px solid #eee', display: 'flex', alignItems: 'flex-start', gap: 14, boxShadow: '0 1px 4px rgba(0,0,0,0.04)' }}>
-            <div style={{ background: '#f8f7f4', borderRadius: 10, padding: 10, flexShrink: 0 }}>
-              <m.icon size={18} color="#FFA500" />
-            </div>
-            <div>
-              <div style={{ fontSize: 11, color: '#bbb', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 6, fontWeight: 600 }}>{m.label}</div>
-              <div style={{ fontSize: 26, fontWeight: 700, color: m.color, letterSpacing: '-0.5px', lineHeight: 1 }}>{m.value}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <Card>
-        <div style={{ marginBottom: 16, position: 'relative', width: 280 }}>
-          <Search size={15} color="#bbb" style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search vendors…"
-            style={{ padding: '9px 14px 9px 34px', border: '1px solid #e0e0e0', borderRadius: 9, fontSize: 13, fontFamily: 'inherit', width: '100%', outline: 'none', boxSizing: 'border-box' }} />
-        </div>
-        {loading ? <Spinner /> : <Table columns={columns} data={filtered} emptyMessage="No vendors yet. Add your first supplier." />}
-      </Card>
-      </>}
-
+  const windows = (
+    <>
       {/* Vendor detail view */}
       {viewModal && viewStats && (
-        <Modal title={viewModal.contact_name || viewModal.name} subtitle={viewModal.contact_name ? viewModal.name : (viewModal.email || 'Vendor details')} onClose={() => shut()} width={700}>
-          <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 20 }}>
+        <Modal title={viewModal.contact_name || viewModal.name} subtitle={otherName(viewModal) || 'Orders & details'} onClose={() => setViewModal(null)} width={700}>
+          <FormStyles />
+          <div className="fk-stats" style={{ margin: '0 0 18px' }}>
             {[
-              { label: 'Products supplied', value: viewStats.productCount, color: '#0d1b2a' },
-              { label: 'Total POs', value: viewStats.totalOrders, color: '#378ADD' },
-              { label: 'Total spent', value: `MVR ${viewStats.totalSpent.toFixed(2)}`, color: '#1D9E75' },
-              { label: 'Pending orders', value: viewStats.pendingOrders, color: viewStats.pendingOrders > 0 ? '#f57f17' : '#1D9E75' },
-            ].map((m, i) => (
-              <div key={i} style={{ background: '#f8f7f4', borderRadius: 10, padding: '12px 14px' }}>
-                <div style={{ fontSize: 11, color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: 4 }}>{m.label}</div>
-                <div style={{ fontSize: 16, fontWeight: 700, color: m.color }}>{m.value}</div>
-              </div>
-            ))}
+              ['In inventory', viewStats.productCount],
+              ['Purchase orders', viewStats.totalOrders],
+              ['Total purchased', `MVR ${money(viewStats.totalSpent)}`],
+              ['On the way', viewStats.pendingOrders],
+            ].map(([label, value]) => <div key={label}><span className="fk-note">{label}</span><b style={{ fontSize: 16, whiteSpace: 'nowrap' }}>{value}</b></div>)}
           </div>
 
           <div style={{ display: 'flex', gap: 18, marginBottom: 16, flexWrap: 'wrap', fontSize: 13, color: '#555' }}>
@@ -364,44 +309,54 @@ export default function Vendors({ tabs = null, onProducts, box = null, onClose, 
 
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
             <Button variant="ghost" onClick={() => { openEdit(viewModal); setViewModal(null) }}><Edit2 size={13} /> Edit</Button>
-            <Button variant="ghost" onClick={() => shut()}>Close</Button>
+            <Button variant="ghost" onClick={() => setViewModal(null)}>Close</Button>
           </div>
         </Modal>
       )}
 
       {modal && (
-        <Modal title={modal === 'add' ? 'Add vendor' : 'Edit vendor'} onClose={() => shut()} width={560}>
-          <FormRow>
-            <Input label="Vendor / Company name *" value={form.name} onChange={f('name')} placeholder="e.g. LEGO Distributor Maldives" style={{ gridColumn: 'span 2' }} />
-          </FormRow>
-          <FormRow>
-            <Input label="Contact name" value={form.contact_name} onChange={f('contact_name')} placeholder="Primary contact" />
-            <Input label="Phone" value={form.phone} onChange={f('phone')} placeholder="+960 xxx xxxx" />
-          </FormRow>
-          <FormRow>
-            <Input label="Email" value={form.email} onChange={f('email')} placeholder="vendor@example.com" />
-            <Select label="Payment terms" value={form.payment_terms} onChange={f('payment_terms')} options={PAYMENT_TERMS} />
-          </FormRow>
-          <Input label="Address" value={form.address} onChange={f('address')} placeholder="Street, City, Country" style={{ marginBottom: 12 }} />
-          <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, cursor: 'pointer', background: '#fafafa', border: '1px solid #f0f0f0', borderRadius: 9, padding: '10px 13px' }}>
-            <input type="checkbox" checked={!!form.is_overseas} onChange={e => setForm(p => ({ ...p, is_overseas: e.target.checked }))} style={{ width: 16, height: 16, cursor: 'pointer' }} />
-            <span>
-              <span style={{ fontSize: 13, fontWeight: 600, color: '#0d1b2a' }}>Located overseas (non-resident)</span>
-              <span style={{ display: 'block', fontSize: 11.5, color: '#999', marginTop: 1 }}>Supplier outside the Maldives — payments to them count as payments to a non-resident on MIRA tax forms (Box 27).</span>
-            </span>
-          </label>
-          <div style={{ marginBottom: 16 }}>
-            <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: 4 }}>Notes</label>
-            <textarea value={form.notes} onChange={f('notes')} placeholder="Payment instructions, lead times, special terms…"
-              style={{ width: '100%', padding: '9px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', resize: 'vertical', minHeight: 70, boxSizing: 'border-box', outline: 'none' }} />
-          </div>
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <Button variant="ghost" onClick={() => shut()}>Cancel</Button>
-            <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : modal === 'add' ? 'Add vendor' : 'Save changes'}</Button>
+        <Modal title={modal === 'add' ? 'Add vendor' : 'Edit vendor'} subtitle={modal === 'add' ? 'Someone you buy stock from' : form.name} onClose={() => setModal(null)} width={620} stickyHead tint noBackdropClose
+          footer={
+            <div className="fk-foot">
+              <button className="ghost" onClick={() => setModal(null)}>Cancel</button>
+              <button onClick={save} disabled={saving}>{saving ? 'Saving…' : modal === 'add' ? 'Save vendor' : 'Save changes'}</button>
+            </div>
+          }>
+          <div className="fk">
+            <FormStyles />
+            <div className="fk-col">
+              <Section title="Who they are">
+                <div className="fk-grid">
+                  <div className="wide"><Input label="Vendor / Company name *" value={form.name} onChange={f('name')} placeholder="e.g. LEGO Distributor Maldives" /></div>
+                  <Input label="Contact name" value={form.contact_name || ''} onChange={f('contact_name')} placeholder="Who you talk to" />
+                  <Input label="Phone" type="tel" value={form.phone || ''} onChange={f('phone')} placeholder="+960 xxx xxxx" />
+                  <Input label="Email" type="email" value={form.email || ''} onChange={f('email')} placeholder="vendor@example.com" />
+                  <Input label="Address" value={form.address || ''} onChange={f('address')} placeholder="Street, City, Country" />
+                </div>
+              </Section>
+              <Section title="Paying them">
+                <Select label="Payment terms" value={form.payment_terms || ''} onChange={f('payment_terms')}
+                  options={[...(form.payment_terms && PAYMENT_TERMS.includes(form.payment_terms) ? [] : [{ value: form.payment_terms || '', label: form.payment_terms || 'Not set' }]), ...PAYMENT_TERMS]} />
+                <label className="fk-switch" style={{ marginTop: 12 }}>
+                  <input type="checkbox" checked={!!form.is_overseas} onChange={e => setForm(p => ({ ...p, is_overseas: e.target.checked }))} />
+                  <span><span style={{ fontWeight: 500 }}>Located overseas (non-resident)</span>
+                    <span className="fk-note" style={{ display: 'block' }}>Payments to them go in Box 27 of the MIRA tax form.</span></span>
+                </label>
+              </Section>
+              <Section title="Notes">
+                <textarea aria-label="Notes" value={form.notes || ''} onChange={f('notes')} placeholder="Payment instructions, lead times, special terms" style={{ width: '100%', minHeight: 84, resize: 'vertical', boxSizing: 'border-box' }} />
+              </Section>
+            </div>
           </div>
         </Modal>
       )}
-      {!theirs && <Toasts toasts={toast.toasts} />}
-    </div>
+    </>
   )
+
+  const totals = vendors.reduce((t, v) => { const s = getVendorStats(v.id); return { spent: t.spent + s.totalSpent, pending: t.pending + s.pendingOrders } }, { spent: 0, pending: 0 })
+  return {
+    stats: getVendorStats, totals, windows, compare, openAdd, openEdit, openView, del,
+    hasBatches: id => purchaseOrders.some(po => po.supplier_id === id),
+    download: v => downloadAllBatches(v, batchesFor(v.id)),
+  }
 }

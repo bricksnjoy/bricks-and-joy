@@ -6,13 +6,14 @@ import { getSettings } from '../lib/settings'
 import { logAudit } from '../lib/audit'
 import { prepare, similarityPrepared } from '../lib/nameMatch'
 import { compressImage, worthCompressing, storagePathFromUrl, isStorageUrl, isDataUrl, isHttpUrl, humanBytes } from '../lib/imageCompress'
-import Vendors from './Vendors'
+import { useVendorDesk, otherName } from '../components/VendorDesk'
+import { FormStyles, Segmented } from '../components/FormKit'
 import { PageHeader, Card, Button, Input, Select, Modal, Spinner, FormRow, useToast, Toasts, Badge, ImageTile } from '../components/UI'
 import {
   Plus, Trash2, Edit2, Search, Building2, Package, Truck,
   Barcode, Upload, Download, FileSpreadsheet,
   ArrowUpDown, CheckCircle, AlertTriangle, X,
-  LayoutGrid, List, Percent, MoreVertical, Star, Calculator, Images, Minimize2, Phone, Mail, Eye
+  LayoutGrid, List, MoreVertical, Star, Calculator, Images, Minimize2, Phone, Mail, Eye, Wrench, ChevronDown, Table2
 } from 'lucide-react'
 import JsBarcode from 'jsbarcode'
 import QRCode from 'qrcode'
@@ -110,6 +111,7 @@ function missingColumn(msg = '') {
 }
 
 // Custom line-art icons (match Inventory cards)
+const cash = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const BrickIcon = ({ size = 16, color = '#FFA500' }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
     <path d="M4 9.5l8-4 8 4v6l-8 4-8-4z" /><path d="M4 9.5l8 4 8-4M12 13.5v6" />
@@ -141,8 +143,10 @@ async function renderQRDataUrl(code) {
   return QRCode.toDataURL(code, { width:120, margin:1 })
 }
 
-export default function SupplierCatalog({ tabs = null, startWith = null }) {
-  const [vendorBox, setVendorBox] = useState(null)   // one vendor's window: { mode, id }
+export default function SupplierCatalog() {
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const [comparing, setComparing] = useState(false)   // the vendors side by side, on All vendors
+  const [findVendor, setFindVendor] = useState('')
   const [suppliers, setSuppliers] = useState([])
   const [catalog, setCatalog] = useState([])   // supplier_products rows
   const [loading, setLoading] = useState(true)
@@ -192,8 +196,16 @@ export default function SupplierCatalog({ tabs = null, startWith = null }) {
   const [compressBusy, setCompressBusy] = useState(false)
   const [compressProgress, setCompressProgress] = useState(null)  // { done, total, saved, shrunk, skipped, failed }
   const toast = useToast()
+  const desk = useVendorDesk({ vendors: suppliers, catalog, toast, onSaved: reloadVendors,
+    onDeleted: id => { setSuppliers(l => l.filter(v => v.id !== id)); setCatalog(l => l.filter(c => c.supplier_id !== id)); setActiveSupplier(null) } })
 
   useEffect(() => { load() }, [])
+  useEffect(() => {
+    if (!toolsOpen) return
+    const key = e => { if (e.key === 'Escape') setToolsOpen(false) }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [toolsOpen])
 
   // Photos the shop itself shows. The compressor never touches these: it writes
   // over the same file, and a product page needs the full-size picture.
@@ -223,8 +235,6 @@ export default function SupplierCatalog({ tabs = null, startWith = null }) {
     shopPhotos.current = new Set(prods.flatMap(p => [p.photo_url, ...(Array.isArray(p.images) ? p.images : [])]).filter(Boolean))
     setInventoryNames(new Set(prods.map(p => (p.name || '').toLowerCase().trim()).filter(Boolean)))
     setInventoryByName(new Map(prods.filter(p => p.name).map(p => [p.name.toLowerCase().trim(), { id: p.id, stock_qty: p.stock_qty }])))
-    // Default to the top supplier on first load
-    setActiveSupplier(prev => prev || sup.find(x => x.id === startWith) || sup[0] || null)
     setLoading(false)
   }
 
@@ -1354,176 +1364,189 @@ export default function SupplierCatalog({ tabs = null, startWith = null }) {
   }
 
   return (
-    <div>
+    <div className="vc">
       <style>{`
-        .sc-grid { display: grid; grid-template-columns: 260px 1fr; gap: 16px; }
-        .sc-supplier-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; cursor: pointer; transition: all 0.12s; border: 1px solid transparent; }
-        .sc-supplier-item:hover { background: #f8f7f4; }
-        .sc-supplier-item.active { background: #fff8f0; border-color: #FFA500; }
+        .vc button, .vc input, .vc select { font-family: inherit; }
+        .vc-top { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:22px; }
+        .vc-top .page-header { margin-bottom:0 !important; }
+        .vc-main { cursor:pointer; min-height:40px; padding:0 16px; border:0; border-radius:12px; background:#FFA500; color:#0d1b2a; font-size:13.5px; font-weight:600; display:inline-flex; align-items:center; justify-content:center; gap:7px; transition:background .15s; }
+        .vc-main:hover { background:#ffb52e; }
+        .vc-tools { position:relative; }
+        .vc-menu { position:absolute; right:0; top:46px; z-index:30; width:270px; padding:6px; border-radius:16px; background:#fff; border:1px solid #ebe6dc; box-shadow:0 16px 40px rgba(13,27,42,.18); }
+        .vc-menu button { width:100%; display:flex; align-items:center; gap:11px; padding:10px 12px; border:0; border-radius:11px; background:none; color:#0d1b2a; font-size:13.5px; font-weight:500; text-align:left; cursor:pointer; }
+        .vc-menu button:hover, .vc-menu button:focus-visible { background:#fff0d2; }
+        .vc-menu small { display:block; font-size:12px; font-weight:400; color:#5f584d; }
+        .vc-menu hr { border:0; border-top:1px solid #f1ece2; margin:6px 8px; }
+
+        .vc-grid { display:grid; grid-template-columns:256px minmax(0,1fr); gap:20px; align-items:start; }
+        .vc-side { position:sticky; top:0; max-height:calc(100vh - 100px); overflow-y:auto; background:#fff; border-radius:18px; padding:10px; box-sizing:border-box; }
+        .vc-side input { width:100%; box-sizing:border-box; min-height:40px; margin-bottom:8px; padding:0 12px; border:1px solid #ddd7cc; border-radius:12px; font-size:13.5px; background:#faf8f4; }
+        .vc-v { width:100%; display:flex; align-items:center; gap:11px; padding:9px 10px; border:0; border-radius:13px; background:none; color:#0d1b2a; text-align:left; cursor:pointer; transition:background .12s; }
+        .vc-v:hover { background:#f8f7f4; }
+        .vc-v.on { background:#fff0d2; }
+        .vc-v > span:last-child { min-width:0; flex:1; }
+        .vc-v b, .vc-v small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .vc-v b { font-size:14px; font-weight:600; } .vc-v small { font-size:12px; color:#5f584d; margin-top:1px; }
+        .vc-all { width:34px; height:34px; border-radius:10px; background:#0d1b2a; color:#fff; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+
+        .vc-card { background:#fff; border-radius:18px; padding:18px 20px; margin-bottom:16px; }
+        .vc-who { display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px; }
+        .vc-who h2 { margin:0; font-size:19px; font-weight:700; letter-spacing:-.02em; color:#0d1b2a; overflow-wrap:anywhere; }
+        .vc-facts { display:flex; flex-wrap:wrap; gap:3px 14px; margin-top:3px; font-size:13px; color:#5f584d; overflow-wrap:anywhere; }
+        .vc-facts span { display:inline-flex; align-items:center; gap:5px; }
+        .vc-do { display:flex; flex-wrap:wrap; gap:8px; }
+        .vc .fk-stats b { white-space:nowrap; }
+        .vc-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:16px; }
+        .vc-find { flex:1 1 180px; min-width:0; position:relative; }
+        .vc-find svg { position:absolute; left:14px; top:50%; transform:translateY(-50%); color:#6b6459; pointer-events:none; }
+        .vc-find input { width:100%; box-sizing:border-box; min-height:44px; padding:0 14px 0 38px; border:1px solid #ddd7cc; border-radius:14px; font-size:14px; background:#fff; color:#0d1b2a; }
+        .vc-find input:focus, .vc-side input:focus { outline:2px solid #FFA500; outline-offset:0; }
+        .vc-bar select { width:132px; min-height:44px; padding:0 8px 0 12px; border:1px solid #ddd7cc; border-radius:14px; font-size:13.5px; font-weight:500; background-color:#fff; color:#0d1b2a; cursor:pointer; }
+        .vc-bar .fk-btn { min-height:44px; }
+        .vc-bar .fk-btn.fav { background:#fff0d2; border-color:#FFA500; }
         .sc-product-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 12px; align-items: center; padding: 11px 16px; border-bottom: 1px solid #f5f5f5; transition: background 0.1s; }
         .sc-product-row:hover { background: #fafafa; }
-        @media (max-width: 768px) { .sc-grid { grid-template-columns: 1fr; } }
+        @media (max-width: 900px) {
+          .vc-grid { grid-template-columns:minmax(0,1fr); gap:14px; }
+          /* the vendors become one row to swipe, so the products are not a screen away */
+          .vc-side { position:static; max-height:none; padding:8px; }
+          .vc-vs { display:flex; gap:6px; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+          .vc-vs::-webkit-scrollbar { display:none; }
+          .vc-v { width:auto; flex:0 0 auto; max-width:210px; }
+          .vc-card { padding:16px; }
+          .vc .fk-stats > div { padding:12px 14px; } .vc .fk-stats b { font-size:15.5px; }
+          .vc-side input, .vc-find input, .vc-bar select { font-size:16px; }
+        }
+        @media (max-width: 520px) { .vc-menu { right:auto; left:0; } }
       `}</style>
+      <FormStyles />
 
-      <PageHeader
-        title="Vendors & Catalog"
-        subtitle="Who you buy from, what they sell and at what price"
-      />
-
-      {tabs}
-
-          <div className="x-wrap" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 18 }}>
-            {activeSupplier && <Button onClick={openAdd}><Plus size={14} /> Add product</Button>}
-            <Button variant="ghost" onClick={() => setCompareMode(m => !m)} style={{ background: compareMode ? '#e8f5e9' : undefined, color: compareMode ? '#1D9E75' : undefined }}>
-              <ArrowUpDown size={14} /> {compareMode ? 'Exit compare' : 'Price compare'}
-            </Button>
-            <Button variant="ghost" onClick={() => { if(selectMode) exitSelectMode(); else setSelectMode(true) }}
-              style={{ background: selectMode ? '#FFF3E0' : undefined, color: selectMode ? '#FFA500' : undefined }}>
-              <CheckCircle size={14} /> {selectMode ? 'Cancel select' : 'Select'}
-            </Button>
-            <Button variant="ghost" onClick={downloadTemplate}>
-              <Download size={14} /> Template
-            </Button>
-            <Button variant="ghost" onClick={exportExcel}>
-              <FileSpreadsheet size={14} /> Export Excel
-            </Button>
-            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,image/*" style={{ display:'none' }} onChange={handleFileImport} />
-            <Button variant="ghost" onClick={() => fileRef.current.click()}>
-              <Upload size={14} /> Import Excel
-            </Button>
-            <Button variant="ghost" onClick={findVendorPhotoMatches} title="Fill empty photos from another vendor's product of the same name">
-              <Images size={14} /> Match photos
-            </Button>
-            <Button variant="ghost" onClick={openCompress}>
-              <Minimize2 size={14} /> Compress photos
-            </Button>
+      <div className="vc-top">
+        <PageHeader title="Vendors & Catalog" subtitle="Who you buy from, what they sell and at what price" />
+        <div className="vc-do">
+          <button type="button" className={`fk-btn${compareMode ? ' on' : ''}`} aria-pressed={compareMode} onClick={() => setCompareMode(m => !m)}><ArrowUpDown size={15} /> {compareMode ? 'Exit compare' : 'Price compare'}</button>
+          <div className="vc-tools">
+            <button type="button" className="fk-btn" aria-haspopup="menu" aria-expanded={toolsOpen} onClick={() => setToolsOpen(o => !o)}><Wrench size={15} /> Tools <ChevronDown size={15} /></button>
+            {toolsOpen && <>
+              <div onClick={() => setToolsOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 29 }} />
+              <div className="vc-menu" role="menu" onClick={() => setToolsOpen(false)}>
+                <button role="menuitem" onClick={() => fileRef.current.click()}><Upload size={16} /><span>Import Excel<small>Add products from a sheet</small></span></button>
+                <button role="menuitem" onClick={downloadTemplate}><Download size={16} /><span>Template<small>Empty sheet to fill in</small></span></button>
+                <button role="menuitem" onClick={exportExcel}><FileSpreadsheet size={16} /><span>Export Excel<small>The products you see now</small></span></button>
+                <hr />
+                <button role="menuitem" onClick={findVendorPhotoMatches}><Images size={16} /><span>Match photos<small>Borrow from the same product elsewhere</small></span></button>
+                <button role="menuitem" onClick={openCompress}><Minimize2 size={16} /><span>Compress photos<small>Make big photos smaller</small></span></button>
+              </div>
+            </>}
           </div>
+          <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,image/*" style={{ display:'none' }} onChange={handleFileImport} />
+          <button type="button" className="vc-main" onClick={desk.openAdd}><Plus size={16} /> Add vendor</button>
+        </div>
+      </div>
 
       {loading ? <Spinner /> : (
-        <div className="sc-grid">
-          {/* Left: supplier list */}
-          <div>
-            <Card style={{ padding: '12px 8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 8px 10px' }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: '#bbb', textTransform: 'uppercase', letterSpacing: '0.6px' }}>Vendors</span>
-                <button onClick={() => { setActiveSupplier(null); setCompareMode(false) }}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: 'none', cursor: 'pointer', fontFamily: 'inherit',
-                    fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 99, transition: 'all 0.15s',
-                    background: (!activeSupplier && !compareMode) ? '#FFA500' : '#f0f0f0',
-                    color: (!activeSupplier && !compareMode) ? '#fff' : '#888' }}>
-                  <Building2 size={12} /> All
+        <div className="vc-grid">
+          {/* Left: who you buy from */}
+          <aside className="vc-side" aria-label="Vendors">
+            {suppliers.length > 5 && <input value={findVendor} onChange={e => setFindVendor(e.target.value)} placeholder="Find a vendor" aria-label="Find a vendor" />}
+            <div className="vc-vs">
+              {!findVendor.trim() && (
+                <button type="button" className={`vc-v${!activeSupplier && !compareMode ? ' on' : ''}`} aria-pressed={!activeSupplier && !compareMode} onClick={() => { setActiveSupplier(null); setCompareMode(false) }}>
+                  <span className="vc-all"><Building2 size={17} /></span>
+                  <span><b>All vendors</b><small>{catalog.length} products</small></span>
                 </button>
-              </div>
-
-              {suppliers.map(s => {
+              )}
+              {suppliers.filter(s => `${s.name} ${s.contact_name || ''} ${s.email || ''}`.toLowerCase().includes(findVendor.trim().toLowerCase())).map(s => {
                 const display = s.contact_name || s.name
                 const favCount = favCountForSupplier(s)
+                const on = !compareMode && activeSupplier?.id === s.id
+                const n = supplierCatalogCount(s.id)
                 return (
-                <div key={s.id} onClick={() => { setActiveSupplier(s); setCompareMode(false); setFavFilter(false) }}
-                  className={`sc-supplier-item${activeSupplier?.id === s.id ? ' active' : ''}`}>
-                  <div style={{ width:38, height:38, borderRadius:10, background: avatarColor(display)+'22', color: avatarColor(display), display:'flex', alignItems:'center', justifyContent:'center', fontSize:15, fontWeight:700, flexShrink:0 }}>
-                    {(display||'?').charAt(0).toUpperCase()}
-                  </div>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: 15, fontWeight: 700, color: '#0d1b2a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{display}</div>
-                    {s.contact_name && <div style={{ fontSize: 11, color: '#999', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</div>}
-                    <div style={{ fontSize: 10.5, color: '#bbb', display:'flex', alignItems:'center', gap:6 }}>
-                      {supplierCatalogCount(s.id)} products
-                      {favCount > 0 && <span style={{ display:'inline-flex', alignItems:'center', gap:2, color:'#FFA500', fontWeight:700 }}><Star size={10} fill="#FFA500" />{favCount}</span>}
-                    </div>
-                  </div>
-                </div>
+                  <button key={s.id} type="button" className={`vc-v${on ? ' on' : ''}`} aria-pressed={on} onClick={() => { setActiveSupplier(s); setCompareMode(false); setFavFilter(false) }}>
+                    <Avatar name={display} />
+                    <span>
+                      <b>{display}</b>
+                      <small>{n} product{n === 1 ? '' : 's'}{favCount > 0 && ` · ${favCount} ★`}{otherName(s) && ` · ${otherName(s)}`}</small>
+                    </span>
+                  </button>
                 )
               })}
+            </div>
+          </aside>
 
-              {suppliers.length === 0 && (
-                <div style={{ padding: '16px 8px', color: '#6b6459', fontSize: 12.5, textAlign: 'center' }}>No vendors yet. Add your first one.</div>
-              )}
-              <div style={{ padding: '10px 8px 0' }}>
-                <Button variant="ghost" onClick={() => setVendorBox({ mode: 'add' })} style={{ width: '100%', justifyContent: 'center', border: '1px solid #ddd7cc' }}><Plus size={14} /> Add vendor</Button>
-              </div>
-            </Card>
-          </div>
-
-          {/* Right: product list / compare */}
-          <div>
-            {/* Who this is: the vendor's own details, next to what they sell */}
-            {activeSupplier && !compareMode && (
-              <Card style={{ padding: '14px 18px', marginBottom: 14 }}>
-                <div data-vendor={activeSupplier.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 14px' }}>
-                  <div style={{ flex: '1 1 240px', minWidth: 0 }}>
-                    <div style={{ fontSize: 16, fontWeight: 700, color: '#0d1b2a', overflowWrap: 'anywhere' }}>{activeSupplier.contact_name || activeSupplier.name}</div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', marginTop: 4, fontSize: 12.5, color: '#5f584d', overflowWrap: 'anywhere' }}>
-                      {activeSupplier.contact_name && <span>{activeSupplier.name}</span>}
-                      {activeSupplier.phone && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Phone size={13} /> {activeSupplier.phone}</span>}
-                      {activeSupplier.email && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Mail size={13} /> {activeSupplier.email}</span>}
-                      {activeSupplier.payment_terms && <span>{activeSupplier.payment_terms}</span>}
+          {/* Right: the vendor, then what they sell */}
+          <div style={{ minWidth: 0 }}>
+            {!compareMode && (activeSupplier ? (() => {
+              const st = desk.stats(activeSupplier.id)
+              return (
+                <section className="vc-card" data-vendor={activeSupplier.id}>
+                  <div className="vc-who">
+                    <Avatar name={activeSupplier.contact_name || activeSupplier.name} size={48} />
+                    <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+                      <h2>{activeSupplier.contact_name || activeSupplier.name}</h2>
+                      <div className="vc-facts">
+                        {otherName(activeSupplier) && <span>{otherName(activeSupplier)}</span>}
+                        {activeSupplier.phone && <span><Phone size={13} /> {activeSupplier.phone}</span>}
+                        {activeSupplier.email && <span><Mail size={13} /> {activeSupplier.email}</span>}
+                        {activeSupplier.payment_terms && <span>{activeSupplier.payment_terms}</span>}
+                      </div>
+                    </div>
+                    <div className="vc-do">
+                      <button type="button" className="vc-main" onClick={openAdd}><Plus size={16} /> Add product</button>
+                      <button type="button" className="fk-btn" onClick={() => desk.openView(activeSupplier)}><Eye size={15} /> Orders & details</button>
+                      <button type="button" className="fk-btn" onClick={() => desk.openEdit(activeSupplier)}><Edit2 size={15} /> Edit</button>
+                      {desk.hasBatches(activeSupplier.id) && <button type="button" className="fk-btn" onClick={() => desk.download(activeSupplier)} aria-label="Download batch history" title="Download batch history"><Download size={15} /></button>}
+                      <button type="button" className="fk-btn" style={{ color: '#b93231' }} onClick={() => desk.del(activeSupplier.id)} aria-label="Delete vendor" title="Delete vendor"><Trash2 size={15} /></button>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <Button variant="ghost" onClick={() => setVendorBox({ mode: 'view', id: activeSupplier.id })}><Eye size={14} /> Orders & details</Button>
-                    <Button variant="ghost" onClick={() => setVendorBox({ mode: 'edit', id: activeSupplier.id })}><Edit2 size={14} /> Edit vendor</Button>
+                  <div className="fk-stats">
+                    <div><span className="fk-note">In the catalog</span><b>{supplierCatalogCount(activeSupplier.id)}</b></div>
+                    <div><span className="fk-note">In your inventory</span><b>{st.productCount}</b></div>
+                    <div><span className="fk-note">Total purchased</span><b>MVR {cash(st.totalSpent)}</b></div>
+                    <div><span className="fk-note">Orders on the way</span><b>{st.pendingOrders}{st.pendingOrders > 0 && <small style={{ fontSize: 12.5, fontWeight: 500, color: '#5f584d' }}> · MVR {cash(st.pendingValue)}</small>}</b></div>
                   </div>
+                </section>
+              )
+            })() : (
+              <section className="vc-card">
+                <div className="vc-who">
+                  <h2 style={{ marginRight: 'auto' }}>All vendors</h2>
+                  {suppliers.length > 0 && <button type="button" className={`fk-btn${comparing ? ' on' : ''}`} aria-expanded={comparing} onClick={() => setComparing(c => !c)}><Table2 size={15} /> {comparing ? 'Hide comparison' : 'Compare vendors'}</button>}
                 </div>
-              </Card>
-            )}
+                <div className="fk-stats">
+                  <div><span className="fk-note">Vendors</span><b>{suppliers.length}</b></div>
+                  <div><span className="fk-note">In the catalog</span><b>{catalog.length}</b></div>
+                  <div><span className="fk-note">Total purchased</span><b>MVR {cash(desk.totals.spent)}</b></div>
+                  <div><span className="fk-note">Orders on the way</span><b>{desk.totals.pending}</b></div>
+                </div>
+                {comparing && <div style={{ marginTop: 16 }}>{desk.compare(v => { setActiveSupplier(v); window.scrollTo({ top: 0 }) })}</div>}
+              </section>
+            ))}
 
-            {/* Search + compare toggle */}
-            <div className="x-wrap" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 16 }}>
-              <div style={{ flex: 1, minWidth: 180, position: 'relative' }}>
-                <Search size={14} color="#bbb" style={{ position:'absolute', left:12, top:'50%', transform:'translateY(-50%)' }} />
-                <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search products…"
-                  style={{ width:'100%', padding:'9px 12px 9px 34px', border:'1px solid #e0e0e0', borderRadius:9, fontSize:13, fontFamily:'inherit', outline:'none', boxSizing:'border-box' }} />
+            <div className="vc-bar">
+              <div className="vc-find">
+                <Search size={16} aria-hidden="true" />
+                <input value={search} onChange={e => setSearch(e.target.value)} placeholder={activeSupplier && !compareMode ? `Search ${activeSupplier.contact_name || activeSupplier.name}` : 'Search all products'} aria-label="Search products" />
               </div>
-              {compareMode && (
-                <div style={{ background: '#E1F5EE', border: '1px solid #a7f3d8', borderRadius: 9, padding: '8px 14px', fontSize: 12, fontWeight: 600, color: '#1D9E75', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <ArrowUpDown size={13} /> {comparedGroups.length} shared product{comparedGroups.length !== 1 ? 's' : ''} across suppliers
-                </div>
-              )}
+              {compareMode ? (
+                <span className="fk-count" style={{ padding: '9px 14px' }}>{comparedGroups.length} shared product{comparedGroups.length !== 1 ? 's' : ''} across vendors</span>
+              ) : <>
+                <Segmented label="Inventory" value={invFilter} onChange={setInvFilter} options={[['all', 'All'], ['missing', `Not in inventory${missingCount ? ` (${missingCount})` : ''}`], ['present', 'In inventory']]} />
+                <button type="button" className={`fk-btn${favFilter ? ' fav' : ''}`} aria-pressed={favFilter} onClick={() => setFavFilter(f => !f)}>
+                  <Star size={15} fill={favFilter ? '#FFA500' : 'none'} stroke={favFilter ? '#b87700' : 'currentColor'} /> Favourites{favFilter && visibleCatalog.length > 0 ? ` (${visibleCatalog.length})` : ''}
+                </button>
+                <select value={sortMode} onChange={e => changeSort(e.target.value)} aria-label="Sort products">
+                  <option value="name">Name A–Z</option>
+                  <option value="tag">Tag A–Z</option>
+                  <option value="price-asc">Cost: low–high</option>
+                  <option value="price-desc">Cost: high–low</option>
+                </select>
+                <button type="button" className={`fk-btn${selectMode ? ' on' : ''}`} aria-pressed={selectMode} onClick={() => { if (selectMode) exitSelectMode(); else setSelectMode(true) }}><CheckCircle size={15} /> {selectMode ? 'Cancel select' : 'Select'}</button>
+              </>}
               {!compareMode && (
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <div style={{ display: 'flex', border: '1px solid #e0e0e0', borderRadius: 9, overflow: 'hidden' }}>
-                    {[
-                      { k: 'all', label: 'All' },
-                      { k: 'missing', label: `Not in inventory${missingCount ? ` (${missingCount})` : ''}` },
-                      { k: 'present', label: 'In inventory' },
-                    ].map((f, i) => (
-                      <button key={f.k} onClick={() => setInvFilter(f.k)} title="Filter by inventory status"
-                        style={{ padding: '8px 12px', border: 'none', borderLeft: i ? '1px solid #e0e0e0' : 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 600,
-                          background: invFilter === f.k ? (f.k === 'missing' ? '#E24B4A' : '#0d1b2a') : '#fff',
-                          color: invFilter === f.k ? '#fff' : '#888', whiteSpace: 'nowrap' }}>
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-                  <button onClick={() => setFavFilter(f => !f)} title="Show favorites only"
-                    style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'8px 12px', border:`1px solid ${favFilter ? '#FFA500' : '#e0e0e0'}`, borderRadius:9, cursor:'pointer', fontFamily:'inherit', fontSize:12, fontWeight:700,
-                      background: favFilter ? '#FFF8E1' : '#fff', color: favFilter ? '#FFA500' : '#aaa', whiteSpace:'nowrap', transition:'all 0.15s' }}>
-                    <Star size={13} fill={favFilter ? '#FFA500' : 'none'} stroke={favFilter ? '#FFA500' : '#aaa'} />
-                    Favourites{favFilter && visibleCatalog.length > 0 ? ` (${visibleCatalog.length})` : ''}
-                  </button>
-                </div>
-              )}
-              {!compareMode && (
-                <div title="Sort products" style={{ display: 'flex', alignItems: 'center', gap: 5, border: '1px solid #e0e0e0', borderRadius: 9, padding: '0 4px 0 10px', background: '#fff' }}>
-                  <ArrowUpDown size={13} color="#999" style={{ flexShrink: 0 }} />
-                  <select value={sortMode} onChange={e => changeSort(e.target.value)}
-                    style={{ border: 'none', outline: 'none', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: '#0d1b2a', background: 'transparent', cursor: 'pointer', padding: '8px 2px', maxWidth: 150 }}>
-                    <option value="name">Name A–Z</option>
-                    <option value="tag">Tag A–Z</option>
-                    <option value="price-asc">Cost: low–high</option>
-                    <option value="price-desc">Cost: high–low</option>
-                  </select>
-                </div>
-              )}
-              {!compareMode && (
-                <div style={{ display: 'flex', border: '1px solid #e0e0e0', borderRadius: 9, overflow: 'hidden' }}>
-                  <button onClick={() => changeView('grid')} title="Grid" style={{ padding: '8px 11px', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', background: view === 'grid' ? '#0d1b2a' : '#fff' }}>
-                    <LayoutGrid size={15} color={view === 'grid' ? '#fff' : '#999'} />
-                  </button>
-                  <button onClick={() => changeView('list')} title="List" style={{ padding: '8px 11px', border: 'none', borderLeft: '1px solid #e0e0e0', cursor: 'pointer', display: 'flex', alignItems: 'center', background: view === 'list' ? '#0d1b2a' : '#fff' }}>
-                    <List size={15} color={view === 'list' ? '#fff' : '#999'} />
-                  </button>
+                <div className="fk-seg" role="group" aria-label="View">
+                  <button type="button" className={view === 'grid' ? 'on' : ''} aria-pressed={view === 'grid'} aria-label="Grid" title="Grid" onClick={() => changeView('grid')}><LayoutGrid size={16} /></button>
+                  <button type="button" className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} aria-label="List" title="List" onClick={() => changeView('list')}><List size={16} /></button>
                 </div>
               )}
             </div>
@@ -1603,18 +1626,12 @@ export default function SupplierCatalog({ tabs = null, startWith = null }) {
             ) : (
               <div>
                 {selectedIds.size > 0 && (
-                  <div style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 16px', background:'#FFF8E1', border:'1px solid #FAEEDA', borderRadius:12, marginBottom:14 }}>
-                    <span style={{ fontSize:13, fontWeight:600, color:'#854F0B' }}>{selectedIds.size} selected</span>
-                    <Button variant="ghost" onClick={deleteSelected} style={{ color:'#E24B4A', fontSize:12, padding:'4px 10px' }}>
-                      <Trash2 size={13} /> Delete selected
-                    </Button>
-                    <Button onClick={analyzeSelected} disabled={saving} style={{ fontSize:12, padding:'4px 10px' }}>
-                      <Calculator size={13} /> Analyse first
-                    </Button>
-                    <Button variant="ghost" onClick={openBatchPO} style={{ fontSize:12, padding:'4px 10px' }}>
-                      <Truck size={13} /> Straight to batch PO
-                    </Button>
-                    <button onClick={() => setSelectedIds(new Set())} style={{ marginLeft:'auto', background:'none', border:'none', cursor:'pointer', color:'#aaa', fontSize:12 }}>Clear</button>
+                  <div className="vc-card vc-do" style={{ alignItems: 'center', padding: '12px 16px', background: '#fff0d2' }}>
+                    <b style={{ fontSize: 14, fontWeight: 600, color: '#0d1b2a', marginRight: 'auto', whiteSpace: 'nowrap' }}>{selectedIds.size} selected</b>
+                    <button type="button" className="vc-main" onClick={analyzeSelected} disabled={saving}><Calculator size={15} /> Analyse first</button>
+                    <button type="button" className="fk-btn" onClick={openBatchPO}><Truck size={15} /> Straight to batch PO</button>
+                    <button type="button" className="fk-btn" style={{ color: '#b93231' }} onClick={deleteSelected}><Trash2 size={15} /> Delete selected</button>
+                    <button type="button" className="fk-btn" onClick={() => setSelectedIds(new Set())}>Clear</button>
                   </div>
                 )}
 
@@ -2290,7 +2307,7 @@ export default function SupplierCatalog({ tabs = null, startWith = null }) {
         )
       })()}
 
-      {vendorBox && <Vendors box={vendorBox} toast={toast} onClose={changed => { setVendorBox(null); if (changed) reloadVendors() }} />}
+      {desk.windows}
 
       <Toasts toasts={toast.toasts} />
     </div>
@@ -2300,6 +2317,7 @@ export default function SupplierCatalog({ tabs = null, startWith = null }) {
 // ── Apple-style catalog grid ───────────────────────────────
 function CatalogGrid({ items, activeSupplier, suppliers, selectMode, selectedIds, onToggleSelect, inventoryNames, onView, onPO, onEdit, onBarcode, onDelete, favs = new Set(), onToggleFav }) {
   const [openMenuId, setOpenMenuId] = useState(null)
+  const noPhotos = !items.some(i => i.image_url)
   const inInventory = item => inventoryNames?.has((item.product_name || '').toLowerCase().trim())
   const supplierNames = item => {
     const s = suppliers?.find(x => x.id === item.supplier_id)
@@ -2311,44 +2329,43 @@ function CatalogGrid({ items, activeSupplier, suppliers, selectMode, selectedIds
     <>
       <style>{`
         @keyframes catIn { from { opacity:0; transform: translateY(14px);} to { opacity:1; transform: translateY(0);} }
-        .cat-grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 372px), 1fr)); gap: 34px 28px; }
-        .cat-card { animation: catIn 0.32s ease both; position:relative; display:flex; flex-direction:column; height:100%; }
-        .cat-tile { position:relative; width:100%; aspect-ratio:372/443; border-radius:22px; overflow:hidden; cursor:pointer;
-          background: #fff;
-          box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.95), inset 0 -3px 8px rgba(0,0,0,0.07), inset 0 0 0 1px rgba(0,0,0,0.04), 0 2px 6px rgba(0,0,0,0.05);
-          transition: transform .28s cubic-bezier(.2,.7,.3,1), box-shadow .28s; }
-        .cat-card:hover .cat-tile { transform: translateY(-6px) scale(1.012); box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.95), 0 16px 34px rgba(13,27,42,0.16); }
-        .cat-tile.sel { outline:3px solid #FFA500; outline-offset:2px; }
-        .cat-tile img { width:100%; height:100%; object-fit:contain; background:#fff; display:block; padding:25px; box-sizing:border-box; }
-        @media (max-width: 600px) { .cat-grid { gap: 16px; } .cat-tile img { padding: 16px; } .cat-tile { border-radius: 18px; } }
-        .cat-meta { position:absolute; bottom:12px; left:12px; right:12px; display:flex; gap:8px; flex-wrap:wrap; }
-        .cat-chip { display:inline-flex; align-items:center; gap:4px; font-size:11.5px; font-weight:700; color:#4a5568; background:rgba(255,255,255,0.9); backdrop-filter:blur(6px); padding:5px 10px; border-radius:999px; box-shadow:0 2px 6px rgba(0,0,0,0.08); }
-        .cat-kebab { position:absolute; top:12px; right:12px; display:flex; align-items:center; gap:7px; opacity:0; transition:opacity .2s; }
-        .cat-card:hover .cat-kebab, .cat-kebab.pinned { opacity:1; }
+        .cat-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 212px), 1fr)); gap:16px; }
+        .cat-card { animation:catIn .28s ease both; position:relative; display:flex; flex-direction:column; height:100%; background:#fff; border-radius:18px; overflow:hidden; border:1px solid #ebe6dc; transition:box-shadow .2s, border-color .2s; }
+        .cat-card:hover { border-color:#e0d8c9; box-shadow:0 10px 26px rgba(13,27,42,.1); }
+        .cat-card.sel { border-color:#FFA500; box-shadow:0 0 0 2px #FFA500; }
+        .cat-tile { position:relative; width:100%; aspect-ratio:1; overflow:hidden; cursor:pointer; background:#fff; }
+        /* none of them has a photo: a low band, not rows of big empty squares */
+        .cat-tile.none { aspect-ratio:16/10; background:#f8f7f4; }
+        .cat-tile img { width:100%; height:100%; object-fit:contain; display:block; padding:16px; box-sizing:border-box; }
+        .cat-meta { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+        .cat-chip { display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:500; color:#4a443b; background:#f8f7f4; padding:3px 9px; border-radius:99px; }
+        .cat-chip.up { background:#dff3ea; color:#13543d; }
+        .cat-flag { position:absolute; left:10px; top:10px; z-index:2; padding:4px 10px; border-radius:99px; background:rgba(255,255,255,.94); border:1px solid #ebe6dc; color:#93450a; font-size:11.5px; font-weight:500; }
+        .cat-kebab { position:absolute; top:8px; right:8px; z-index:4; display:flex; align-items:center; gap:7px; }
         .cat-tray { display:flex; align-items:center; gap:7px; max-width:0; opacity:0; overflow:hidden; transition: max-width .32s cubic-bezier(.2,.7,.3,1), opacity .22s; }
         .cat-tray.open { max-width:160px; opacity:1; }
         .cat-act { width:34px; height:34px; border-radius:11px; border:none; cursor:pointer; display:flex; align-items:center; justify-content:center; flex-shrink:0; background:rgba(255,255,255,0.92); backdrop-filter:blur(6px); box-shadow:0 2px 8px rgba(0,0,0,0.14); transition:transform .15s; }
         .cat-act:hover { transform:scale(1.1); }
         .cat-sel { position:absolute; top:14px; left:14px; z-index:2; width:26px; height:26px; border-radius:8px; border:2px solid rgba(255,255,255,0.9); background:rgba(255,255,255,0.85); cursor:pointer; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(0,0,0,0.12); }
         .cat-sel.on { background:#FFA500; border-color:#FFA500; }
-        .cat-po { display:inline-flex; align-items:center; gap:7px; background:linear-gradient(135deg,#4aa3ec,#2f7fd6); color:#fff; border:none; border-radius:999px; padding:9px 18px; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; box-shadow:0 4px 12px rgba(47,127,214,0.32); transition:transform .15s; }
-        .cat-po:hover { transform:translateY(-2px); }
+        .cat-body { display:flex; flex-direction:column; flex:1; padding:12px 14px 14px; }
+        .cat-name { font-size:14.5px; font-weight:600; line-height:1.35; color:#0d1b2a; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+        .cat-sub { font-size:12px; color:#5f584d; margin-top:2px; }
+        .cat-buy { display:flex; align-items:flex-end; justify-content:space-between; gap:8px; margin-top:auto; padding-top:12px; }
+        .cat-price b { display:block; font-size:16.5px; font-weight:700; letter-spacing:-.02em; color:#0d1b2a; font-variant-numeric:tabular-nums; }
+        .cat-price small { display:block; font-size:12px; color:#5f584d; font-variant-numeric:tabular-nums; }
+        .cat-po { flex-shrink:0; min-height:38px; padding:0 14px; display:inline-flex; align-items:center; gap:7px; border:0; border-radius:11px; background:#0d1b2a; color:#fff; font-size:13px; font-weight:600; font-family:inherit; cursor:pointer; transition:background .15s; }
+        .cat-po:hover { background:#22384f; }
         @media (max-width: 768px) {
-          .cat-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)) !important; gap: 14px !important; }
-          .cat-tile { min-height: 0 !important; }
-          .cat-tile img { padding: 14px !important; }
-          .cat-chip { font-size: 10.5px !important; padding: 4px 8px !important; }
-          /* No hover on phones — keep the 3-dots button visible and compact */
-          .cat-kebab { opacity: 1 !important; top: 8px !important; right: 8px !important; }
-          .cat-act { width: 30px !important; height: 30px !important; border-radius: 9px !important; }
-          /* Open the actions as a downward dropdown so they never slide over the badge */
-          .cat-tray { position: absolute; top: 38px; right: 0; flex-direction: column; align-items: stretch;
-            max-width: none !important; max-height: 0; overflow: hidden; opacity: 0;
-            background: #fff; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.18);
-            transition: max-height .28s ease, opacity .2s; }
-          .cat-tray.open { max-height: 160px; opacity: 1; padding: 5px; gap: 5px; }
-          /* Shrink the "not in inventory" flag so it can't reach the 3-dots */
-          .cat-flag { font-size: 8px !important; padding: 2px 6px !important; top: 8px !important; left: 8px !important; letter-spacing: 0 !important; max-width: 60%; }
+          .cat-grid { grid-template-columns:repeat(auto-fill, minmax(min(100%, 155px), 1fr)); gap:12px; }
+          .cat-tile img { padding:12px; }
+          .cat-body { padding:10px 12px 12px; }
+          .cat-buy { flex-direction:column; align-items:stretch; }
+          .cat-po { justify-content:center; }
+          .cat-flag { font-size:11px; padding:3px 8px; max-width:62%; }
+          /* the actions drop down, so they never cover the label */
+          .cat-tray { position:absolute; top:38px; right:0; flex-direction:column; align-items:stretch; max-width:none !important; max-height:0; background:#fff; border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.18); transition:max-height .28s ease, opacity .2s; }
+          .cat-tray.open { max-height:160px; opacity:1; padding:5px; gap:5px; }
         }
       `}</style>
       <div className="cat-grid">
@@ -2357,11 +2374,11 @@ function CatalogGrid({ items, activeSupplier, suppliers, selectMode, selectedIds
           const sel = selectedIds?.has(item.id)
           const menuOpen = openMenuId === item.id
           return (
-            <div key={item.id} className="cat-card" onMouseEnter={() => { if (openMenuId && openMenuId !== item.id) setOpenMenuId(null) }}>
-              <ImageTile src={item.image_url} className={`cat-tile ${sel ? 'sel' : ''}`} onClick={() => selectMode ? onToggleSelect(item.id) : onView(item)}>
+            <div key={item.id} className={`cat-card${sel ? ' sel' : ''}`} onMouseEnter={() => { if (openMenuId && openMenuId !== item.id) setOpenMenuId(null) }}>
+              <ImageTile src={item.image_url} className={`cat-tile${noPhotos ? ' none' : ''}`} onClick={() => selectMode ? onToggleSelect(item.id) : onView(item)}>
                 {item.image_url
                   ? <img src={item.image_url} alt={item.product_name} onError={e=>{e.target.style.display='none'}} />
-                  : <div style={{ width:'100%', height:'100%', display:'flex', alignItems:'center', justifyContent:'center' }}><Package size={52} color="#cfcfd6" /></div>}
+                  : <div style={{ width:'100%', height:'100%', display:'flex', alignItems:'center', justifyContent:'center', background:'#f8f7f4' }}><Package size={34} color="#c5bdae" /></div>}
 
                 {selectMode && (
                   <div className={`cat-sel ${sel ? 'on' : ''}`} onClick={e => { e.stopPropagation(); onToggleSelect(item.id) }}>
@@ -2369,29 +2386,7 @@ function CatalogGrid({ items, activeSupplier, suppliers, selectMode, selectedIds
                   </div>
                 )}
 
-                {!inInventory(item) && (
-                  <span className="cat-flag" style={{ position:'absolute', top:12, left:12, zIndex:2, fontSize:10, fontWeight:700, color:'#fff', background:'#E24B4A', padding:'3px 9px', borderRadius:99, boxShadow:'0 2px 8px rgba(226,75,74,0.4)', textTransform:'uppercase', letterSpacing:'0.3px' }}>Not in inventory</span>
-                )}
-
-                <div className="cat-meta">
-                  {item.pieces ? <span className="cat-chip"><BrickIcon size={16} color="#FFA500" /> {item.pieces}</span> : null}
-                  {item.age_range ? <span className="cat-chip"><CakeIcon size={14} color="#378ADD" /> {item.age_range}</span> : null}
-                  {m > 0 && <span className="cat-chip"><Percent size={12} color="#1D9E75" /><span style={{ color:'#1D9E75' }}>{m}%</span></span>}
-                </div>
-
-                {/* Star button — top-left, drops below the "Not in inventory" badge when present */}
-                {!selectMode && (
-                  <button onClick={e => { e.stopPropagation(); onToggleFav && onToggleFav(item.id) }}
-                    title={favs.has(item.id) ? 'Remove from favourites' : 'Add to favourites'}
-                    style={{ position:'absolute', top: inInventory(item) ? 12 : 50, left:12, zIndex:3,
-                      width:34, height:34, borderRadius:11, border:'none', cursor:'pointer',
-                      display:'flex', alignItems:'center', justifyContent:'center',
-                      background: favs.has(item.id) ? 'rgba(255,165,0,0.92)' : 'rgba(255,255,255,0.85)',
-                      backdropFilter:'blur(6px)', boxShadow:'0 2px 8px rgba(0,0,0,0.12)',
-                      transition:'top .15s, background .15s' }}>
-                    <Star size={16} fill={favs.has(item.id) ? '#fff' : 'none'} stroke={favs.has(item.id) ? '#fff' : '#aaa'} />
-                  </button>
-                )}
+                {!inInventory(item) && !selectMode && <span className="cat-flag">Not in inventory</span>}
 
                 {!selectMode && (
                   <div className={`cat-kebab ${menuOpen ? 'pinned' : ''}`} onClick={e => e.stopPropagation()}>
@@ -2400,29 +2395,31 @@ function CatalogGrid({ items, activeSupplier, suppliers, selectMode, selectedIds
                       <button className="cat-act" title="Edit" onClick={() => onEdit(item)}><Edit2 size={15} color="#0d1b2a" /></button>
                       <button className="cat-act" title="Delete" onClick={() => onDelete(item)}><Trash2 size={15} color="#E24B4A" /></button>
                     </div>
-                    <button className="cat-act" onClick={() => setOpenMenuId(menuOpen ? null : item.id)}>
+                    <button className="cat-act" title={favs.has(item.id) ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={favs.has(item.id)} onClick={() => onToggleFav && onToggleFav(item.id)}>
+                      <Star size={15} fill={favs.has(item.id) ? '#FFA500' : 'none'} stroke={favs.has(item.id) ? '#FFA500' : '#5f584d'} />
+                    </button>
+                    <button className="cat-act" title="More" aria-expanded={menuOpen} onClick={() => setOpenMenuId(menuOpen ? null : item.id)}>
                       {menuOpen ? <X size={15} color="#0d1b2a" /> : <MoreVertical size={15} color="#0d1b2a" />}
                     </button>
                   </div>
                 )}
               </ImageTile>
 
-              <div style={{ textAlign:'center', padding:'15px 8px 0', display:'flex', flexDirection:'column', flex:1 }}>
-                <div className="cat-name" style={{ fontSize:18, fontWeight:700, color:'#0d1b2a', letterSpacing:'-0.3px', lineHeight:1.2, minHeight:'2.4em', display:'flex', alignItems:'center', justifyContent:'center' }}>{item.product_name}</div>
-                <div style={{ fontSize:12, color:'#aaa', marginTop:4, fontWeight:600 }}>
-                  {!activeSupplier && <span>{supplierNames(item).main} · </span>}{item.category || item.unit}
+              <div className="cat-body">
+                <div className="cat-name" title={item.product_name}>{item.product_name}</div>
+                <div className="cat-sub">{!activeSupplier && `${supplierNames(item).main} · `}{item.category || item.unit}</div>
+                <div className="cat-meta">
+                  {item.pieces ? <span className="cat-chip"><BrickIcon size={14} color="#b87700" /> {item.pieces}</span> : null}
+                  {item.age_range ? <span className="cat-chip"><CakeIcon size={13} color="#2b6fae" /> {item.age_range}</span> : null}
+                  {m > 0 && <span className="cat-chip up" title="Added on top of the cost">+{m}%</span>}
                 </div>
-                <div style={{ marginTop:8, minHeight:'2.9em', display:'flex', flexDirection:'column', justifyContent:'flex-end' }}>
-                  {item.cost_price ? <div style={{ fontSize:12, color:'#999', fontWeight:600 }}>Cost MVR {Number(item.cost_price).toFixed(2)}</div> : null}
-                  <div style={{ fontSize:20, fontWeight:800, color:'#0d1b2a', letterSpacing:'-0.4px' }}>
-                    {item.sell_price ? `MVR ${Number(item.sell_price).toFixed(2)}` : (item.cost_price ? '—' : 'No price')}
+                <div className="cat-buy">
+                  <div className="cat-price">
+                    <b>{item.sell_price ? `MVR ${Number(item.sell_price).toFixed(2)}` : (item.cost_price ? '—' : 'No price')}</b>
+                    {item.cost_price ? <small>Cost MVR {Number(item.cost_price).toFixed(2)}</small> : null}
                   </div>
+                  {!selectMode && <button className="cat-po" onClick={() => onPO(item)}><Truck size={15} /> Order</button>}
                 </div>
-                {!selectMode && (
-                  <div style={{ marginTop:'auto', paddingTop:13, paddingBottom:4 }}>
-                    <button className="cat-po" onClick={() => onPO(item)}><Truck size={15} /> Order</button>
-                  </div>
-                )}
               </div>
             </div>
           )

@@ -24,7 +24,7 @@ import Budget from './pages/Budget'
 import MoneyPots from './pages/MoneyPots'
 import MoneyRequests from './pages/MoneyRequests'
 import MonthClosing from './pages/MonthClosing'
-import Suppliers from './pages/Suppliers'
+import SupplierCatalog from './pages/SupplierCatalog'
 import OrderAnalysis from './pages/OrderAnalysis'
 import MessageCenter from './pages/MessageCenter'
 import Deliveries from './pages/Deliveries'
@@ -72,7 +72,7 @@ const ITEMS = {
   inventory:          { label: 'Inventory',         icon: Package,         render: <Inventory /> },
   'purchase-orders':  { label: 'Batch Orders',      icon: Truck,           render: <PurchaseOrders /> },
   'order-analysis':   { label: 'Order Analysis',    icon: Calculator,      render: <OrderAnalysis /> },
-  'supplier-catalog': { label: 'Vendors & Catalog', icon: Building2,       render: <Suppliers /> },
+  'supplier-catalog': { label: 'Vendors & Catalog', icon: Building2,       render: <SupplierCatalog /> },
   'sales-report':     { label: 'Sales Report',      icon: FileBarChart,    render: <SalesReport /> },
   'restock-planner':  { label: 'Restock Planner',   icon: CalendarClock,   render: <RestockPlanner /> },
   'future-plans':     { label: 'Future Plans',      icon: TrendingUp,      render: <FuturePlans /> },
