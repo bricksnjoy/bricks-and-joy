@@ -310,6 +310,19 @@ const GUIDES = [
     ],
   },
   {
+    id: 'subscriptions',
+    icon: DollarSign,
+    title: 'Subscriptions',
+    desc: 'The software the shop pays for: logins, prices and when each one runs out.',
+    steps: [
+      { text: 'Open Subscriptions and press "Add subscription". Write the name, the login email, the price and the start date.', tip: 'Logos for that name are looked up online. Tap the right one, or add your own picture.' },
+      { text: 'Choose Monthly, Yearly or a number of months. The expire date fills in by itself, and you can change it.' },
+      { text: 'Cancelled it, but it still works until the period ends? Turn "Renews by itself" off. It shows the day it runs out.' },
+      { text: 'To see a password, press "Show" and type your own back office password.', tip: 'It hides again after 30 seconds, and every look is written in the Audit Log.' },
+      { text: 'Payments are not added to the books from here. Record each one in Cost Management as Software.' },
+    ],
+  },
+  {
     id: 'dollars',
     icon: DollarSign,
     title: 'Dollar account',

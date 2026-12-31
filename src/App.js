@@ -44,8 +44,9 @@ import JoyClub from './pages/JoyClub'
 import Loans from './pages/Loans'
 import Cash from './pages/Cash'
 import Dollars from './pages/Dollars'
+import Subscriptions from './pages/Subscriptions'
 import {
-  LayoutDashboard, ShoppingCart, Package, Users,
+  LayoutDashboard, ShoppingCart, Package, Users, Repeat,
   DollarSign, BarChart2, Truck, ChevronDown, ChevronRight,
   LogOut, Building2, FileText, Menu, CalendarDays, BookOpen,
   GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, CalendarClock, ListChecks, Target, PieChart, PiggyBank, Stamp, Lock, Wrench, Trash2, Undo2, Pencil, Plus } from 'lucide-react'
@@ -82,6 +83,7 @@ const ITEMS = {
   'profit-loss':      { label: 'Financial Reports', icon: FileText,        render: <ProfitLoss /> },
   reconciliation:     { label: 'Reconciliation',    icon: Scale,           render: <Reconciliation /> },
   costs:              { label: 'Cost Management',    icon: DollarSign,      render: <CostManagement /> },
+  subscriptions:      { label: 'Subscriptions',     icon: Repeat,          render: <Subscriptions /> },
   ads:                { label: 'Ads & Campaigns',   icon: Megaphone,       render: <Ads /> },
   vendors:            { label: 'Vendors',           icon: Building2,       render: <Vendors /> },
   statistics:         { label: 'Analytics',         icon: BarChart2,       render: <Statistics /> },
@@ -97,7 +99,7 @@ const DEFAULT_NAV = [
   { id: 'plan',       section: 'Plan & Money',   items: ['money-requests', 'budget', 'money-pots', 'month-closing'] },
   { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
   { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'restock-planner', 'sales-report'] },
-  { id: 'accounting', section: 'Accounting',     items: ['cash', 'dollars', 'loans', 'future-plans', 'profit-loss', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
+  { id: 'accounting', section: 'Accounting',     items: ['cash', 'dollars', 'loans', 'future-plans', 'profit-loss', 'reconciliation', 'costs', 'subscriptions', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
   // Where pages are put while the menu is being cleaned up
   { id: 'improve',    section: 'Need improvement', items: [] },
   { id: 'waste',      section: 'Waste',            items: [] },

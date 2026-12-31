@@ -2402,3 +2402,30 @@ alter table orders add column if not exists stock_place text;
 -- The boat an island order goes on: { island, address, name, phone, spot, time },
 -- or { door: true } when staff changed a boat order to door delivery
 alter table orders add column if not exists boat jsonb;
+
+-- Software and services the shop pays for (back office → Subscriptions).
+-- The period is `months` long (1 monthly, 12 yearly, or any number) and `price`
+-- is for one whole period. `expires_on` is the end of the period it was in when
+-- last saved: while `renews` is on the page rolls it forward by itself, and once
+-- it is off that is the day the subscription runs out.
+create table if not exists subscriptions (
+  id          uuid primary key default gen_random_uuid(),
+  name        text not null,
+  logo_url    text,
+  login_email text,
+  description text,
+  price       numeric(12,2) not null default 0 check (price >= 0),
+  currency    text not null default 'USD' check (currency in ('USD', 'MVR')),
+  months      integer not null default 1 check (months between 1 and 120),
+  start_date  date not null,
+  expires_on  date not null,
+  renews      boolean not null default true,
+  created_at  timestamptz not null default now()
+);
+
+-- Encrypted, and only reached through server/routes/subscriptions.js
+create table if not exists subscription_passwords (
+  subscription_id uuid primary key references subscriptions(id) on delete cascade,
+  sealed text not null,
+  set_at timestamptz not null default now()
+);

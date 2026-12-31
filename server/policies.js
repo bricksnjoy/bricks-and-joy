@@ -110,6 +110,8 @@ const TABLES = {
   ad_campaign_months:    backOffice,
   financial_snapshots:   backOffice,
   early_months:          backOffice,
+  // Their passwords are not here: only routes/subscriptions.js reaches those
+  subscriptions:         backOffice,
   profiles:              backOffice,
 
   // The coupon list itself is staff-only. Shoppers never read it — they call

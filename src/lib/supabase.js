@@ -670,6 +670,14 @@ export const supabase = {
     post: (path, body = {}) => apiFetch(`/plan/${path}`, { body }),
   },
 
+  // Passwords of the software we pay for (server/routes/subscriptions.js)
+  subscriptions: {
+    saved: () => apiFetch('/subscriptions', { method: 'GET' }),
+    logos: name => apiFetch(`/subscriptions/logos?name=${encodeURIComponent(name)}`, { method: 'GET' }),
+    setPassword: (id, password) => apiFetch(`/subscriptions/${id}/password`, { body: { password } }),
+    show: (id, confirm) => apiFetch(`/subscriptions/${id}/show`, { body: { confirm } }),
+  },
+
   // The Joy Club (server/routes/loyalty.js): get(path) reads, post(path, body) writes
   loyalty: {
     get: path => apiFetch(`/loyalty/${path}`, { method: 'GET' }),

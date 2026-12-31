@@ -2,32 +2,14 @@
 //
 // Everybody signs in against a hash, which cannot be read back. The owner asked
 // for the passwords we generate to be kept where they can be looked up, so a
-// second copy is stored encrypted (AES-256-GCM). The key comes from JWT_SECRET,
-// which lives in server/.env and not in the database, so a stolen copy of the
-// database does not give the passwords away. Only the Admin login can open one,
-// after typing its own password again (routes/staff.js).
+// second copy is stored encrypted (lib/sealed.js). Only the Admin login can open
+// one, after typing its own password again (routes/staff.js).
 
 const crypto = require('crypto')
 const db = require('../db')
 const auth = require('../auth')
 
-const key = crypto.hkdfSync('sha256', process.env.JWT_SECRET, 'bricksandjoy', 'staff-passwords', 32)
-const KEY = Buffer.from(key)
-
-// The user id is bound in, so one person's sealed password cannot be moved onto another's row
-function seal(userId, password) {
-  const iv = crypto.randomBytes(12)
-  const c = crypto.createCipheriv('aes-256-gcm', KEY, iv).setAAD(Buffer.from(userId))
-  const body = Buffer.concat([c.update(password, 'utf8'), c.final()])
-  return Buffer.concat([iv, c.getAuthTag(), body]).toString('base64')
-}
-function open(userId, sealed) {
-  try {
-    const b = Buffer.from(sealed, 'base64')
-    const d = crypto.createDecipheriv('aes-256-gcm', KEY, b.subarray(0, 12)).setAAD(Buffer.from(userId)).setAuthTag(b.subarray(12, 28))
-    return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8')
-  } catch { return null }     // JWT_SECRET has changed since: make a new password
-}
+const { seal, open } = require('./sealed')('staff-passwords')
 
 // Four groups of four, without the letters and numbers people mix up (0/O, 1/l/I)
 const LETTERS = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'
