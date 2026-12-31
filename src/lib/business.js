@@ -1,10 +1,13 @@
-import * as XLSX from 'xlsx'
 import { supabase } from './supabase'
 import { localToday } from './dates'
 import { netOf, isRevenue, costOfRow } from './money'
 import { buildLedger, isTopup, topupInfo } from './adLedger'
 import { SHEET_GROUPS, sheetGroupOf } from './costCategories'
 import { loanState } from './loans'
+import { saveWorkbook, business } from './docs/make'
+import { sectionSheet } from './docs/sections'
+import { colName } from './docs/workbook'
+import { fileName, shortDay } from './docs/reports'
 
 export const AD_CATS = ['Meta Ads', 'Promotions', 'Sponsorship']
 export const OPEN_KEY = 'bnj_opening_balance'
@@ -115,51 +118,51 @@ export function computeBusiness(data) {
 }
 
 // ── Excel export — one workbook with a sheet per section ──────────────────────────
+const MONEY = label => ({ label, type: 'money' })
+const COUNT = label => ({ label, type: 'int' })
+const TEXT = label => ({ label, type: 'text' })
+
 export function exportBusinessExcel(data, opening = getOpening()) {
   const c = computeBusiness(data)
-  const r2 = n => Math.round(num(n) * 100) / 100
-  const wb = XLSX.utils.book_new()
-
-  const perf = [['Month', 'Orders', 'Revenue', 'Cost of sales', 'Advertising', 'Other costs', 'Loan', 'Total exp', 'Profit']]
-  c.monthly.forEach(r => perf.push([monthLabel(r.m), r.orders, r2(r.revenue), r2(r.cogs), r2(r.ad), r2(r.other), r2(r.loan), r2(r.totalExp), r2(r.profit)]))
-  perf.push(['Total', c.totals.orders, r2(c.totals.revenue), r2(c.totals.cogs), r2(c.totals.ad), r2(c.totals.other), r2(c.totals.loan), r2(c.totals.totalExp), r2(c.totals.profit)])
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(perf), 'Monthly Performance')
-
   const closing = opening + c.totals.revenue - c.totals.totalExp
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
-    ['Cashflow', 'MVR'], ['Opening balance at bank', r2(opening)], ['Total revenue (cash in)', r2(c.totals.revenue)],
-    ['Total expenses (cash out)', r2(c.totals.totalExp)], ['Closing balance at bank', r2(closing)],
-  ]), 'Cashflow')
-
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
-    ['Inventory', 'Value'], ['Opening inventory value', r2(c.inventory.openingInv)], ['Purchases during period', r2(c.inventory.purchasesVal)],
-    ['Cost of goods sold', r2(c.inventory.cogs)], ['Closing inventory value', r2(c.inventory.closing)],
-    ['Stock turn', r2(c.inventory.turn) + '×'], ['How long to sell (days)', Math.round(c.inventory.days)],
-  ]), 'Inventory')
-
-  const adv = [['Advertising platform / category', 'Spent']]
-  c.adBreakdown.forEach(([cat, amt]) => adv.push([cat, r2(amt)]))
-  adv.push(['Total', r2(c.totals.ad)])
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(adv), 'Advertising')
-
-  const loanRows = [['Lender', 'Used for', 'Received', 'Tenure', 'Grace', 'Rate %', 'Amount', 'Payable', 'Profit cost', 'Monthly', 'Paid', 'Left']]
-  c.loanRows.forEach(l => loanRows.push([
-    l.lender || '', l.purpose || '', l.received_date || l.taken_on || '',
-    l.tenure_months || '', l.grace_months || 0, num(l.profit_rate),
-    r2(l.amount), r2(l.payable), r2(l.profitCost), r2(l.monthly_payment), r2(l.paid), r2(l.remaining),
-  ]))
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(loanRows), 'Loans')
-
-  const prod = [['Product', 'Category', 'Sold', 'In stock', 'Spent on stock', 'Revenue', 'Profit', 'Cost covered?']]
-  c.productAnalysis.forEach(r => prod.push([r.name, r.category, r.soldQty, r.stock, r2(r.spent), r2(r.revenue), r2(r.profit), r.covered ? 'Yes' : 'Not yet']))
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(prod), 'Products')
-
-  const cat = [['Category', 'Products', 'Spent on stock', 'Revenue', 'Profit', 'Cost covered?']]
-  c.categorySummary.forEach(r => cat.push([r.category, r.items, r2(r.spent), r2(r.revenue), r2(r.profit), r.covered ? 'Yes' : 'Not yet']))
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(cat), 'Categories')
-
-  const today = localToday()
-  XLSX.writeFile(wb, `bricks-and-joy-business-sheet-${today}.xlsx`)
+  const sheet = (name, title, widths, section) => ({ name, title, period: 'All time', widths, sections: [section] })
+  const sheets = [
+    sheet('Monthly Performance', 'Monthly Performance', [16, 11, 16, 16, 15, 15, 14, 16, 16], {
+      columns: [TEXT('Month'), COUNT('Orders'), MONEY('Revenue'), MONEY('Cost of sales'), MONEY('Advertising'), MONEY('Other costs'), MONEY('Loan'), MONEY('Total expenses'), MONEY('Profit')],
+      rows: c.monthly.map(r => [monthLabel(r.m), r.orders, r.revenue, r.cogs, r.ad, r.other, r.loan, { v: r.totalExp, f: a => `SUM(D${a.row}:G${a.row})` }, { v: r.profit, f: a => `C${a.row}-H${a.row}` }]),
+      total: ['Total', 'sum', 'sum', 'sum', 'sum', 'sum', 'sum', 'sum', 'sum'],
+    }),
+    sheet('Cashflow', 'Cashflow', [44, 20], {
+      columns: [TEXT('Cashflow'), MONEY('MVR')],
+      rows: [['Opening balance at bank', opening], ['Total revenue (cash in)', c.totals.revenue], ['Total expenses (cash out)', c.totals.totalExp]],
+      total: ['Closing balance at bank', { v: closing, f: a => `B${a.first}+B${a.first + 1}-B${a.first + 2}` }],
+    }),
+    sheet('Inventory', 'Inventory', [44, 20], {
+      columns: [TEXT('Inventory'), MONEY('Value')],
+      rows: [['Opening inventory value', c.inventory.openingInv], ['Purchases during period', c.inventory.purchasesVal], ['Cost of goods sold', c.inventory.cogs], ['Closing inventory value', c.inventory.closing],
+        ['Stock turn', { v: c.inventory.turn, type: 'times' }], ['How long to sell', { v: Math.round(c.inventory.days), type: 'days' }]],
+    }),
+    sheet('Advertising', 'Advertising', [44, 20], {
+      columns: [TEXT('Advertising platform / category'), MONEY('Spent')], rows: c.adBreakdown, total: ['Total', { v: c.totals.ad, f: a => (c.adBreakdown.length ? `SUM(B${a.first}:B${a.last})` : '0') }],
+    }),
+    sheet('Loans', 'Loans', [24, 22, 14, 10, 10, 10, 15, 15, 14, 14, 15, 15], {
+      columns: [TEXT('Lender'), TEXT('Used for'), TEXT('Received'), COUNT('Months'), COUNT('Grace'), { label: 'Rate', type: 'pct' }, MONEY('Amount'), MONEY('To pay back'), MONEY('Cost'), MONEY('Monthly'), MONEY('Paid'), MONEY('Left')],
+      rows: c.loanRows.map(l => [l.lender || '', l.purpose || '', shortDay(l.received_date || l.taken_on || ''), num(l.tenure_months), num(l.grace_months), num(l.profit_rate) / 100, num(l.amount), l.payable, l.profitCost, num(l.monthly_payment), l.paid, l.remaining]),
+      total: c.loanRows.length ? ['Total', '', '', '', '', '', 'sum', 'sum', 'sum', '', 'sum', 'sum'] : undefined,
+      note: c.loanRows.length ? '' : 'No loans.',
+    }),
+    sheet('Products', 'Products', [44, 20, 10, 11, 16, 16, 16, 15], {
+      columns: [TEXT('Product'), TEXT('Category'), COUNT('Sold'), COUNT('In stock'), MONEY('Spent on stock'), MONEY('Revenue'), MONEY('Profit'), TEXT('Cost covered?')],
+      rows: c.productAnalysis.map(r => [r.name, r.category, r.soldQty, r.stock, r.spent, r.revenue, r.profit, r.covered ? 'Yes' : 'Not yet']),
+      total: c.productAnalysis.length ? ['Total', '', 'sum', 'sum', 'sum', 'sum', 'sum', ''] : undefined,
+    }),
+    sheet('Categories', 'Categories', [34, 11, 18, 18, 18, 15], {
+      columns: [TEXT('Category'), COUNT('Products'), MONEY('Spent on stock'), MONEY('Revenue'), MONEY('Profit'), TEXT('Cost covered?')],
+      rows: c.categorySummary.map(r => [r.category, r.items, r.spent, r.revenue, r.profit, r.covered ? 'Yes' : 'Not yet']),
+      total: c.categorySummary.length ? ['Total', 'sum', 'sum', 'sum', 'sum', ''] : undefined,
+    }),
+  ]
+  return saveWorkbook(ctx => sheets.map(s => sectionSheet(s, ctx)), `${fileName(business().name, 'Business Sheet', localToday())}.xlsx`, 'Business Sheet')
 }
 
 // ── One-page "Business Summary" laid out like the owner's spreadsheet ─────────────
@@ -286,59 +289,70 @@ export function computeSummary(data, opening = getOpening(), rate = 15.42) {
 
 export async function exportBusinessSummary(data, opening = getOpening(), rate = 15.42) {
   if (!data) data = await loadBusinessData()
-  const r2 = n => Math.round(num(n) * 100) / 100
   const s = computeSummary(data, opening, rate)
   const { months, T, channels, columns, dollars: d } = s
   const { soldQty, cogsTotal, closing, closingQty, purchasesVal, purchasedQty, openingInv, turn, days } = s.inventory
-  const closingBank = s.closingBank
+  const n = columns.length
+  const L = i => colName(i)                       // the letter of a column
+  const exp = 3 + n                               // Total expenses, after the cost columns
+  const blank = { v: '', input: true }
+  const timing = Math.abs(d.adTiming) > 0.004
 
-  const B = '' // blank cell
-  const rows = []
-  rows.push(['Last Year Performance'])
-  rows.push(['Month', 'No. of Orders', 'Revenue', ...columns.map(([, l]) => l), 'Total Exp', 'Profit'])
-  months.forEach(r => rows.push([monthLabel(r.m), r.orderCount, r2(r.revenue), ...columns.map(([k]) => r2(r[k])), r2(r.totalExp), r2(r.profit)]))
-  rows.push(['Total', T.orderCount, r2(T.revenue), ...columns.map(([k]) => r2(T[k])), r2(T.totalExp), r2(T.profit)])
-  rows.push(['Advertise is counted in the month a campaign ran, at the rate of the top-up that paid for it.'])
-  rows.push([])
-  rows.push(['Advertising platforms spent', 'order', 'spent for Adv', 'Revenue'])
-  if (channels.length) channels.forEach(ch => rows.push([ch.channel, ch.orders, B, r2(ch.revenue)]))
-  else { rows.push(['Instagram', B, B, B]); rows.push(['TikTok', B, B, B]); rows.push(['Facebook', B, B, B]) }
-  rows.push(['Total', T.orderCount, r2(T.ad), r2(T.revenue)])
-  rows.push([])
-  rows.push(['Cashflow', 'MVR'])
-  rows.push(['Opening Balance at Bank', r2(opening)])
-  rows.push(['Total Revenue (Cash Received)', r2(T.revenue)])
-  rows.push(['Total Expenses (Cash Out)', r2(T.totalExp)])
-  if (Math.abs(d.adTiming) > 0.004) rows.push([d.adTiming > 0 ? 'Changed to USD, still in ad accounts' : 'Campaign spend with no top-up recorded', r2(-d.adTiming)])
-  rows.push(['Closing Balance at Bank', r2(closingBank)])
-  rows.push([])
-  rows.push(['Money changed to dollars', 'USD', 'MVR'])
-  rows.push(['Topped up into ad accounts', r2(d.topupUsd), r2(d.topupMvr)])
-  rows.push(['Used by campaigns', r2(d.usedUsd), r2(d.usedMvr)])
-  rows.push(['Still in ad accounts', r2(d.heldUsd), r2(d.heldMvr)])
-  if (d.costCount) rows.push(['Other costs paid in dollars', r2(d.costUsd), r2(d.costMvr)])
-  rows.push([`Paid ${d.extra >= 0 ? 'above' : 'below'} your rate (${rate} MVR/$)`, B, r2(Math.abs(d.extra))])
-  rows.push([])
-  rows.push(['Inventory', 'qty', 'Value'])
-  rows.push(['Opening Inventory Value', B, r2(openingInv)])
-  rows.push(['Purchases During year (Additions to stock)', purchasedQty, r2(purchasesVal)])
-  rows.push(['Cost of goods sold (Sold Qty)', soldQty, r2(cogsTotal)])
-  rows.push(['Closing Inventory Value', closingQty, r2(closing)])
-  rows.push(['Check Stock Turn', r2(turn) + 'x', B])
-  rows.push(['How long Inventory takes to sell? (days)', Math.round(days) + ' days', B])
-  rows.push([])
-  rows.push(['New Shipment Details', 'USD', 'MVR'])
-  for (let i = 0; i < 6; i++) rows.push([B, B, B])
-  rows.push(['Total', B, B])
-  rows.push([])
-  rows.push(['Sales Forecast Next 6 months (Payback)', B, 'MVR'])
-  rows.push(['Revenue', B, B]); rows.push(['Cost', B, B]); rows.push(['Exp', B, B])
-  rows.push(['Net Profit', B, B]); rows.push(['Payback Period (months)', B, B])
-
-  const ws = XLSX.utils.aoa_to_sheet(rows)
-  ws['!cols'] = [{ wch: 34 }, { wch: 13 }, { wch: 16 }, { wch: 20 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 13 }, { wch: 13 }]
-  const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, ws, 'Business Summary')
-  const today = localToday()
-  XLSX.writeFile(wb, `bricks-and-joy-business-summary-${today}.xlsx`)
+  const sections = [
+    {
+      title: 'Performance, month by month',
+      columns: [TEXT('Month'), COUNT('Orders'), MONEY('Revenue'), ...columns.map(([, l]) => MONEY(l)), MONEY('Total expenses'), MONEY('Profit')],
+      rows: months.map(r => [monthLabel(r.m), r.orderCount, r.revenue, ...columns.map(([k]) => r[k]),
+        { v: r.totalExp, f: a => `SUM(${L(3)}${a.row}:${L(exp - 1)}${a.row})` }, { v: r.profit, f: a => `C${a.row}-${L(exp)}${a.row}` }]),
+      total: ['Total', ...Array(n + 4).fill('sum')],
+      note: 'Advertise is counted in the month a campaign ran, at the rate of the top-up that paid for it.',
+    },
+    {
+      title: 'Advertising platforms',
+      columns: [TEXT('Platform'), COUNT('Orders'), MONEY('Spent on ads'), MONEY('Revenue')],
+      rows: channels.length ? channels.map(ch => [ch.channel, ch.orders, blank, ch.revenue]) : ['Instagram', 'TikTok', 'Facebook'].map(x => [x, blank, blank, blank]),
+      total: ['Total', T.orderCount, T.ad, T.revenue],
+      note: 'What was spent is known for all platforms together, not for each one, so fill those in if you have them.',
+    },
+    {
+      title: 'Cashflow',
+      columns: [TEXT('Cashflow'), MONEY('MVR')],
+      rows: [['Opening balance at bank', opening], ['Total revenue (cash received)', T.revenue], ['Total expenses (cash out)', -T.totalExp],
+        ...(timing ? [[d.adTiming > 0 ? 'Changed to USD, still in ad accounts' : 'Campaign spend with no top-up recorded', -d.adTiming]] : [])],
+      total: ['Closing balance at bank', 'sum'],
+    },
+    {
+      title: 'Money changed to dollars',
+      columns: [TEXT('Dollars'), MONEY('USD'), MONEY('MVR')],
+      rows: [['Topped up into ad accounts', d.topupUsd, d.topupMvr], ['Used by campaigns', d.usedUsd, d.usedMvr], ['Still in ad accounts', d.heldUsd, d.heldMvr],
+        ...(d.costCount ? [['Other costs paid in dollars', d.costUsd, d.costMvr]] : []),
+        [`Paid ${d.extra >= 0 ? 'above' : 'below'} your rate (MVR ${rate} for 1 USD)`, '', Math.abs(d.extra)]],
+    },
+    {
+      title: 'Inventory',
+      columns: [TEXT('Inventory'), COUNT('Qty'), MONEY('Value')],
+      rows: [['Opening inventory value', '', openingInv], ['Purchases during the year (additions to stock)', purchasedQty, purchasesVal], ['Cost of goods sold (sold qty)', soldQty, cogsTotal],
+        Object.assign(['Closing inventory value', closingQty, closing], { strong: true }),
+        ['Stock turn', { v: turn, type: 'times' }, ''], ['How long inventory takes to sell', { v: Math.round(days), type: 'days' }, '']],
+    },
+    {
+      title: 'New shipment details',
+      columns: [TEXT('Shipment'), MONEY('USD'), MONEY('MVR')],
+      rows: Array.from({ length: 6 }, () => [blank, blank, blank]),
+      total: ['Total', { v: 0, f: a => `SUM(B${a.first}:B${a.last})` }, { v: 0, f: a => `SUM(C${a.first}:C${a.last})` }],
+    },
+    {
+      title: 'Sales forecast, next 6 months (payback)',
+      columns: [TEXT('Forecast'), MONEY('MVR')],
+      rows: [['Revenue', blank], ['Cost', blank], ['Expenses', blank],
+        Object.assign(['Net profit', { v: 0, f: a => `B${a.first}-B${a.first + 1}-B${a.first + 2}` }], { strong: true }),
+        ['Payback period (months)', { ...blank, type: 'int' }]],
+    },
+  ]
+  const sheet = {
+    name: 'Business Summary', title: 'Business Summary', period: months.length ? `${monthLabel(months[0].m)} to ${monthLabel(months[months.length - 1].m)}` : '',
+    widths: [44, 14, 17, ...columns.map(([, l]) => Math.max(14, Math.min(18, Math.ceil(l.length * 0.75)))), 17, 17], sections,
+    notes: ['Yellow cells are for you to fill in: the shipment, the forecast and what was spent on each platform. The totals add up by themselves.'],
+  }
+  return saveWorkbook(ctx => [sectionSheet(sheet, ctx)], `${fileName(business().name, 'Business Summary', localToday())}.xlsx`, 'Business Summary')
 }

@@ -30,7 +30,7 @@ const groupLabel = Object.fromEntries(SHEET_GROUPS.map(g => [g.key, g.label]))
 /** A returned order: cancelled after a refund was given. */
 export const isReturned = o => !!o && o.status === 'cancelled' && num(o.refund_amount) > 0
 
-/** Does a date (or a 'YYYY-MM' month) fall in the period ('all' or 'YYYY-MM')? */
+/** Does a date (or a 'YYYY-MM' month) fall in the period ('all', 'YYYY' or 'YYYY-MM')? */
 export const inPeriodOf = (period, date) => period === 'all' || String(date || '').startsWith(period)
 
 /** The month before 'YYYY-MM'. */
@@ -39,6 +39,9 @@ export function priorMonth(m) {
   const d = new Date(y, mo - 2, 1)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
+
+/** The month before a month, or the year before a year. null for all time. */
+export const priorPeriod = p => (p === 'all' ? null : p.length === 4 ? String(Number(p) - 1) : priorMonth(p))
 
 // Running costs, in the order the statement lists them
 export const OPEX_LINES = [
@@ -71,7 +74,7 @@ export const adLedgerOf = data =>
 /**
  * The Income Statement for one period.
  * @param data   { orders, products, expenses, loans, loanPays, cashMoves, campaigns, campaignMonths }
- * @param period 'all' or 'YYYY-MM'
+ * @param period 'all', 'YYYY' or 'YYYY-MM'
  * @param ledger the ad ledger (adLedgerOf(data)), passed in so it's built once
  */
 export function incomeStatement(data, period = 'all', ledger = adLedgerOf(data)) {
@@ -296,7 +299,7 @@ export function moneyMovements(data) {
  *          drawer), and a month-by-month list
  */
 export function cashFlow(data, period = 'all', movements = moneyMovements(data)) {
-  const start = period === 'all' ? null : `${period}-01`
+  const start = period === 'all' ? null : period.length === 4 ? `${period}-01-01` : `${period}-01`
   const before = m => start != null && (m.date || '') < start
   const inside = m => inPeriodOf(period, m.date)
 
@@ -328,13 +331,15 @@ export function cashFlow(data, period = 'all', movements = moneyMovements(data))
 }
 
 /**
- * All three statements at once, for one period ('all' or 'YYYY-MM').
- * prior is the month before, when a month is picked.
+ * All three statements at once, for one period ('all', 'YYYY' or 'YYYY-MM').
+ * prior is the month before when a month is picked, or the year before when a
+ * year is, unless that year has no records: a column of nothing says nothing.
  */
 export function buildStatements(data, period = 'all') {
   const ledger = adLedgerOf(data)
   const income = incomeStatement(data, period, ledger)
-  const prior = period === 'all' ? null : incomeStatement(data, priorMonth(period), ledger)
+  let prior = period === 'all' ? null : incomeStatement(data, priorPeriod(period), ledger)
+  if (period.length === 4 && prior && !prior.sales && !prior.totalOpex && !prior.goods) prior = null
   const allTime = period === 'all' ? income : incomeStatement(data, 'all', ledger)
   return {
     ledger, income, prior,

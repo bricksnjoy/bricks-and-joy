@@ -1,18 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { startView } from '../lib/openPage'
-import { printHtml } from '../lib/printWindow'
 import { PageHeader, Card, Spinner } from '../components/UI'
 import AuditPack from './AuditPack'
+import Documents from '../components/Documents'
+import { buildReport, journalOf, periodName, periodShort, periodDays } from '../lib/docs/reports'
+import { saveReport } from '../lib/docs/make'
 import { FinancialBusiness } from '../components/BusinessSections'
 import { exportBusinessSummary } from '../lib/business'
 import { downloadMiraSchedule2, getMiraTin } from '../lib/miraSchedule2'
 import { FileText, BookOpen, Calendar, Download, TrendingUp, Receipt, CheckCircle, AlertTriangle, Info, Table2, ListChecks, ClipboardCheck, ArrowRight, ChevronDown } from 'lucide-react'
-import { toLocalISO } from '../lib/dates'
-import { netOf, discountOf, isRevenue, costOfRow } from '../lib/money'
-import { buildStatements, priorMonth, CASH_LINES } from '../lib/statements'
+import { toLocalISO, localToday } from '../lib/dates'
+import { netOf, isRevenue } from '../lib/money'
+import { buildStatements, priorPeriod, CASH_LINES } from '../lib/statements'
 import { buildBalanceSheet } from '../lib/balanceSheet'
-import { loanState } from '../lib/loans'
 import { readLocalSettled } from '../lib/reconStore'
 import { useUsdRate, validRate } from '../lib/fx'
 import { buildChecklist } from '../lib/booksChecklist'
@@ -216,269 +217,49 @@ export default function Accounting() {
   })
 
   // Journal
-  const journal = []
-  orders.filter(isRevenue).forEach(o => {
-    const amt = netOf(o)
-    const p = products.find(p => p.id === o.product_id)
-    const cost = p ? o.qty * Number(p.cost_price) : 0
-    journal.push({
-      date: o.order_date, ref: `SALE-${o.id?.slice(0, 6)}`,
-      desc: `Sale: ${o.product_name} ×${o.qty} to ${o.customer_name || 'Walk-in'}`,
-      entries: [
-        { account: 'Cash / Accounts Receivable', debit: amt, credit: 0 },
-        { account: 'Sales Revenue', debit: 0, credit: amt },
-        ...(cost > 0 ? [
-          { account: 'Cost of Goods Sold', debit: cost, credit: 0 },
-          { account: 'Inventory', debit: 0, credit: cost },
-        ] : [])
-      ]
-    })
-  })
-  expenses.forEach(e => {
-    journal.push({
-      date: e.expense_date, ref: `EXP-${e.id?.slice(0, 6)}`,
-      desc: e.description,
-      entries: [
-        { account: `${e.category} Expense`, debit: Number(e.amount), credit: 0 },
-        { account: 'Cash', debit: 0, credit: Number(e.amount) },
-      ]
-    })
-  })
-  purchaseOrders.filter(po => po.status === 'received').forEach(po => {
-    const amt = Number(po.total_cost || 0)
-    const isCost = po.cost_type === 'extra'
-    journal.push({
-      date: po.order_date, ref: `PO-${po.id?.slice(0, 6)}`,
-      desc: isCost
-        ? `Import cost: ${po.product_name} (${supName(po)})`
-        : `Purchase: ${po.product_name} ×${po.qty} from ${supName(po)}`,
-      entries: [
-        { account: isCost ? 'Import & Handling Costs' : 'Inventory', debit: amt, credit: 0 },
-        { account: 'Cash / Accounts Payable', debit: 0, credit: amt },
-      ]
-    })
-  })
-  journal.sort((a, b) => new Date(b.date) - new Date(a.date))
+  const journal = useMemo(() => journalOf({ orders, products, expenses, purchaseOrders, supplierName: supName }), [orders, products, expenses, purchaseOrders, suppliers])
   const journalFiltered = journal.filter(j => inPeriod(j.date))
 
   const mLabel = m => new Date(m + '-01').toLocaleDateString('en', { month: 'short', year: '2-digit' })
-  const periodLabel = periodFilter === 'all' ? 'All time' : new Date(periodFilter + '-01').toLocaleDateString('en', { month: 'long', year: 'numeric' })
-  // The month compared against, when a month is picked
-  const priorOf = periodFilter === 'all' ? null : priorMonth(periodFilter)
-  const priorLabel = priorOf ? new Date(priorOf + '-01').toLocaleDateString('en', { month: 'long', year: 'numeric' }) : ''
-  const shortPeriod = m => (m ? new Date(m + '-01').toLocaleDateString('en', { month: 'short', year: 'numeric' }) : '')
+  const periodLabel = periodName(periodFilter)
+  // The month or year compared against, when one is picked
+  const priorOf = prev ? priorPeriod(periodFilter) : null
+  const priorLabel = priorOf ? periodName(priorOf) : ''
+  const shortPeriod = periodShort
   const companyName = "Brick's & Joy"
 
-  // ── DOWNLOAD HELPERS ──────────────────────────────────────────────────────
-  function downloadCSV(filename, headers, rows) {
-    const csv = [headers.join(','), ...rows.map(r => r.map(c => `"${c}"`).join(','))].join('\n')
-    const blob = new Blob([csv], { type: 'text/csv' })
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click()
-  }
-
-  function downloadIncomeStatementCSV() {
-    // Costs are negative, so each column adds up down the page
-    const val = (x, v) => (v == null ? '' : (x.cost ? -v : v).toFixed(2))
-    const usd = (x, v) => (v == null ? '' : ((x.cost ? -v : v) / MVR_RATE).toFixed(2))
-    const lines = incomeRows.filter(x => x.cur != null)
-    const marginRows = [['Gross margin', inc.margins.gross, prev?.margins.gross], ['Operating margin', inc.margins.operating, prev?.margins.operating], ['Net margin', inc.margins.net, prev?.margins.net]]
-    if (prev) {
-      downloadCSV(`income-statement-${periodFilter}.csv`,
-        ['Item', `${periodLabel} (MVR)`, `${priorLabel} (MVR)`, 'Change (MVR)', 'Change %', `${periodLabel} (USD)`],
-        [
-          ...lines.map(x => [x.label + (x.kind === 'memo' ? ' (not a cost)' : ''), val(x, x.cur), val(x, x.prev), (x.cost ? -x.change : x.change).toFixed(2), x.pct == null ? '' : x.pct.toFixed(1) + '%', usd(x, x.cur)]),
-          ...marginRows.map(([l, a, b]) => [l, pctText(a), pctText(b), a != null && b != null ? `${(a - b).toFixed(1)} pts` : '', '', '']),
-        ])
-    } else {
-      downloadCSV(`income-statement-${periodFilter}.csv`,
-        ['Item', 'Amount (MVR)', 'Amount (USD)', '% of net sales'],
-        [
-          ...lines.map(x => [x.label + (x.kind === 'memo' ? ' (not a cost)' : ''), val(x, x.cur), usd(x, x.cur), inc.netSales > 0 ? (x.cur / inc.netSales * 100).toFixed(1) + '%' : '']),
-          ...marginRows.map(([l, a]) => [l, pctText(a), '', '']),
-        ])
+  // ── DOCUMENTS ─────────────────────────────────────────────────────────────
+  // What every document is made from (lib/docs/reports.js). The preview, the PDF,
+  // the Excel file and the CSV all come from it.
+  const today = localToday()
+  const docs = useMemo(() => {
+    const all = st.allTime
+    return {
+      orders, products, expenses, purchaseOrders, customers, loans, loanPays, journal, supplierName: supName,
+      period: periodFilter, today, currency, rate: MVR_RATE, prior: priorOf,
+      first: [...orders.map(o => o.order_date), ...expenses.map(e => e.expense_date)].filter(Boolean).sort()[0]?.slice(0, 10),
+      income: { rows: incomeRows, inc, prev }, cash: st.cash,
+      balance: buildBalanceSheet({ orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, usdMoves, reconciliations: recons, settledIds },
+        { profit: all.netProfit, personal: all.personal, adHeld: st.ad.held, adUnmatched: st.ad.unmatched, pl: all }),
     }
+  }, [st, currency, MVR_RATE, customers, suppliers, periodFilter, today, journal])
+  const [saving, setSaving] = useState('')
+  async function saveDoc(id, format) {
+    setSaving(id)
+    try { await saveReport(buildReport(id, docs), format) }
+    catch (e) { console.error(e); window.alert('Could not make the file. Check your internet and try again.') }
+    setSaving('')
   }
-
-  function downloadJournalCSV() {
-    const rows = []
-    journalFiltered.forEach(j => {
-      j.entries.forEach(e => {
-        rows.push([j.date, j.ref, j.desc, e.account, e.debit > 0 ? e.debit.toFixed(2) : '', e.credit > 0 ? e.credit.toFixed(2) : ''])
-      })
-    })
-    downloadCSV(`journal-${periodFilter}.csv`, ['Date', 'Reference', 'Description', 'Account', 'Debit (MVR)', 'Credit (MVR)'], rows)
-  }
-
-  function downloadMonthlyCostsCSV() {
-    const cats = Object.keys(monthlyMatrix)
-    const months = last6
-    const rows = cats.map(cat => [
-      cat,
-      ...months.map(m => (monthlyMatrix[cat]?.[m] || 0).toFixed(2)),
-      Object.values(monthlyMatrix[cat] || {}).reduce((s, v) => s + v, 0).toFixed(2)
-    ])
-    downloadCSV('monthly-costs.csv', ['Category', ...months.map(mLabel), 'Total'], rows)
-  }
-
-  function downloadOrdersCSV() {
-    downloadCSV(`orders-${periodFilter}.csv`,
-      // Discount has its own column: Total is what was charged, and without it
-      // Qty x Unit Price would not add up to the Total in the spreadsheet.
-      ['Date', 'Customer', 'Product', 'Qty', 'Unit Price (MVR)', 'Discount (MVR)', 'Total (MVR)', 'Channel', 'Status'],
-      orders.filter(o => inPeriod(o.order_date)).map(o => [
-        o.order_date, o.customer_name || 'Walk-in', o.product_name,
-        o.qty, Number(o.unit_price).toFixed(2), discountOf(o).toFixed(2), netOf(o).toFixed(2),
-        o.channel, o.status
-      ])
-    )
-  }
-
-  function downloadCostsCSV() {
-    downloadCSV(`costs-${periodFilter}.csv`,
-      ['Date', 'Description', 'Category', 'Amount (MVR)', 'Amount (USD)'],
-      periodExp.map(e => [
-        e.expense_date, e.description, e.category,
-        Number(e.amount).toFixed(2), (Number(e.amount) / MVR_RATE).toFixed(2)
-      ])
-    )
-  }
-
-  function downloadCustomersCSV() {
-    downloadCSV('customers.csv',
-      ['Name', 'Username/Instagram', 'Phone', 'Address'],
-      customers.map(c => [c.name, c.email || '', c.phone || '', c.address || ''])
-    )
-  }
-
-  // ── extra reports ──────────────────────────────────────────────────────────────
-  const activeProducts = products.filter(p => !p.discontinued)
-  const periodOrders = orders.filter(o => o.status !== 'cancelled' && inPeriod(o.order_date))
-
-  function downloadInventoryValuationCSV() {
-    downloadCSV('inventory-valuation.csv',
-      ['Product', 'Category', 'SKU', 'In stock', 'Cost price', 'Sell price', 'Stock value (cost)', 'Stock value (retail)'],
-      activeProducts.map(p => {
-        const q = parseInt(p.stock_qty) || 0
-        return [p.name, p.category || '', p.sku || '', q, num(p.cost_price).toFixed(2), num(p.sell_price).toFixed(2), (q * num(p.cost_price)).toFixed(2), (q * num(p.sell_price)).toFixed(2)]
-      })
-    )
-  }
-
-  function downloadSalesByProductCSV() {
-    const costOf = {}; products.forEach(p => { costOf[p.id] = num(p.cost_price); })
-    const agg = {}
-    periodOrders.forEach(o => {
-      if (!o.product_id) return
-      const a = agg[o.product_id] || (agg[o.product_id] = { name: o.product_name, units: 0, revenue: 0, cost: 0 })
-      a.units += parseInt(o.qty) || 0; a.revenue += netOf(o); a.cost += costOfRow(o, costOf)
-    })
-    const catOf = {}; products.forEach(p => { catOf[p.id] = p.category || ''; })
-    const rows = Object.entries(agg).map(([id, a]) => {
-      const cost = a.cost; const profit = a.revenue - cost
-      return [a.name, catOf[id], a.units, a.revenue.toFixed(2), cost.toFixed(2), profit.toFixed(2), a.revenue > 0 ? Math.round(profit / a.revenue * 100) + '%' : '0%']
-    }).sort((x, y) => num(y[3]) - num(x[3]))
-    downloadCSV(`sales-by-product-${periodFilter}.csv`, ['Product', 'Category', 'Units sold', 'Revenue', 'Cost', 'Profit', 'Margin'], rows)
-  }
-
-  function downloadSalesByCategoryCSV() {
-    const catOf = {}; products.forEach(p => { catOf[p.id] = p.category || 'Uncategorised'; })
-    const costOf = {}; products.forEach(p => { costOf[p.id] = num(p.cost_price); })
-    const agg = {}
-    periodOrders.forEach(o => {
-      const cat = catOf[o.product_id] || 'Uncategorised'
-      const a = agg[cat] || (agg[cat] = { units: 0, revenue: 0, cost: 0 })
-      a.units += parseInt(o.qty) || 0; a.revenue += netOf(o); a.cost += costOfRow(o, costOf)
-    })
-    const rows = Object.entries(agg).map(([cat, a]) => [cat, a.units, a.revenue.toFixed(2), a.cost.toFixed(2), (a.revenue - a.cost).toFixed(2)]).sort((x, y) => num(y[2]) - num(x[2]))
-    downloadCSV(`sales-by-category-${periodFilter}.csv`, ['Category', 'Units sold', 'Revenue', 'Cost', 'Profit'], rows)
-  }
-
-  function downloadSalesByCustomerCSV() {
-    const agg = {}
-    orders.filter(o => o.status !== 'cancelled' && inPeriod(o.order_date)).forEach(o => {
-      const key = o.customer_id || o.customer_name || 'Walk-in'
-      const a = agg[key] || (agg[key] = { name: o.customer_name || 'Walk-in', invoices: new Set(), spent: 0, unpaid: 0 })
-      a.invoices.add(o.invoice_number || o.id); a.spent += netOf(o)
-      if (o.payment_status === 'unpaid') a.unpaid += netOf(o)
-    })
-    const rows = Object.values(agg).map(a => [a.name, a.invoices.size, a.spent.toFixed(2), a.unpaid.toFixed(2)]).sort((x, y) => num(y[2]) - num(x[2]))
-    downloadCSV(`sales-by-customer-${periodFilter}.csv`, ['Customer', 'Orders', 'Total spent (MVR)', 'Unpaid (MVR)'], rows)
-  }
-
-  function downloadReceivablesCSV() {
-    const inv = {}
-    orders.filter(o => o.status !== 'cancelled' && o.payment_status !== 'paid').forEach(o => {
-      const k = o.invoice_number || o.id
-      const a = inv[k] || (inv[k] = { inv: o.invoice_number || '', customer: o.customer_name || 'Walk-in', date: o.order_date, status: o.payment_status || 'unpaid', total: 0 })
-      a.total += netOf(o)
-    })
-    const rows = Object.values(inv).map(a => [a.inv, a.customer, a.date, a.status, a.total.toFixed(2)]).sort((x, y) => (x[2] < y[2] ? 1 : -1))
-    downloadCSV('unpaid-invoices.csv', ['Invoice #', 'Customer', 'Date', 'Payment status', 'Amount due (MVR)'], rows)
-  }
-
-  function downloadLowStockCSV() {
-    const rows = activeProducts.map(p => {
-      const q = parseInt(p.stock_qty) || 0; const th = p.low_stock_threshold ?? 10
-      return { p, q, th, need: q <= th }
-    }).filter(r => r.need).sort((a, b) => a.q - b.q)
-      .map(r => [r.p.name, r.p.category || '', r.q, r.th, r.q <= 0 ? 'OUT OF STOCK' : 'Low', num(r.p.cost_price).toFixed(2)])
-    downloadCSV('low-stock.csv', ['Product', 'Category', 'In stock', 'Low-stock alert at', 'Status', 'Cost price'], rows)
-  }
-
-  function downloadPurchasesCSV() {
-    const supOf = {}; suppliers.forEach(s => { supOf[s.id] = s.contact_name || s.name; })
-    downloadCSV('supplier-purchases.csv',
-      ['Date', 'Supplier', 'Product', 'Qty', 'Unit cost', 'Total cost', 'Status'],
-      purchaseOrders.map(po => [po.order_date || '', po.supplier_name || supOf[po.supplier_id] || '', po.product_name || '', po.qty || 0, num(po.unit_cost).toFixed(2), num(po.total_cost || num(po.unit_cost) * (parseInt(po.qty) || 0)).toFixed(2), po.status || ''])
-    )
-  }
-
-  function downloadPriceListCSV() {
-    downloadCSV('price-list.csv',
-      ['Product', 'Category', 'SKU', 'Price (MVR)', 'In stock'],
-      activeProducts.filter(p => (parseInt(p.stock_qty) || 0) > 0).map(p => [p.name, p.category || '', p.sku || '', num(p.sell_price).toFixed(2), parseInt(p.stock_qty) || 0])
-    )
-  }
-
-  function downloadLoansCSV() {
-    downloadCSV('loans-statement.csv',
-      ['Loan no.', 'Lender(s)', 'Lender detail', 'Used for', 'Received', 'Tenure (months)', 'Grace (months)', 'Rate %', 'Rate type', 'Amount', 'Total payable', 'Profit cost', 'Monthly', 'Paid', 'Remaining', 'Status'],
-      loans.map(l => {
-        const st = loanState(l, loanPays.filter(p => p.loan_id === l.id))
-        const detail = Array.isArray(l.lenders)
-          ? l.lenders.map(x => [x.name, x.type, num(x.amount) ? `MVR ${num(x.amount)}` : '', x.phone].filter(Boolean).join(' ')).join(' | ')
-          : ''
-        return [
-          l.reference || '', l.lender || '', detail, l.purpose || '',
-          l.received_date || l.taken_on || '', l.tenure_months || '', l.grace_months || 0,
-          num(l.profit_rate), l.rate_type || '', num(l.amount).toFixed(2), st.total.toFixed(2),
-          st.cost.toFixed(2), num(l.monthly_payment).toFixed(2),
-          st.paid.toFixed(2), st.left.toFixed(2), st.settled ? 'settled' : st.closed ? 'paid back' : 'active',
-        ]
-      })
-    )
-  }
-
-  // Every loan repayment with its slip link — one row per payment
-  function downloadLoanPaymentsCSV() {
-    downloadCSV('loan-payments.csv',
-      ['Paid on', 'Lender', 'For instalment', 'Reference', 'Amount', 'Principal', 'Profit', 'Method', 'From account', 'Note', 'Slips'],
-      [...loanPays].sort((a, b) => (b.paid_on || '').localeCompare(a.paid_on || '')).map(p => {
-        const l = loans.find(x => x.id === p.loan_id)
-        const slips = Array.isArray(p.slips) ? p.slips.map(s => s.url).join(' | ') : ''
-        return [p.paid_on || '', l?.lender || '', p.due_date || '', p.reference || '', num(p.amount).toFixed(2),
-          num(p.principal).toFixed(2), num(p.profit).toFixed(2), p.method || '', p.account || '', p.notes || '', slips]
-      })
-    )
-  }
+  const PdfButton = ({ id }) => (
+    <button onClick={() => saveDoc(id, 'pdf')} disabled={!!saving} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 14px', background: '#0d1b2a', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', fontWeight: 600, flexShrink: 0 }}>
+      <Download size={13} /> {saving === id ? 'Making it…' : 'Download PDF'}
+    </button>
+  )
 
   // The accounting period the tax form should cover: the selected month, else the
   // full span of the records. The owner can still change the dates on the form.
   function formPeriod() {
-    if (periodFilter !== 'all') {
-      const [y, m] = periodFilter.split('-').map(Number)
-      return { from: `${periodFilter}-01`, to: toLocalISO(new Date(y, m, 0)) }
-    }
+    if (periodFilter !== 'all') return periodDays(periodFilter)
     const dates = [...orders.map(o => o.order_date), ...expenses.map(e => e.expense_date)].filter(Boolean).sort()
     return { from: dates[0] || toLocalISO(new Date()), to: toLocalISO(new Date()) }
   }
@@ -489,90 +270,7 @@ export default function Accounting() {
   // page for as long as the dialog stayed open.
   async function downloadFinancialPosition() {
     const bundle = { orders, products, expenses, purchases: purchaseOrders, loans, loanPays }
-    try {
-      await downloadMiraSchedule2(bundle, { ...formPeriod(), tin: getMiraTin() })
-    } catch (e) {
-      window.alert('Could not build the form: ' + (e?.message || e))
-    }
-  }
-
-  function printIncomeStatement() {
-    const logoUrl = window.location.origin + '/logo-full.png?v=2'
-    const esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    const cols = prev ? 4 : 2
-    const body = incomeRows.map(x => {
-      if (x.kind === 'head') return `<tr class="head"><td colspan="${cols + 1}">${esc(x.label)}</td></tr>`
-      if (x.kind === 'empty') return `<tr class="line"><td colspan="${cols + 1}" style="color:#bbb">${esc(x.label)}</td></tr>`
-      const cls = { line: 'line', memo: 'line memo', sub: 'sub', total: 'total', grand: 'grand' }[x.kind]
-      const label = esc(x.label) + (x.margin != null ? ` <span class="m">${pctText(x.margin)} margin</span>` : '')
-        + (x.note && x.kind !== 'grand' ? `<div class="note">${esc(x.note)}</div>` : '')
-      const tone = x.good == null || Math.abs(x.change) < 0.005 ? '' : x.good ? 'green' : 'red'
-      return `<tr class="${cls}"><td>${label}</td><td>${amt(x.cur, x.cost)}</td>`
-        + (prev ? `<td class="muted">${amt(x.prev || 0, x.cost)}</td><td class="${tone}">${signed(x.change)}</td><td class="${tone}">${changePct(x)}</td>` : `<td class="muted">${inc.netSales > 0 && x.kind !== 'memo' ? pctText(x.cur / inc.netSales * 100) : ''}</td>`)
-        + '</tr>'
-    }).join('')
-    const metrics = st.compare ? st.compare.metrics.map(m => `<tr><td>${esc(m.label)}</td><td>${pctText(m.cur)}</td><td class="muted">${m.prev == null ? '' : pctText(m.prev)}</td><td>${m.change == null ? '' : `${m.change > 0 ? '+' : ''}${m.change.toFixed(1)} pts`}</td></tr>`).join('') : ''
-    printHtml(`
-      <html><head><title>Income Statement — ${companyName}</title>
-      <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
-      <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'Poppins', Arial, sans-serif; color: #0d1b2a; padding: 40px; max-width: 820px; margin: 0 auto; }
-        .doc-header { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 20px; border-bottom: 3px solid #FFA500; margin-bottom: 24px; }
-        .brand { display: flex; align-items: center; gap: 12px; }
-        .brand img { height: 56px; width: auto; max-width: 220px; object-fit: contain; }
-        .brand-name { font-size: 20px; font-weight: 800; color: #0d1b2a; letter-spacing: -0.3px; }
-        .brand-tag { font-size: 10px; color: #aaa; text-transform: uppercase; letter-spacing: 1.2px; margin-top: 2px; }
-        .doc-meta { text-align: right; }
-        .doc-type { font-size: 11px; font-weight: 700; color: #FFA500; text-transform: uppercase; letter-spacing: 1.5px; }
-        .doc-title { font-size: 18px; font-weight: 900; color: #0d1b2a; margin-top: 4px; }
-        .doc-period { font-size: 11px; color: #aaa; margin-top: 3px; }
-        table { width: 100%; border-collapse: collapse; }
-        th { font-size: 10px; color: #999; text-transform: uppercase; letter-spacing: 0.6px; text-align: right; padding: 6px 6px; border-bottom: 2px solid #0d1b2a; font-weight: 700; }
-        th:first-child { text-align: left; }
-        td { padding: 7px 6px; font-size: 12.5px; text-align: right; white-space: nowrap; vertical-align: top; }
-        td:first-child { text-align: left; white-space: normal; }
-        tr.head td { font-size: 10px; font-weight: 800; color: #FFA500; text-transform: uppercase; letter-spacing: 1.4px; padding-top: 18px; border-bottom: 1px solid #f0f0f0; }
-        tr.line td:first-child { padding-left: 16px; }
-        tr.line td { border-bottom: 1px solid #f7f7f7; }
-        tr.memo td { color: #888; font-style: italic; }
-        tr.sub td { font-weight: 700; border-top: 1px solid #ddd; }
-        tr.total td { font-weight: 800; border-top: 2px solid #0d1b2a; padding-top: 9px; }
-        tr.grand td { font-weight: 900; font-size: 14px; border-top: 3px double #0d1b2a; padding-top: 11px; }
-        .note { font-size: 10px; color: #aaa; font-weight: 400; margin-top: 1px; font-style: normal; }
-        .m { font-size: 10px; color: #aaa; font-weight: 400; }
-        .muted { color: #999; }
-        .red { color: #E24B4A; } .green { color: #1D9E75; }
-        h3 { font-size: 10px; font-weight: 800; color: #FFA500; text-transform: uppercase; letter-spacing: 1.4px; margin: 26px 0 8px; }
-        .doc-footer { margin-top: 30px; padding-top: 14px; border-top: 1px solid #f0f0f0; display: flex; justify-content: space-between; font-size: 10px; color: #bbb; }
-        .footer-brand { font-weight: 700; color: #0d1b2a; }
-        @media print { body { padding: 24px; } }
-      </style></head>
-      <body>
-        <div class="doc-header">
-          <div class="brand">
-            <img src="${logoUrl}" alt="Brick's & Joy" />
-            <div>
-              <div id="plBrandFallback" class="brand-name" style="display:none">Brick's &amp; Joy</div>
-              <div class="brand-tag">Toy Company · Maldives</div>
-            </div>
-          </div>
-          <div class="doc-meta">
-            <div class="doc-type">Financial Document</div>
-            <div class="doc-title">Income Statement</div>
-            <div class="doc-period">${esc(periodLabel)}${prev ? ` · compared with ${esc(priorLabel)}` : ''} · Generated ${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</div>
-          </div>
-        </div>
-        <table>
-          <thead><tr><th></th><th>${prev ? esc(shortPeriod(periodFilter)) : 'Amount'}</th>${prev ? `<th>${esc(shortPeriod(priorOf))}</th><th>Change</th><th>%</th>` : '<th>% of sales</th>'}</tr></thead>
-          <tbody>${body}</tbody>
-        </table>
-        ${metrics ? `<h3>Key figures</h3><table><thead><tr><th></th><th>${esc(shortPeriod(periodFilter))}</th><th>${esc(shortPeriod(priorOf))}</th><th>Change</th></tr></thead><tbody>${metrics}</tbody></table>` : ''}
-        <div class="doc-footer">
-          <div class="footer-brand">Brick's &amp; Joy</div>
-          <div>${currency === 'USD' ? `1 USD = ${MVR_RATE} MVR · ` : ''}Sales counted when paid or delivered · advertising in the month a campaign ran</div>
-        </div>
-      </body></html>`, { closeAfter: false })   // stays open, as it did before
+    await downloadMiraSchedule2(bundle, { ...formPeriod(), tin: getMiraTin() })
   }
 
   if (loading) return <Spinner />
@@ -582,9 +280,6 @@ export default function Accounting() {
       <style>{`
         .acc-tabs { display: flex; gap: 0; background: #f0f0f0; border-radius: 10px; padding: 4px; margin-bottom: 20px; width: fit-content; flex-wrap: wrap; }
         .acc-tab { padding: 8px 18px; border-radius: 7px; border: none; cursor: pointer; font-size: 13px; font-weight: 500; font-family: inherit; transition: all 0.15s; display: flex; align-items: center; gap: 6px; }
-        .dl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
-        .dl-card { background: #fff; border: 1px solid #eee; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; cursor: pointer; transition: all 0.15s; }
-        .dl-card:hover { border-color: #FFA500; box-shadow: 0 2px 12px rgba(255,165,0,0.12); }
         .is-table { width: 100%; border-collapse: collapse; font-size: 13px; }
         .is-table td { padding: 9px 12px; }
         .is-compare td { padding: 9px 8px; }
@@ -603,11 +298,13 @@ export default function Accounting() {
         subtitle="Income statement, journal, monthly reports & downloadable documents"
         action={activeTab !== 'audit' &&   /* the pack has its own year, and is always in rufiyaa */
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <select value={periodFilter} onChange={e => setPeriodFilter(e.target.value)}
+            {/* Documents have their own, with more to pick from */}
+            {activeTab !== 'download' && <select aria-label="Period" value={periodFilter} onChange={e => setPeriodFilter(e.target.value)}
               style={{ padding: '7px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', cursor: 'pointer' }}>
               <option value="all">All time</option>
-              {allMonths.map(m => <option key={m} value={m}>{new Date(m + '-01').toLocaleDateString('en', { month: 'long', year: 'numeric' })}</option>)}
-            </select>
+              <optgroup label="Years">{[...new Set(allMonths.map(m => m.slice(0, 4)))].map(y => <option key={y} value={y}>{y}</option>)}</optgroup>
+              <optgroup label="Months">{allMonths.map(m => <option key={m} value={m}>{periodName(m)}</option>)}</optgroup>
+            </select>}
             <div className="currency-toggle">
               <button className="currency-btn" onClick={() => setCurrency('MVR')} style={{ background: currency === 'MVR' ? '#fff' : 'transparent', color: currency === 'MVR' ? '#0d1b2a' : '#888', boxShadow: currency === 'MVR' ? '0 1px 4px rgba(0,0,0,0.1)' : 'none' }}>MVR</button>
               <button className="currency-btn" onClick={() => setCurrency('USD')} style={{ background: currency === 'USD' ? '#fff' : 'transparent', color: currency === 'USD' ? '#0d1b2a' : '#888', boxShadow: currency === 'USD' ? '0 1px 4px rgba(0,0,0,0.1)' : 'none' }}>USD</button>
@@ -633,9 +330,9 @@ export default function Accounting() {
         </button>
       )}
 
-      {/* Tabs */}
+      {/* Tabs, in the owner's order */}
       <div className="acc-tabs">
-        {[['income', 'Income Statement', FileText], ['gst', 'GST / Tax', Receipt], ['balance', 'Balance Sheet', BookOpen], ['cashflow', 'Cash Flow', TrendingUp], ['sheet', 'Business Sheet', Table2], ['transactions', 'Transactions', Calendar], ['monthly', 'Monthly Reports', Calendar], ['journal', 'Journal', BookOpen], ['download', 'Download Documents', Download], ['checks', 'Books checklist', ListChecks], ['audit', 'Audit Pack', ClipboardCheck]].map(([id, label, Icon]) => (
+        {[['income', 'Income Statement', FileText], ['balance', 'Balance Sheet', BookOpen], ['cashflow', 'Cash Flow', TrendingUp], ['sheet', 'Business Sheet', Table2], ['monthly', 'Monthly Reports', Calendar], ['journal', 'Journal', BookOpen], ['transactions', 'Transactions', Calendar], ['gst', 'GST / Tax', Receipt], ['audit', 'Audit Pack', ClipboardCheck], ['checks', 'Books checklist', ListChecks], ['download', 'Download Documents', Download]].map(([id, label, Icon]) => (
           <button key={id} className="acc-tab" onClick={() => setActiveTab(id)}
             style={{ background: activeTab === id ? '#fff' : 'transparent', color: activeTab === id ? '#0d1b2a' : '#888', boxShadow: activeTab === id ? '0 1px 4px rgba(0,0,0,0.1)' : 'none', fontWeight: activeTab === id ? 700 : 500 }}>
             <Icon size={14} /> {label}
@@ -820,11 +517,9 @@ export default function Accounting() {
                 <div>
                   <div style={{ fontSize: 17, fontWeight: 800, color: '#0d1b2a' }}>{companyName}</div>
                   <div style={{ fontSize: 13, color: '#555', marginTop: 2 }}>Income Statement</div>
-                  <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>{periodLabel}{prev ? ` · compared with ${priorLabel}` : ' · pick a month above to compare it with the one before'}</div>
+                  <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>{periodLabel}{prev ? ` · compared with ${priorLabel}` : periodFilter === 'all' ? ' · pick a month above to compare it with the one before' : ''}</div>
                 </div>
-                <button onClick={printIncomeStatement} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 14px', background: '#0d1b2a', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', fontWeight: 600, flexShrink: 0 }}>
-                  <Download size={13} /> Print / PDF
-                </button>
+                <PdfButton id="income" />
               </div>
               <div style={{ overflowX: 'auto' }}>
                 <table className="is-table is-compare" style={{ minWidth: prev ? 600 : 0 }}>
@@ -908,7 +603,7 @@ export default function Accounting() {
                 <div style={{ background: '#fff', borderRadius: 12, padding: '16px 20px', border: '1px solid #eee' }}>
                   <div style={{ fontSize: 13, fontWeight: 700, color: '#0d1b2a', marginBottom: 4 }}>Changes worth a look</div>
                   <div style={{ fontSize: 11, color: '#aaa', marginBottom: 10 }}>Lines that moved by at least {fmt(1000)} and 15% since {priorLabel}</div>
-                  {cmp.material.length === 0 && <div style={{ fontSize: 12.5, color: '#888' }}>Nothing moved that much — this month looks like the last one.</div>}
+                  {cmp.material.length === 0 && <div style={{ fontSize: 12.5, color: '#888' }}>Nothing moved that much — much the same as {priorLabel}.</div>}
                   {cmp.material.map(r => {
                     const note = why(r)
                     return (
@@ -995,6 +690,7 @@ export default function Accounting() {
                   <div style={{ fontSize: 13, color: '#555', marginTop: 2 }}>Balance Sheet</div>
                   <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>As at {longDate(new Date())}</div>
                 </div>
+                <PdfButton id="balance" />
               </div>
               <table className="is-table"><tbody>
                 <Heading first>ASSETS</Heading>
@@ -1075,7 +771,7 @@ export default function Accounting() {
       {activeTab === 'cashflow' && (() => {
         const cf = st.cash
         const red = '#c62828', green = '#1D9E75'
-        const startLabel = periodFilter === 'all' ? 'the start' : `1 ${new Date(periodFilter + '-01').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}`
+        const startLabel = periodFilter === 'all' ? 'the start' : `1 ${periodFilter.length === 4 ? `Jan ${periodFilter}` : shortPeriod(periodFilter)}`
         const notes = {
           customers: 'Paid orders, into the bank or the drawer, on the day they were paid',
           suppliers: 'Payments on supplier orders — buying stock is part of trading',
@@ -1107,7 +803,7 @@ export default function Accounting() {
         const opKeys = Object.keys(CASH_LINES).filter(k => CASH_LINES[k].section === 'operating')
         const finKeys = Object.keys(CASH_LINES).filter(k => CASH_LINES[k].section === 'financing')
         // Today's bank and cash on the Balance Sheet, to tie the two together
-        const showsToday = periodFilter === 'all' || periodFilter >= toLocalISO(new Date()).slice(0, 7)
+        const showsToday = periodFilter === 'all' || periodFilter >= toLocalISO(new Date()).slice(0, periodFilter.length)
         let tie = null
         if (showsToday) {
           const bs = buildBalanceSheet({ orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, usdMoves, reconciliations: recons, settledIds })
@@ -1117,10 +813,13 @@ export default function Accounting() {
         return (
           <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, alignItems: 'start' }}>
             <Card>
-              <div style={{ marginBottom: 12, paddingBottom: 16, borderBottom: '2px solid #0d1b2a' }}>
-                <div style={{ fontSize: 17, fontWeight: 800, color: '#0d1b2a' }}>{companyName}</div>
-                <div style={{ fontSize: 13, color: '#555', marginTop: 2 }}>Cash Flow Statement</div>
-                <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>{periodLabel} · money that actually moved, in the bank and the drawer</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 12, paddingBottom: 16, borderBottom: '2px solid #0d1b2a' }}>
+                <div>
+                  <div style={{ fontSize: 17, fontWeight: 800, color: '#0d1b2a' }}>{companyName}</div>
+                  <div style={{ fontSize: 13, color: '#555', marginTop: 2 }}>Cash Flow Statement</div>
+                  <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>{periodLabel} · money that actually moved, in the bank and the drawer</div>
+                </div>
+                <PdfButton id="cashflow" />
               </div>
               <table className="is-table"><tbody>
                 <tr><td style={{ fontWeight: 700, color: '#0d1b2a' }}>TRADING (OPERATING)</td><td></td></tr>
@@ -1296,8 +995,8 @@ export default function Accounting() {
                 <h3 style={{ fontSize: 14, fontWeight: 700, margin: 0, color: '#0d1b2a' }}>Monthly costs by category</h3>
                 <p style={{ fontSize: 12, color: '#999', margin: '4px 0 0' }}>Last 6 months — in {currency}</p>
               </div>
-              <button onClick={downloadMonthlyCostsCSV} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 14px', background: '#f0f0f0', color: '#333', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', fontWeight: 600 }}>
-                <Download size={13} /> Download CSV
+              <button disabled={!!saving} onClick={() => saveDoc('monthlyCosts', 'xlsx')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 14px', background: '#f0f0f0', color: '#333', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', fontWeight: 600 }}>
+                <Download size={13} /> {saving === 'monthlyCosts' ? 'Making it…' : 'Download Excel'}
               </button>
             </div>
             <div className="matrix-wrap" style={{ overflowX: 'auto' }}>
@@ -1310,8 +1009,8 @@ export default function Accounting() {
                   </tr>
                 </thead>
                 <tbody>
-                  {Object.keys(monthlyMatrix).filter(c => Object.values(monthlyMatrix[c] || {}).some(v => v > 0)).map(cat => {
-                    const rowTotal = Object.values(monthlyMatrix[cat] || {}).reduce((s, v) => s + v, 0)
+                  {Object.keys(monthlyMatrix).filter(c => last6.some(m => monthlyMatrix[c]?.[m] > 0)).map(cat => {
+                    const rowTotal = last6.reduce((s, m) => s + (monthlyMatrix[cat]?.[m] || 0), 0)
                     return (
                       <tr key={cat}>
                         <td>{cat}</td>
@@ -1323,7 +1022,7 @@ export default function Accounting() {
                   <tr style={{ borderTop: '2px solid #0d1b2a' }}>
                     <td style={{ fontWeight: 800 }}>TOTAL</td>
                     {last6.map(m => { const t = Object.values(monthlyMatrix).reduce((s, row) => s + (row[m] || 0), 0); return <td key={m} style={{ fontWeight: 700, color: '#c62828' }}>{t > 0 ? fmt(t) : '—'}</td> })}
-                    <td style={{ fontWeight: 800, color: '#c62828', borderLeft: '2px solid #eee' }}>{fmt(Object.values(monthlyMatrix).reduce((s, r) => s + Object.values(r).reduce((a, b) => a + b, 0), 0))}</td>
+                    <td style={{ fontWeight: 800, color: '#c62828', borderLeft: '2px solid #eee' }}>{fmt(Object.values(monthlyMatrix).reduce((s, r) => s + last6.reduce((a, m) => a + (r[m] || 0), 0), 0))}</td>
                   </tr>
                 </tbody>
               </table>
@@ -1366,8 +1065,8 @@ export default function Accounting() {
               <h3 style={{ fontSize: 14, fontWeight: 700, margin: 0, color: '#0d1b2a' }}>General Journal (Double-Entry)</h3>
               <p style={{ fontSize: 12, color: '#999', margin: '4px 0 0' }}>Auto-generated from sales, costs and purchases</p>
             </div>
-            <button onClick={downloadJournalCSV} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 14px', background: '#f0f0f0', color: '#333', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', fontWeight: 600 }}>
-              <Download size={13} /> Download CSV
+            <button disabled={!!saving} onClick={() => saveDoc('journal', 'xlsx')} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 14px', background: '#f0f0f0', color: '#333', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', fontWeight: 600 }}>
+              <Download size={13} /> {saving === 'journal' ? 'Making it…' : 'Download Excel'}
             </button>
           </div>
           {journalFiltered.length === 0 ? <p style={{ color: '#aaa', fontSize: 13, textAlign: 'center', padding: '30px 0' }}>No transactions in this period.</p>
@@ -1402,53 +1101,7 @@ export default function Accounting() {
       )}
 
       {/* ── DOWNLOAD DOCUMENTS ── */}
-      {activeTab === 'download' && (
-        <>
-          <div style={{ marginBottom: 20, padding: '14px 18px', background: '#f8f7f4', borderRadius: 12, fontSize: 13, color: '#666' }}>
-            💡 All downloads are based on the period selected in the filter above. CSV files open in Excel or Google Sheets.
-          </div>
-          <div className="dl-grid">
-            {[
-              { title: 'Business Summary', desc: 'One-page sheet: performance, cashflow, inventory, shipment & forecast', icon: '📊', action: () => exportBusinessSummary(undefined, undefined, MVR_RATE), label: 'Download Excel' },
-              { title: 'MIRA Schedule 2 — Financial Position', desc: 'The official MIRA balance-sheet form, auto-filled with your inventory, cash, receivables, payables, loans & equity. Review & add your TIN before filing.', icon: '🏛️', action: downloadFinancialPosition, label: 'Download PDF' },
-              { title: 'Income Statement', desc: 'Sales, cost of sales, running costs & profit — a month is compared with the one before', icon: '📄', action: downloadIncomeStatementCSV, label: 'Download CSV', secondary: printIncomeStatement, secondaryLabel: 'Print / PDF' },
-              { title: 'Monthly Cost Report', desc: 'Costs broken down by category per month', icon: '📅', action: downloadMonthlyCostsCSV, label: 'Download CSV' },
-              { title: 'General Journal', desc: 'All double-entry accounting records', icon: '📖', action: downloadJournalCSV, label: 'Download CSV' },
-              { title: 'Orders Report', desc: 'All sales orders with details', icon: '🛒', action: downloadOrdersCSV, label: 'Download CSV' },
-              { title: 'Cost Detail Report', desc: 'All expenses with categories', icon: '💰', action: downloadCostsCSV, label: 'Download CSV' },
-              { title: 'Customer List', desc: 'All customer contact information', icon: '👥', action: downloadCustomersCSV, label: 'Download CSV' },
-              { title: 'Inventory Valuation', desc: 'Every product with stock value at cost & retail', icon: '📦', action: downloadInventoryValuationCSV, label: 'Download CSV' },
-              { title: 'Sales by Product', desc: 'Units, revenue, cost, profit & margin per product', icon: '🏷️', action: downloadSalesByProductCSV, label: 'Download CSV' },
-              { title: 'Sales by Category', desc: 'Revenue & profit grouped by category', icon: '🧩', action: downloadSalesByCategoryCSV, label: 'Download CSV' },
-              { title: 'Sales by Customer', desc: 'Orders, total spent & unpaid per customer', icon: '🧑‍🤝‍🧑', action: downloadSalesByCustomerCSV, label: 'Download CSV' },
-              { title: 'Unpaid Invoices', desc: 'Money owed to you — receivables to chase', icon: '⏳', action: downloadReceivablesCSV, label: 'Download CSV' },
-              { title: 'Low Stock / Reorder', desc: 'Products at or below their low-stock alert', icon: '⚠️', action: downloadLowStockCSV, label: 'Download CSV' },
-              { title: 'Supplier Purchases', desc: 'All batch orders bought from suppliers', icon: '🚚', action: downloadPurchasesCSV, label: 'Download CSV' },
-              { title: 'Price List', desc: 'In-stock products & prices — shareable', icon: '📋', action: downloadPriceListCSV, label: 'Download CSV' },
-              { title: 'Loan Statement', desc: 'Tenure, grace, rate, payable, paid & remaining', icon: '🏦', action: downloadLoansCSV, label: 'Download CSV' },
-              { title: 'Loan Payments', desc: 'Every repayment with its principal/profit split & slip', icon: '🧾', action: downloadLoanPaymentsCSV, label: 'Download CSV' },
-            ].map((doc, i) => (
-              <div key={i} className="dl-card">
-                <div style={{ fontSize: 28 }}>{doc.icon}</div>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 14, color: '#0d1b2a', marginBottom: 4 }}>{doc.title}</div>
-                  <div style={{ fontSize: 12, color: '#999' }}>{doc.desc}</div>
-                </div>
-                <div style={{ display: 'flex', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
-                  <button onClick={doc.action} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 14px', background: '#FFA500', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', fontWeight: 600 }}>
-                    <Download size={13} /> {doc.label}
-                  </button>
-                  {doc.secondary && (
-                    <button onClick={doc.secondary} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 14px', background: '#0d1b2a', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontFamily: 'inherit', fontWeight: 600 }}>
-                      <Download size={13} /> {doc.secondaryLabel}
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
+      {activeTab === 'download' && <Documents ctx={docs} months={allMonths} setPeriod={setPeriodFilter} onSummary={() => exportBusinessSummary(undefined, undefined, MVR_RATE)} onMira={downloadFinancialPosition} />}
       {activeTab === 'sheet' && <FinancialBusiness currency={currency} rate={MVR_RATE} />}
 
       {/* ── BOOKS CHECKLIST ── */}

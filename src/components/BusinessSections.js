@@ -36,8 +36,9 @@ function useBusiness() {
   useEffect(() => { loadBusinessData().then(setData) }, [])
   return data
 }
+const noFile = e => { console.error(e); window.alert('Could not make the file. Check your internet and try again.') }
 function DownloadBtn({ data }) {
-  return <Button variant="ghost" onClick={() => exportBusinessExcel(data)} style={{ border: '1px solid #e0e0e0' }}><Download size={15} /> Download Excel</Button>
+  return <Button variant="ghost" onClick={() => exportBusinessExcel(data).catch(noFile)} style={{ border: '1px solid #e0e0e0' }}><Download size={15} /> Download Excel</Button>
 }
 
 // ── Analytics → Overview: monthly performance ────────────────────────────────────
@@ -264,7 +265,7 @@ export function FinancialBusiness({ currency = 'MVR', rate = 15.42 }) {
     <div style={{ marginTop: 24 }}>
       <BsStyles />
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
-        <Button variant="ghost" onClick={() => exportBusinessSummary(data, opening, rate)} style={{ border: '1px solid #e0e0e0' }}><Download size={15} /> Download Excel</Button>
+        <Button variant="ghost" onClick={() => exportBusinessSummary(data, opening, rate).catch(noFile)} style={{ border: '1px solid #e0e0e0' }}><Download size={15} /> Download Excel</Button>
       </div>
 
       {/* Last Year Performance — month by month */}

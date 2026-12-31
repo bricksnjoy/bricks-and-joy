@@ -279,7 +279,7 @@ const GUIDES = [
       { text: 'Open Financial Reports and choose the period at the top.' },
       { text: 'View the Income Statement, Balance Sheet, Cash Flow, GST/Tax and Monthly reports.' },
       { text: 'Download any report as a CSV (opens in Excel / Google Sheets) or Print/PDF where available.' },
-      { text: 'Use the Download Documents section for Orders, Costs, Customers and Journal exports.' },
+      { text: 'Open the Download Documents tab for everything you can save or print. Pick the period, click a document to look at it, then choose PDF, Excel or CSV.', tip: 'PDF to send or print, Excel to sort and work in, CSV for other programs.' },
     ],
   },
   {
@@ -289,7 +289,7 @@ const GUIDES = [
     title: 'Audit Pack',
     desc: 'Year-end financial statements and schedules to hand to your auditor.',
     steps: [
-      { text: 'Open Financial Reports (under Accounting), then the last tab, Audit Pack, and pick the year. The statements are cut off at 31 December, with last year alongside.' },
+      { text: 'Open Financial Reports (under Accounting), then the Audit Pack tab, and pick the year. The statements are cut off at 31 December, with last year alongside.' },
       { text: 'Work through "Before you send it": reconcile the bank to 31 December, lock the year, give every toy a cost and every cost a kind.' },
       { text: 'Tap "Edit" under "On the cover" once to add the owner\'s name, registration number and TIN. They are saved for everyone.' },
       { text: '"Download PDF" gives the financial statements: cover, approval page to sign, the statement of financial position, comprehensive income, changes in equity, cash flows, and notes.' },
