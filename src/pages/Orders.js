@@ -5,8 +5,9 @@ import { orderAddress } from '../lib/orderAddress'
 import { hasNumber, orderPhone, NUMBER_NEEDED } from '../lib/contactNumber'
 import { uploadImage, SLIP, savingLabel } from '../lib/uploadImage'
 import { PageHeader, Card, Button, Input, Select, SearchSelect, Table, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
-import { Plus, Trash2, AlertTriangle, Package, Upload, Eye, CreditCard, X, Camera, Edit2, RotateCcw, MessageSquare, MoreVertical, LayoutGrid, List, Instagram, Printer, Phone, MapPin } from 'lucide-react'
+import { Plus, Trash2, AlertTriangle, Package, Upload, Eye, CreditCard, X, Edit2, RotateCcw, MessageSquare, MoreVertical, LayoutGrid, List, Instagram, Printer, Phone, MapPin, Minus, ScanBarcode, Ship, Store, Truck, UserPlus } from 'lucide-react'
 import BarcodeScanner from '../components/BarcodeScanner'
+import { FormStyles, Section, Segmented } from '../components/FormKit'
 import { SlipNote, RescanButton, useSlipScan } from '../components/SlipScan'
 import { sendSMS } from '../lib/sms'
 import { netOf, sumNet, sumDiscount, sumGross, sumRevenue, isRevenue } from '../lib/money'
@@ -1919,319 +1920,229 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
 
       {/* ── NEW / EDIT ORDER MODAL ── */}
       {modal && (
-        <Modal title={editOrder ? `Edit order — ${editOrder.invoice_number || ''}` : 'New order'} onClose={() => { setModal(false); setScanning(null) }} width={600} noBackdropClose>
-          {/* Customer — required */}
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
-              <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                Customer <span style={{ color: '#E24B4A' }}>*</span>
-              </label>
-              <button type="button" onClick={openNewCustomer} style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 10px', background: '#f0f0f0', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: 'inherit', color: '#555' }}><Plus size={12} /> New customer</button>
+        <Modal title={editOrder ? `Edit order — ${editOrder.invoice_number || ''}` : 'New order'} subtitle={editOrder ? '' : `Invoice ${form.invoice_number}`}
+          onClose={() => { setModal(false); setScanning(null) }} width={1120} noBackdropClose stickyHead tint
+          footer={
+            <div className="fk-foot">
+              <span className="info">Total <b>MVR {orderTotalMvr.toFixed(2)}</b>{usdOn && usdRateNum > 0 && <> or <b>${usdDue.toFixed(2)}</b></>}</span>
+              <button type="button" className="ghost" onClick={() => setModal(false)}>Cancel</button>
+              <button type="button" onClick={save} disabled={saving}>{saving ? 'Saving…' : editOrder ? 'Save changes' : 'Add order'}</button>
             </div>
-            <SearchSelect value={form.customer_id} onChange={handleCustomerChange} options={customerOptions}
-              placeholder="— Select a customer —" invalid={!form.customer_id} />
-            {!form.customer_id && <div style={{ fontSize: 11, color: '#FFA500', marginTop: 3 }}>A customer must be selected to create an order.</div>}
-            {form.customer_id && !hasNumber(customers.find(c => c.id === form.customer_id)?.phone) && (
-              <Input label="Contact number *" value={form.contact_number || ''} onChange={e => setForm(p => ({ ...p, contact_number: e.target.value }))}
-                inputMode="tel" placeholder="No number saved for this customer yet" style={{ marginTop: 8 }} />
-            )}
-          </div>
+          }>
+          <div className="fk">
+          <FormStyles />
+          <div className="fk-cols side-right">
+          <div className="fk-col">
+            {/* Customer — required */}
+            <Section title="Customer *" action={<button type="button" className="fk-btn" onClick={openNewCustomer}><UserPlus size={15} /> New customer</button>}>
+              <SearchSelect className="fk-pick" value={form.customer_id} onChange={handleCustomerChange} options={customerOptions} placeholder="Select a customer" />
+              {form.customer_id && !hasNumber(customers.find(c => c.id === form.customer_id)?.phone) && (
+                <Input label="Contact number *" value={form.contact_number || ''} onChange={e => setForm(p => ({ ...p, contact_number: e.target.value }))}
+                  inputMode="tel" placeholder="No number saved for this customer yet" style={{ marginTop: 12 }} />
+              )}
+            </Section>
 
-          {/* Cart items */}
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px' }}>Products *</label>
-              <button onClick={addCartItem} style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '4px 10px', background: '#f0f0f0', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: 'inherit', color: '#555' }}><Plus size={12} /> Add item</button>
-            </div>
-            {cartItems.map((item, idx) => {
-              const prod = products.find(p => p.id === item.product_id)
-              const avail = prod?.stock_qty || 0
-              const insufficient = prod && parseInt(item.qty || 0) > avail
-              return (
-                <div key={idx} style={{ border: '1px solid #eee', borderRadius: 10, padding: '12px', marginBottom: 8, background: '#fafafa' }}>
-                  <div style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'center' }}>
-                    <SearchSelect value={item.product_id} onChange={v => handleProductChange(v, idx)} options={productOptions}
-                      placeholder="— Select product —" style={{ flex: 1, minWidth: 0 }} />
-                    <button onClick={() => setScanning(scanning === idx ? null : idx)}
-                      style={{ flexShrink: 0, padding: '8px 10px', background: scanning === idx ? '#c62828' : '#FFA500', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: 'inherit', whiteSpace: 'nowrap' }}>
-                      <Camera size={13} />
-                    </button>
-                    {cartItems.length > 1 && <button onClick={() => removeCartItem(idx)} style={{ flexShrink: 0, padding: '8px', background: 'none', border: '1px solid #eee', borderRadius: 8, cursor: 'pointer', color: '#c62828' }}><X size={13} /></button>}
-                  </div>
-                  {scanning === idx && (
-                    <div style={{ marginBottom: 8 }}>
-                      <BarcodeScanner onScan={code => handleScanResult(code, idx)} onClose={() => setScanning(null)} />
+            {/* Cart items */}
+            <Section title="Products *" action={<button type="button" className="fk-btn" onClick={addCartItem}><Plus size={15} /> Add item</button>}>
+              {cartItems.map((item, idx) => {
+                const prod = products.find(p => p.id === item.product_id)
+                const avail = prod?.stock_qty || 0
+                const qty = parseInt(item.qty || 0) || 0
+                const insufficient = prod && qty > avail
+                const shelves = shelvesOf(item.product_id)
+                const short = shelfShort(item)
+                return (
+                  <div key={idx} className="fk-item">
+                    <div className="fk-line wrap-sm">
+                      {prod?.photo_url ? <img className="fk-thumb" src={prod.photo_url} alt="" /> : <span className="fk-thumb"><Package size={18} /></span>}
+                      <SearchSelect className="fk-pick" value={item.product_id} onChange={v => handleProductChange(v, idx)} options={productOptions}
+                        placeholder="Select a product" style={{ flex: 1, minWidth: 0 }} />
+                      <button type="button" className="fk-icon" onClick={() => setScanning(scanning === idx ? null : idx)} aria-pressed={scanning === idx}
+                        aria-label={scanning === idx ? 'Stop scanning' : 'Scan a barcode'} title={scanning === idx ? 'Stop scanning' : 'Scan a barcode'}>{scanning === idx ? <X size={17} /> : <ScanBarcode size={18} />}</button>
+                      {cartItems.length > 1 && <button type="button" className="fk-icon danger" onClick={() => removeCartItem(idx)} aria-label="Remove this product" title="Remove this product"><Trash2 size={16} /></button>}
                     </div>
-                  )}
-                  {item.product_id && (
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <div style={{ flex: 1 }}>
-                        <label style={{ fontSize: 10, color: '#aaa', textTransform: 'uppercase', display: 'block', marginBottom: 3 }}>Qty</label>
-                        <input type="number" min="1" value={item.qty} onChange={e => updateCartItem(idx, { qty: e.target.value })}
-                          style={{ width: '100%', padding: '7px 10px', border: `1px solid ${insufficient ? '#c62828' : '#ddd'}`, borderRadius: 8, fontSize: 13, fontFamily: 'inherit', outline: 'none' }} />
+                    {scanning === idx && (
+                      <div style={{ marginTop: 10 }}>
+                        <BarcodeScanner onScan={code => handleScanResult(code, idx)} onClose={() => setScanning(null)} />
                       </div>
-                      <div style={{ flex: 1 }}>
-                        <label style={{ fontSize: 10, color: '#aaa', textTransform: 'uppercase', display: 'block', marginBottom: 3 }}>Unit price (MVR)</label>
-                        <input type="number" step="0.01" value={item.unit_price} onChange={e => updateCartItem(idx, { unit_price: e.target.value })}
-                          style={{ width: '100%', padding: '7px 10px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', outline: 'none' }} />
+                    )}
+                    {item.product_id && (
+                      <div className="fk-grid" style={{ marginTop: 12, alignItems: 'end', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+                        <div>
+                          <label htmlFor={`qty-${idx}`} style={{ display: 'block', marginBottom: 5 }}>Qty</label>
+                          <div className="fk-line" style={{ gap: 6 }}>
+                            <button type="button" className="fk-icon" aria-label="One less" disabled={qty <= 1} style={qty <= 1 ? { opacity: 0.45 } : undefined} onClick={() => updateCartItem(idx, { qty: Math.max(1, qty - 1) })}><Minus size={16} /></button>
+                            <input id={`qty-${idx}`} type="number" min="1" className={insufficient ? 'bad' : ''} value={item.qty} onChange={e => updateCartItem(idx, { qty: e.target.value })} style={{ textAlign: 'center', minWidth: 0 }} />
+                            <button type="button" className="fk-icon" aria-label="One more" onClick={() => updateCartItem(idx, { qty: qty + 1 })}><Plus size={16} /></button>
+                          </div>
+                        </div>
+                        <Input label="Unit price (MVR)" type="number" step="0.01" value={item.unit_price} onChange={e => updateCartItem(idx, { unit_price: e.target.value })} />
+                        <div style={{ textAlign: 'right' }}>
+                          <div className="fk-note">Subtotal</div>
+                          <div style={{ fontSize: 17, fontWeight: 600, minHeight: 36 }}>MVR {(parseFloat(item.qty || 0) * parseFloat(item.unit_price || 0)).toFixed(2)}</div>
+                        </div>
                       </div>
-                      <div style={{ flex: 1 }}>
-                        <label style={{ fontSize: 10, color: '#aaa', textTransform: 'uppercase', display: 'block', marginBottom: 3 }}>Subtotal</label>
-                        <div style={{ padding: '7px 10px', background: '#f0f0f0', borderRadius: 8, fontSize: 13, fontWeight: 600 }}>MVR {(parseFloat(item.qty||0)*parseFloat(item.unit_price||0)).toFixed(2)}</div>
-                      </div>
-                    </div>
-                  )}
-                  {(() => {
-                    const shelves = shelvesOf(item.product_id)
-                    if (!item.product_id || (shelves.length < 2 && !item.stock_place)) return null
-                    const short = shelfShort(item)
-                    return (
-                      <div style={{ marginTop: 8 }}>
-                        <label style={{ fontSize: 10, color: '#aaa', textTransform: 'uppercase', display: 'block', marginBottom: 3 }}>Taken from</label>
-                        <select aria-label="Taken from" value={item.stock_place || ''} onChange={e => updateCartItem(idx, { stock_place: e.target.value })}
-                          style={{ width: '100%', padding: '8px 10px', border: `1px solid ${short != null ? '#c62828' : '#ddd'}`, borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', outline: 'none', boxSizing: 'border-box' }}>
-                          <option value="">— Choose location —</option>
+                    )}
+                    {item.product_id && (shelves.length >= 2 || item.stock_place) && (
+                      <div style={{ marginTop: 12 }}>
+                        <label htmlFor={`place-${idx}`} style={{ display: 'block', marginBottom: 5 }}>Taken from</label>
+                        <select id={`place-${idx}`} className={short != null ? 'bad' : ''} value={item.stock_place || ''} onChange={e => updateCartItem(idx, { stock_place: e.target.value })}>
+                          <option value="">Choose location</option>
                           {shelves.map(s => <option key={s.place} value={s.place}>{s.place} ({s.qty} there)</option>)}
                           {item.stock_place && !shelves.some(s => s.place === item.stock_place) && <option value={item.stock_place}>{item.stock_place} (0 there)</option>}
                         </select>
-                        {short != null && <div style={{ fontSize: 11, color: '#c62828', marginTop: 4 }}>Only {short} at this location. Press "Add item" and choose the product again to take the rest from another one.</div>}
-                      </div>
-                    )
-                  })()}
-                  {insufficient && <div style={{ fontSize: 11, color: '#c62828', marginTop: 4 }}>⚠️ Only {avail} in stock</div>}
-                  {prod && !insufficient && <div style={{ fontSize: 11, color: '#1D9E75', marginTop: 4 }}>{avail} in stock → {avail - parseInt(item.qty||0)} after order</div>}
-                </div>
-              )
-            })}
-          </div>
-
-          {/* Discount + Channel */}
-          <div style={{ marginBottom: 14, display: 'flex', gap: 20, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-            <div style={{ flex: '1 1 240px', minWidth: 0 }}>
-              <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: 6 }}>Discount</label>
-              <div style={{ display: 'flex', border: '1px solid #ddd', borderRadius: 8, overflow: 'hidden', width: '100%', maxWidth: 260 }}>
-                <button onClick={() => setForm(p => ({ ...p, discount_type: 'amount' }))}
-                  style={{ padding: '9px 16px', border: 'none', borderRight: '1px solid #ddd', cursor: 'pointer', fontWeight: 700, fontSize: 13, fontFamily: 'inherit', background: form.discount_type === 'amount' ? '#FFA500' : '#f8f8f8', color: form.discount_type === 'amount' ? '#fff' : '#666' }}>MVR</button>
-                <button onClick={() => setForm(p => ({ ...p, discount_type: 'percent' }))}
-                  style={{ padding: '9px 16px', border: 'none', borderRight: '1px solid #ddd', cursor: 'pointer', fontWeight: 700, fontSize: 13, fontFamily: 'inherit', background: form.discount_type === 'percent' ? '#FFA500' : '#f8f8f8', color: form.discount_type === 'percent' ? '#fff' : '#666' }}>%</button>
-                <input type="number" min="0" step="0.01" value={form.discount_value} onChange={e => setForm(p => ({ ...p, discount_value: e.target.value }))} placeholder="0"
-                  style={{ flex: 1, padding: '9px 12px', border: 'none', fontSize: 14, fontFamily: 'inherit', outline: 'none', width: 80 }} />
-              </div>
-              {discountAmount > 0 && <div style={{ fontSize: 12, color: '#1D9E75', marginTop: 4, fontWeight: 600 }}>Saving MVR {discountAmount.toFixed(2)}</div>}
-            </div>
-            <div style={{ minWidth: 180, flex: 1 }}>
-              <Select label="Channel" value={form.channel} onChange={f('channel')} options={CHANNELS} />
-            </div>
-            <div style={{ minWidth: 180, flex: 1 }}>
-              {/* Which ad (or not) brought this order — gives the campaign its orders and revenue */}
-              <Select label="Came from (optional)" value={form.came_from} onChange={f('came_from')} options={[
-                { value: '', label: 'Worked out from the order date' },
-                ...adCampaigns.map(c => ({ value: `campaign:${c.id}`, label: `Ad: ${c.name} · ${c.start_date ? new Date(c.start_date + 'T00:00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : ''}${c.status === 'ended' ? ' (ended)' : ''}` })),
-                ...(campaignOf(form.came_from) && !adCampaigns.some(c => c.id === campaignOf(form.came_from)) ? [{ value: form.came_from, label: 'Ad: deleted campaign' }] : []),
-                ...CAME_FROM,
-              ]} />
-            </div>
-          </div>
-
-          {/* Assign delivery — same feature as the Deliveries tab (staff + date),
-              connected via the order's delivery_person / delivery_date fields */}
-          <div style={{ marginBottom: 14, border: '1px solid #eef1f6', background: '#f7f9fc', borderRadius: 10, padding: '12px 14px' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#378ADD', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: 10 }}>
-              <Package size={13} /> Fulfilment
-            </label>
-            <div style={{ display: 'inline-flex', border: '1px solid #d9e2ef', borderRadius: 8, overflow: 'hidden', marginBottom: 12 }}>
-              {[['delivery', '🚚 Delivery'], ['pickup', '🏬 Pickup']].map(([k, label]) => (
-                <button key={k} type="button" onClick={() => setForm(p => ({ ...p, fulfilment: k }))}
-                  style={{ padding: '8px 16px', border: 'none', cursor: 'pointer', fontSize: 12.5, fontWeight: 700, fontFamily: 'inherit', background: form.fulfilment === k ? '#378ADD' : '#fff', color: form.fulfilment === k ? '#fff' : '#888' }}>{label}</button>
-              ))}
-            </div>
-            {form.fulfilment === 'pickup' ? (
-              <div style={{ fontSize: 12.5, color: '#2c7a54', background: '#f0fbf5', border: '1px solid #cfe3d6', borderRadius: 8, padding: '9px 12px' }}>
-                🏬 Customer collects from the store — no delivery staff needed. Shows under the <strong>Pickup</strong> filter in Deliveries.
-              </div>
-            ) : (
-            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-              <div style={{ flex: '1 1 220px', minWidth: 0 }}>
-                <label style={{ fontSize: 10, color: '#999', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'block', marginBottom: 4, fontWeight: 600 }}>Delivery staff</label>
-                {contacts.length === 0 ? (
-                  <input value={form.delivery_person} onChange={f('delivery_person')} placeholder="Type staff name…"
-                    style={{ width: '100%', padding: '8px 10px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', outline: 'none', boxSizing: 'border-box' }} />
-                ) : (
-                  <select value={form.delivery_person} onChange={f('delivery_person')}
-                    style={{ width: '100%', padding: '8px 10px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', outline: 'none', boxSizing: 'border-box' }}>
-                    <option value="">— Assign staff —</option>
-                    {contacts.map(c => <option key={c.id} value={c.name}>{c.name}{c.role ? ` (${c.role})` : ''}</option>)}
-                    {form.delivery_person && !contacts.some(c => c.name === form.delivery_person) && <option value={form.delivery_person}>{form.delivery_person}</option>}
-                  </select>
-                )}
-              </div>
-              <div style={{ flex: '1 1 140px', minWidth: 0 }}>
-                <label style={{ fontSize: 10, color: '#999', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'block', marginBottom: 4, fontWeight: 600 }}>Delivery date</label>
-                <input type="date" value={form.delivery_date || ''} onChange={e => changeDelivery(e.target.value)}
-                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', outline: 'none', boxSizing: 'border-box' }} />
-              </div>
-              <div style={{ flex: '1 1 120px', minWidth: 0 }}>
-                <label style={{ fontSize: 10, color: '#999', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'block', marginBottom: 4, fontWeight: 600 }}>Delivery time</label>
-                <input type="time" value={form.delivery_time || ''} onChange={f('delivery_time')}
-                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', outline: 'none', boxSizing: 'border-box' }} />
-              </div>
-            </div>
-            )}
-            {form.fulfilment !== 'pickup' && (
-              <div style={{ marginTop: 14, borderTop: '1px dashed #d9e2ef', paddingTop: 12 }}>
-                <div style={{ display: 'inline-flex', border: '1px solid #d9e2ef', borderRadius: 8, overflow: 'hidden' }}>
-                  {[['door', '🏠 Within Malé area'], ['boat', '🚤 Boat']].map(([k, label]) => (
-                    <button key={k} type="button" aria-pressed={form.via === k} onClick={() => setForm(p => ({ ...p, via: k }))}
-                      style={{ padding: '8px 16px', border: 'none', cursor: 'pointer', fontSize: 12.5, fontWeight: 700, fontFamily: 'inherit', background: form.via === k ? '#378ADD' : '#fff', color: form.via === k ? '#fff' : '#888' }}>{label}</button>
-                  ))}
-                </div>
-                {form.via === 'boat' && (
-                  <div style={{ marginTop: 12 }}>
-                    {knownBoats().length > 0 && (
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-                        {knownBoats().map((b, i) => (
-                          <button key={i} type="button" onClick={() => setForm(p => ({ ...p, boat: { ...EMPTY_BOAT, island: b.island || '', address: b.address || '', name: b.name || '', phone: b.phone || '', spot: b.spot || '', time: p.boat.time } }))}
-                            style={{ padding: '6px 11px', border: '1px solid #d9e2ef', borderRadius: 99, background: '#fff', cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: 'inherit', color: '#378ADD' }}>
-                            {b.name} · {boatPlace(b)}
-                          </button>
-                        ))}
+                        {short != null && <div className="fk-bad" style={{ marginTop: 6, fontSize: 12.5 }}>Only {short} at this location. Press "Add item" and choose the product again to take the rest from another one.</div>}
                       </div>
                     )}
-                    <FormRow>
-                      <Input label="Island *" value={form.boat.island} onChange={setBoat('island')} placeholder="e.g. Villimalé, Th. Vilufushi" />
-                      <Input label="Address on the island" value={form.boat.address} onChange={setBoat('address')} />
-                    </FormRow>
-                    <FormRow>
-                      <Input label="Boat name *" value={form.boat.name} onChange={setBoat('name')} placeholder="e.g. Vilu Express" />
-                      <Input label="Boat phone number *" value={form.boat.phone} onChange={setBoat('phone')} inputMode="tel" />
-                    </FormRow>
-                    <FormRow>
-                      <Input label="Time of departure *" type="datetime-local" value={form.boat.time} onChange={setBoat('time')} />
-                      <Input label="Boat location *" value={form.boat.spot} onChange={setBoat('spot')} placeholder="e.g. Jetty 5, North Harbour" />
-                    </FormRow>
-                    {!form.boat.time && form.boat.when && <div style={{ fontSize: 11, color: '#9aa7b8' }}>Departure on the order: {form.boat.when}</div>}
+                    {insufficient && <div className="fk-bad" style={{ marginTop: 10, fontSize: 12.5 }}><AlertTriangle size={13} style={{ verticalAlign: -2 }} /> Only {avail} in stock</div>}
+                    {prod && !insufficient && <div className="fk-good" style={{ marginTop: 10, fontSize: 12.5 }}>{avail} in stock, {avail - qty} after this order</div>}
                   </div>
-                )}
-              </div>
-            )}
-            {form.fulfilment !== 'pickup' && <div style={{ fontSize: 11, color: '#9aa7b8', marginTop: 8 }}>The sale counts on the delivery date on the Dashboard and in every report. Also editable from the Deliveries tab.</div>}
-          </div>
+                )
+              })}
+            </Section>
 
-          {/* Special request + any number of extra costs */}
-          <div style={{ marginBottom: 14, border: '1px solid #FAEEDA', background: '#FFFDF6', borderRadius: 10, padding: '12px 14px' }}>
-            {/* Two different things, so they are labelled apart: what the customer
-                asked for costs nothing and is an instruction to us; the costs
-                below are money going on the invoice. */}
-            <label style={{ display: 'block', fontSize: 12, color: '#b8740a', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: 2 }}>
-              🎁 Special request
-            </label>
-            <div style={{ fontSize: 11, color: '#b3a894', marginBottom: 6 }}>What the customer asked for. No charge — just an instruction for us.</div>
-            <input value={form.special_request} onChange={f('special_request')} placeholder="e.g. Hide the price tag, write 'Happy Birthday Aan'…"
-              style={{ width: '100%', padding: '8px 10px', border: '1px solid #eee0c8', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', outline: 'none', boxSizing: 'border-box', marginBottom: 14 }} />
-
-            <label style={{ display: 'block', fontSize: 12, color: '#b8740a', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: 2, borderTop: '1px dashed #f0e2c8', paddingTop: 12 }}>
-              💰 Extra costs
-            </label>
-            <div style={{ fontSize: 11, color: '#b3a894', marginBottom: 8 }}>Money on top of the products — delivery, wrapping, anything else. Each one gets its own line on the invoice.</div>
-
-            {(form.charges || []).map((c, i) => {
-              const amt = parseFloat(c.amount) || 0
-              return (
-                <div key={c.key} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
-                  <input value={c.label} placeholder="What is it for? e.g. Island delivery fee (optional)"
-                    onChange={e => setCharge(i, { label: e.target.value })}
-                    style={{ flex: '1 1 190px', minWidth: 0, padding: '8px 10px', border: '1px solid #eee0c8', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', outline: 'none', boxSizing: 'border-box' }} />
-                  <input type="number" min="0" step="0.01" value={c.amount} placeholder="0"
-                    onChange={e => setCharge(i, { amount: e.target.value })}
-                    style={{ flex: '0 0 110px', padding: '8px 10px', border: '1px solid #eee0c8', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', background: '#fff', outline: 'none', boxSizing: 'border-box' }} />
-                  <div style={{ display: 'flex', border: '1px solid #eee0c8', borderRadius: 8, overflow: 'hidden', flexShrink: 0 }}>
-                    <button type="button" onClick={() => setCharge(i, { covered: false })}
-                      style={{ padding: '8px 11px', border: 'none', cursor: 'pointer', fontSize: 11.5, fontWeight: 700, fontFamily: 'inherit', background: !c.covered ? '#1D9E75' : '#fff', color: !c.covered ? '#fff' : '#888' }}>Customer pays</button>
-                    <button type="button" onClick={() => setCharge(i, { covered: true })}
-                      style={{ padding: '8px 11px', border: 'none', borderLeft: '1px solid #eee0c8', cursor: 'pointer', fontSize: 11.5, fontWeight: 700, fontFamily: 'inherit', background: c.covered ? '#c62828' : '#fff', color: c.covered ? '#fff' : '#888' }}>We cover it</button>
+            {/* Same feature as the Deliveries tab (staff + date), connected via the
+                order's delivery_person / delivery_date fields */}
+            <Section title="Delivery" action={<Segmented label="Delivery or pickup" value={form.fulfilment} onChange={k => setForm(p => ({ ...p, fulfilment: k }))} options={[['delivery', 'Delivery', Truck], ['pickup', 'Pickup', Store]]} />}>
+              {form.fulfilment === 'pickup' ? (
+                <div className="fk-note">The customer collects from the store, so no delivery staff is needed. It shows under the <b>Pickup</b> filter in Deliveries.</div>
+              ) : (
+                <>
+                  <div className="fk-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+                    {contacts.length === 0 ? (
+                      <Input label="Delivery staff" value={form.delivery_person} onChange={f('delivery_person')} placeholder="Type staff name…" />
+                    ) : (
+                      <Select label="Delivery staff" value={form.delivery_person} onChange={f('delivery_person')} options={[
+                        { value: '', label: 'Assign staff' },
+                        ...contacts.map(c => ({ value: c.name, label: `${c.name}${c.role ? ` (${c.role})` : ''}` })),
+                        ...(form.delivery_person && !contacts.some(c => c.name === form.delivery_person) ? [form.delivery_person] : []),
+                      ]} />
+                    )}
+                    <Input label="Delivery date" type="date" value={form.delivery_date || ''} onChange={e => changeDelivery(e.target.value)} />
+                    <Input label="Delivery time" type="time" value={form.delivery_time || ''} onChange={f('delivery_time')} />
                   </div>
-                  <button type="button" onClick={() => removeCharge(i)} title="Remove this cost"
-                    style={{ flexShrink: 0, background: 'none', border: '1px solid #eee0c8', borderRadius: 8, padding: '7px 9px', cursor: 'pointer', color: '#c0392b', lineHeight: 0 }}>
-                    <Trash2 size={14} />
-                  </button>
-                  {amt > 0 && (
-                    <div style={{ flexBasis: '100%', fontSize: 11.5, color: c.covered ? '#c62828' : '#1D9E75', fontWeight: 600 }}>
-                      {c.covered
-                        ? `Shop pays MVR ${amt.toFixed(2)} — not charged to the customer, recorded in Cost Management as ${chargeCategory(c.label)}.`
-                        : `MVR ${amt.toFixed(2)} on the invoice as its own line, and recorded in Cost Management as ${chargeCategory(c.label)}.`}
+                  <div style={{ marginTop: 16 }}>
+                    <Segmented label="Where it goes" value={form.via} onChange={k => setForm(p => ({ ...p, via: k }))} options={[['door', 'Within Malé area', MapPin], ['boat', 'Boat', Ship]]} />
+                  </div>
+                  {form.via === 'boat' && (
+                    <div style={{ marginTop: 14 }}>
+                      {knownBoats().length > 0 && (
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+                          {knownBoats().map((b, i) => (
+                            <button key={i} type="button" className="fk-btn" onClick={() => setForm(p => ({ ...p, boat: { ...EMPTY_BOAT, island: b.island || '', address: b.address || '', name: b.name || '', phone: b.phone || '', spot: b.spot || '', time: p.boat.time } }))}>
+                              {b.name} · {boatPlace(b)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="fk-grid">
+                        <Input label="Island *" value={form.boat.island} onChange={setBoat('island')} placeholder="e.g. Villimalé, Th. Vilufushi" />
+                        <Input label="Address on the island" value={form.boat.address} onChange={setBoat('address')} />
+                        <Input label="Boat name *" value={form.boat.name} onChange={setBoat('name')} placeholder="e.g. Vilu Express" />
+                        <Input label="Boat phone number *" value={form.boat.phone} onChange={setBoat('phone')} inputMode="tel" />
+                        <Input label="Time of departure *" type="datetime-local" value={form.boat.time} onChange={setBoat('time')} />
+                        <Input label="Boat location *" value={form.boat.spot} onChange={setBoat('spot')} placeholder="e.g. Jetty 5, North Harbour" />
+                      </div>
+                      {!form.boat.time && form.boat.when && <div className="fk-note" style={{ marginTop: 8 }}>Departure on the order: {form.boat.when}</div>}
                     </div>
                   )}
-                </div>
-              )
-            })}
+                  <div className="fk-note" style={{ marginTop: 12 }}>The sale counts on the delivery date on the Dashboard and in every report. Also editable from the Deliveries tab.</div>
+                </>
+              )}
+            </Section>
 
-            <button type="button" onClick={addCharge}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#fff', border: '1px dashed #e6c98f', borderRadius: 8, padding: '8px 13px', cursor: 'pointer', fontSize: 12.5, fontWeight: 700, color: '#b8740a', fontFamily: 'inherit' }}>
-              <Plus size={14} /> Add a cost
-            </button>
+            {/* Two different things, so they are kept apart: what the customer asked
+                for costs nothing and is an instruction to us; the costs are money
+                going on the invoice. */}
+            <Section title="Special request">
+              <input aria-label="Special request" value={form.special_request} onChange={f('special_request')} placeholder="e.g. Hide the price tag, write 'Happy Birthday Aan'…" />
+              <div className="fk-note" style={{ marginTop: 8 }}>What the customer asked for. No charge, just an instruction for us.</div>
+            </Section>
 
-            {chargeTotals.charged > 0 && (
-              <div style={{ fontSize: 12, color: '#666', marginTop: 10, borderTop: '1px dashed #f0e2c8', paddingTop: 8 }}>
-                Extra costs on the invoice: <b style={{ color: '#0d1b2a' }}>MVR {chargeTotals.charged.toFixed(2)}</b>
-                {chargeTotals.covered > 0 && <> · shop covers <b style={{ color: '#c62828' }}>MVR {chargeTotals.covered.toFixed(2)}</b></>}
-              </div>
-            )}
+            <Section title="Extra costs" action={<button type="button" className="fk-btn" onClick={addCharge}><Plus size={15} /> Add a cost</button>}>
+              <div className="fk-note">Money on top of the products, such as delivery or wrapping. Each one gets its own line on the invoice.</div>
+              {(form.charges || []).map((c, i) => {
+                const amt = parseFloat(c.amount) || 0
+                return (
+                  <div key={c.key} className="fk-item" style={{ margin: '12px 0 0' }}>
+                    <div className="fk-line" style={{ flexWrap: 'wrap' }}>
+                      <input aria-label="What the cost is for" value={c.label} placeholder="What is it for? e.g. Island delivery fee" onChange={e => setCharge(i, { label: e.target.value })} style={{ flex: '1 1 200px', minWidth: 0 }} />
+                      <input aria-label="Amount in MVR" type="number" min="0" step="0.01" value={c.amount} placeholder="0" onChange={e => setCharge(i, { amount: e.target.value })} style={{ flex: '0 1 110px', width: 110 }} />
+                      <Segmented label="Who pays" value={c.covered ? 'shop' : 'customer'} onChange={k => setCharge(i, { covered: k === 'shop' })} options={[['customer', 'Customer pays'], ['shop', 'We cover it']]} />
+                      <button type="button" className="fk-icon danger" onClick={() => removeCharge(i)} aria-label="Remove this cost" title="Remove this cost"><Trash2 size={16} /></button>
+                    </div>
+                    {amt > 0 && (
+                      <div className={c.covered ? 'fk-bad' : 'fk-good'} style={{ marginTop: 10, fontSize: 12.5 }}>
+                        {c.covered
+                          ? `Shop pays MVR ${amt.toFixed(2)}. Not charged to the customer, recorded in Cost Management as ${chargeCategory(c.label)}.`
+                          : `MVR ${amt.toFixed(2)} on the invoice as its own line, and recorded in Cost Management as ${chargeCategory(c.label)}.`}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </Section>
           </div>
 
-          {/* Dollars: when the customer pays in USD, record the dollars and the rate */}
-          <div style={{ marginBottom: 14, border: '1px solid #e3ecf7', background: '#f6faff', borderRadius: 10, padding: '12px 14px' }}>
-            <label style={{ fontSize: 12, color: '#378ADD', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: 8 }}>Customer pays in</label>
-            <div style={{ display: 'flex', border: '1px solid #d5e2f2', borderRadius: 8, overflow: 'hidden', width: 'fit-content', marginBottom: usdOn ? 12 : 0 }}>
-              {[['MVR', 'MVR (rufiyaa)'], ['USD', 'USD (dollars)']].map(([k, label]) => (
-                <button key={k} type="button" onClick={() => setForm(p => ({ ...p, paid_currency: k, usd_rate: k === 'USD' && !p.usd_rate ? String(getSettings().usdRate || '') : p.usd_rate }))}
-                  style={{ padding: '9px 16px', border: 'none', borderRight: k === 'MVR' ? '1px solid #d5e2f2' : 'none', cursor: 'pointer', fontWeight: 700, fontSize: 13, fontFamily: 'inherit', background: form.paid_currency === k ? '#378ADD' : '#fff', color: form.paid_currency === k ? '#fff' : '#666' }}>{label}</button>
-              ))}
-            </div>
-            {usdOn && (
-              <>
-                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                  <div style={{ flex: '1 1 140px', minWidth: 0 }}>
-                    <Input label="Rate (MVR per $1)" type="number" step="0.01" min="0" value={form.usd_rate} onChange={f('usd_rate')} />
-                  </div>
-                  <div style={{ flex: '1 1 140px', minWidth: 0 }}>
-                    <Input label="Dollars received ($)" type="number" step="0.01" min="0" value={form.paid_usd === '' ? usdDue.toFixed(2) : form.paid_usd} onChange={f('paid_usd')} />
-                  </div>
+          <div className="fk-col">
+            <Section title="Order total">
+              <div className="fk-sum"><span>Subtotal</span><span>MVR {cartSubtotal.toFixed(2)}</span></div>
+              {discountAmount > 0 && <div className="fk-sum fk-good"><span>Discount{form.discount_type === 'percent' ? ` (${form.discount_value}%)` : ''}</span><span>−MVR {discountAmount.toFixed(2)}</span></div>}
+              {chargeTotals.charged > 0 && <div className="fk-sum"><span>Extra costs</span><span>+MVR {chargeTotals.charged.toFixed(2)}</span></div>}
+              <div className="fk-sum total"><span>Total</span><span>MVR {orderTotalMvr.toFixed(2)}</span></div>
+              {usdOn && usdRateNum > 0 && <div className="fk-sum"><span>In dollars</span><span>${usdDue.toFixed(2)}</span></div>}
+              {chargeTotals.covered > 0 && <div className="fk-sum fk-bad"><span>Shop covers</span><span>MVR {chargeTotals.covered.toFixed(2)}</span></div>}
+
+              <div style={{ marginTop: 16 }}>
+                <label htmlFor="order-discount" style={{ display: 'block', marginBottom: 5 }}>Discount</label>
+                <div className="fk-line">
+                  <Segmented label="Discount type" value={form.discount_type} onChange={k => setForm(p => ({ ...p, discount_type: k }))} options={[['amount', 'MVR'], ['percent', '%']]} />
+                  <input id="order-discount" type="number" min="0" step="0.01" value={form.discount_value === 0 ? '' : form.discount_value} onChange={e => setForm(p => ({ ...p, discount_value: e.target.value }))} placeholder="0" style={{ minWidth: 0 }} />
                 </div>
-                <div style={{ fontSize: 12, color: '#555', marginTop: 8, lineHeight: 1.5 }}>
+              </div>
+
+              {/* Dollars: when the customer pays in USD, record the dollars and the rate */}
+              <div style={{ marginTop: 16 }}>
+                <div style={{ fontSize: 13, fontWeight: 500, color: '#4a443b', marginBottom: 5 }}>Customer pays in</div>
+                <Segmented fill label="Customer pays in" value={form.paid_currency} options={[['MVR', 'Rufiyaa (MVR)'], ['USD', 'Dollars (USD)']]}
+                  onChange={k => setForm(p => ({ ...p, paid_currency: k, usd_rate: k === 'USD' && !p.usd_rate ? String(getSettings().usdRate || '') : p.usd_rate }))} />
+                {usdOn && (
+                  <>
+                    <div className="fk-grid" style={{ marginTop: 12, gridTemplateColumns: '1fr 1fr' }}>
+                      <Input label="MVR per $1" type="number" step="0.01" min="0" value={form.usd_rate} onChange={f('usd_rate')} />
+                      <Input label="Received ($)" type="number" step="0.01" min="0" value={form.paid_usd === '' ? usdDue.toFixed(2) : form.paid_usd} onChange={f('paid_usd')} />
+                    </div>
+                    <div className="fk-note" style={{ marginTop: 8 }}>
                   MVR {orderTotalMvr.toFixed(2)} ÷ {usdRateNum || '—'} = <b>${usdDue.toFixed(2)}</b> due.
                   {form.paid_usd !== '' && usdRateNum > 0 && (() => {
                     const worth = usdGiven * usdRateNum, diff = worth - orderTotalMvr
                     return <> The ${usdGiven.toFixed(2)} received is worth <b>MVR {worth.toFixed(2)}</b>{Math.abs(diff) < 0.5 ? ' — matches the order.' : diff < 0 ? <> — <b style={{ color: '#c62828' }}>MVR {Math.abs(diff).toFixed(2)} short</b>.</> : <> — <b style={{ color: '#1D9E75' }}>MVR {diff.toFixed(2)} over</b>.</>}</>
                   })()}
+                    </div>
+                  </>
+                )}
+              </div>
+            </Section>
+
+            <Section title="Details">
+              <div className="fk-grid">
+                {editOrder && <div className="wide"><Input label="Order date" type="date" value={form.order_date} onChange={f('order_date')} /></div>}
+                <div className="wide"><Select label="Channel" value={form.channel} onChange={f('channel')} options={CHANNELS} /></div>
+                {/* Which ad (or not) brought this order — gives the campaign its orders and revenue */}
+                <div className="wide"><Select label="Came from (optional)" value={form.came_from} onChange={f('came_from')} options={[
+                { value: '', label: 'Worked out from the order date' },
+                ...adCampaigns.map(c => ({ value: `campaign:${c.id}`, label: `Ad: ${c.name} · ${c.start_date ? new Date(c.start_date + 'T00:00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : ''}${c.status === 'ended' ? ' (ended)' : ''}` })),
+                ...(campaignOf(form.came_from) && !adCampaigns.some(c => c.id === campaignOf(form.came_from)) ? [{ value: form.came_from, label: 'Ad: deleted campaign' }] : []),
+                ...CAME_FROM,
+                ]} /></div>
+                <div className="wide">
+                  <label htmlFor="order-notes" style={{ display: 'block', marginBottom: 5 }}>Notes</label>
+                  <textarea id="order-notes" value={form.notes} onChange={f('notes')} placeholder="Any notes about this order…" />
                 </div>
-              </>
-            )}
+              </div>
+            </Section>
           </div>
-
-          {/* Order total summary */}
-          <div style={{ background: '#f8f7f4', borderRadius: 8, padding: '10px 14px', marginBottom: 14, fontSize: 13, display: 'flex', gap: 20, flexWrap: 'wrap' }}>
-            <span>Subtotal: <strong>MVR {cartSubtotal.toFixed(2)}</strong></span>
-            {discountAmount > 0 && <span style={{ color: '#1D9E75' }}>Discount: <strong>-MVR {discountAmount.toFixed(2)}{form.discount_type === 'percent' ? ` (${form.discount_value}%)` : ''}</strong></span>}
-            {chargeTotals.charged > 0 && <span style={{ color: '#378ADD' }}>Extra costs: <strong>+MVR {chargeTotals.charged.toFixed(2)}</strong></span>}
-            <span style={{ fontWeight: 800, color: '#0d1b2a' }}>Total: <strong>MVR {(cartTotal + chargeTotals.charged).toFixed(2)}</strong>{usdOn && usdRateNum > 0 && <span style={{ color: '#378ADD' }}> · ${usdDue.toFixed(2)}</span>}</span>
-            <span style={{ fontSize: 11, color: '#aaa' }}>Invoice: {form.invoice_number}</span>
           </div>
-
-          {editOrder && (
-            <div style={{ marginBottom: 14, maxWidth: 220 }}>
-              <Input label="Order date" type="date" value={form.order_date} onChange={f('order_date')} />
-            </div>
-          )}
-
-          <div style={{ marginBottom: 14 }}>
-            <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: 5 }}>Notes</label>
-            <textarea value={form.notes} onChange={f('notes')} placeholder="Any notes about this order…"
-              style={{ width: '100%', padding: '9px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', resize: 'vertical', minHeight: 60, boxSizing: 'border-box', outline: 'none' }} />
-          </div>
-
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <Button variant="ghost" onClick={() => setModal(false)}>Cancel</Button>
-            <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : editOrder ? 'Save changes' : 'Add order'}</Button>
           </div>
         </Modal>
       )}

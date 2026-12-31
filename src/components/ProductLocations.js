@@ -3,7 +3,7 @@ import { MapPin, Plus, X, Settings2 } from 'lucide-react'
 import { saveLocations } from '../lib/stockLocations'
 
 const box = { padding: '8px 10px', border: '1px solid #e0e0e0', borderRadius: 9, fontSize: 13, fontFamily: 'inherit', color: '#0d1b2a', background: '#fff', outline: 'none' }
-const link = { background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 700, color: '#b8740a', display: 'inline-flex', alignItems: 'center', gap: 4, padding: 0 }
+const link = { background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: '#8a5600', minHeight: 36, display: 'inline-flex', alignItems: 'center', gap: 4, padding: 0 }
 
 // Where this product's units are kept. `rows` is [{ place, qty }].
 // `places` is the shared list; onPlaces gets the new list after an edit.
@@ -36,16 +36,16 @@ export default function ProductLocations({ rows, onChange, stock, places, onPlac
   }
 
   return (
-    <div style={{ background: '#f8f9fb', border: '1px solid #eceef2', borderRadius: 12, padding: '12px 14px', marginBottom: 14 }}>
+    <div style={{ background: '#f8f7f4', borderRadius: 14, padding: '12px 16px', marginBottom: 14 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: list.length ? 10 : 4 }}>
         <MapPin size={14} color="#FFA500" />
-        <span style={{ fontSize: 12, color: '#666', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.4px' }}>Where it's kept</span>
+        <span style={{ fontSize: 13.5, color: '#0d1b2a', fontWeight: 600 }}>Where it's kept</span>
         {list.length > 0 && (
           <span style={{ fontSize: 11.5, fontWeight: 700, color: placed === stockN ? '#1D9E75' : '#c77700' }}>
             {placed} of {stockN} placed
           </span>
         )}
-        <button type="button" onClick={() => setManaging(m => !m)} style={{ ...link, marginLeft: 'auto', color: '#888' }}>
+        <button type="button" onClick={() => setManaging(m => !m)} style={{ ...link, marginLeft: 'auto', color: '#5f584d' }}>
           <Settings2 size={12} /> {managing ? 'Done' : 'Edit locations'}
         </button>
       </div>
@@ -56,7 +56,7 @@ export default function ProductLocations({ rows, onChange, stock, places, onPlac
             <option value="">Choose a place…</option>
             {options.map(p => <option key={p} value={p}>{p}</option>)}
           </select>
-          <input type="number" min="0" value={r.qty} onChange={e => set(i, { qty: e.target.value })} style={{ ...box, width: 70 }} aria-label="Quantity" />
+          <input type="number" min="0" value={r.qty} onChange={e => set(i, { qty: e.target.value })} style={{ ...box, width: 90, flexShrink: 0 }} aria-label="Quantity" />
           <button type="button" onClick={() => onChange(list.filter((_, j) => j !== i))} title="Remove"
             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, display: 'flex' }}><X size={14} color="#bbb" /></button>
         </div>
@@ -71,7 +71,7 @@ export default function ProductLocations({ rows, onChange, stock, places, onPlac
 
       {managing && (
         <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px dashed #e0e3ea' }}>
-          <div style={{ fontSize: 11.5, color: '#999', marginBottom: 8 }}>The places every product can choose from</div>
+          <div style={{ fontSize: 12.5, color: '#5f584d', marginBottom: 8 }}>The places every product can choose from</div>
           {places.map(p => (
             <div key={p} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 0', fontSize: 13, color: '#333' }}>
               <MapPin size={12} color="#ccc" />

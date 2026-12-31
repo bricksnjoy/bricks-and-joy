@@ -19,7 +19,7 @@ import { loadCategories, ensureCategory } from '../lib/categories'
 import { suggestCategory } from '../lib/shopCategories'
 import { adjustStock } from '../lib/stock'
 import { loadLocations, cleanSplit, DEFAULT_LOCATIONS } from '../lib/stockLocations'
-import ProductLocations from '../components/ProductLocations'
+import ProductForm from '../components/ProductForm'
 
 // Custom line-art icons matching the toy/store brand
 const BrickIcon = ({ size = 14, color = '#FFA500' }) => (
@@ -48,10 +48,6 @@ function genBarcode(name, id) {
   return prefix + num
 }
 
-// Below this many pixels on its longer side a photo shows soft on the shop's
-// product page, which fills half a large screen.
-const SHARP_PX = 1200
-
 // The longer side of a picture file, in pixels (null if it can't be read).
 async function photoSide(file) {
   try {
@@ -59,25 +55,6 @@ async function photoSide(file) {
     const n = Math.max(b.width, b.height); b.close?.()
     return n
   } catch { return null }
-}
-
-// A gallery thumbnail that says how big the photo really is, in red when it
-// is too small to look sharp — so a blurry photo can be spotted and replaced.
-function PhotoThumb({ src, main }) {
-  const [px, setPx] = useState(null)
-  const low = px != null && px < SHARP_PX
-  return (
-    <>
-      <img src={src} alt="" onLoad={e => setPx(Math.max(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight))}
-        style={{ width: 84, height: 84, borderRadius: 12, objectFit: 'cover', border: low ? '2px solid #c62828' : main ? '2px solid #FFA500' : '1px solid #eee' }} />
-      {px != null && (
-        <span title={low ? 'Too small — will look blurry on the shop' : 'Big enough to look sharp'}
-          style={{ position: 'absolute', top: 3, left: 3, background: low ? '#c62828' : 'rgba(46,125,50,0.9)', color: '#fff', fontSize: 9, fontWeight: 700, padding: '2px 5px', borderRadius: 5 }}>
-          {low ? `Blurry · ${px}px` : `${px}px`}
-        </span>
-      )}
-    </>
-  )
 }
 
 export default function Inventory() {
@@ -109,6 +86,7 @@ export default function Inventory() {
   const [filterPlace, setFilterPlace] = useState('all')
   const [places, setPlaces] = useState(DEFAULT_LOCATIONS)   // where stock can be kept
   const [uploading, setUploading] = useState(false)
+  const [nameMissing, setNameMissing] = useState(false)   // tried to save without a name
   const [barcodeType, setBarcodeType] = useState('barcode') // 'barcode' | 'qr'
   const [labelQty, setLabelQty] = useState(1)
   const [scanResult, setScanResult] = useState(null)
@@ -168,12 +146,12 @@ export default function Inventory() {
     load()
   }
 
-  function openAdd() { setUsdCost(''); 
+  function openAdd() { setUsdCost(''); setNameMissing(false)
     const bc = genBarcode('new', Date.now())
     setForm({ ...EMPTY, category: categories.includes(EMPTY.category) ? EMPTY.category : (categories[0] || EMPTY.category), barcode: bc })
     setModal('add') 
   }
-  function openEdit(p) { setUsdCost(''); setForm({ ...EMPTY, ...p, sizes: p.sizes || '', tags: p.tags || '', variant_group: p.variant_group || '', variant_label: p.variant_label || '', images: Array.isArray(p.images) && p.images.length ? p.images : (p.photo_url ? [p.photo_url] : []), locations: Array.isArray(p.locations) ? p.locations : [], _origStock: p.stock_qty }); setModal('edit') }
+  function openEdit(p) { setUsdCost(''); setNameMissing(false); setForm({ ...EMPTY, ...p, sizes: p.sizes || '', tags: p.tags || '', variant_group: p.variant_group || '', variant_label: p.variant_label || '', images: Array.isArray(p.images) && p.images.length ? p.images : (p.photo_url ? [p.photo_url] : []), locations: Array.isArray(p.locations) ? p.locations : [], _origStock: p.stock_qty }); setModal('edit') }
   function openView(p) { setViewModal(p) }
   function startScanner() { setScanModal(true); setScanResult(null) }
   function openBarcode(p) {
@@ -211,8 +189,7 @@ export default function Inventory() {
     })
   }
 
-  async function uploadPhoto(e) {
-    const files = Array.from(e.target.files || [])
+  async function uploadPhotos(files) {
     if (!files.length) return
     setUploading(true)
     const hadPhotos = (form.images || []).length > 0
@@ -224,14 +201,13 @@ export default function Inventory() {
       if (url) addImage(url)
     }
     setUploading(false)
-    e.target.value = ''
     toast.success('Photo(s) uploaded!')
     if (small.length) toast.error(`Too small to look sharp: ${small.join(', ')}. Use a photo at least ${SHARP_PX.toLocaleString('en-US')}px wide — the original from the camera or supplier, not one saved from a website.`)
     if (hadPhotos) toast.info('New photos go at the end. Press "Set main" on one to show it first on the shop, and remove the old one if it is blurry.')
   }
 
   async function save() {
-    if (!form.name) return
+    if (!form.name) { setNameMissing(true); document.getElementById('product-name')?.focus(); return }
     setSaving(true)
     // Auto-generate barcode if empty
     const barcode = form.barcode || genBarcode(form.name, form.id || Date.now())
@@ -1293,131 +1269,18 @@ export default function Inventory() {
 
       {/* ── ADD/EDIT MODAL ── */}
       {modal && (
-        <Modal title={modal === 'add' ? 'Add product' : 'Edit product'} onClose={() => setModal(null)} width={620} noBackdropClose>
-          <div style={{ marginBottom: 16 }}>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-              {(form.images || []).map((src, idx) => (
-                <div key={idx} style={{ position: 'relative' }}>
-                  <PhotoThumb src={src} main={idx === 0} />
-                  {idx === 0 && <span style={{ position: 'absolute', bottom: 3, left: 3, background: '#FFA500', color: '#fff', fontSize: 9, fontWeight: 700, padding: '2px 5px', borderRadius: 5 }}>MAIN</span>}
-                  {idx !== 0 && <button type="button" onClick={() => makeMainImage(idx)} title="Set as main" style={{ position: 'absolute', bottom: 3, left: 3, background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: 9, fontWeight: 600, padding: '2px 5px', borderRadius: 5, border: 'none', cursor: 'pointer' }}>Set main</button>}
-                  <button type="button" onClick={() => removeImage(idx)} style={{ position: 'absolute', top: -6, right: -6, background: '#c62828', border: 'none', borderRadius: '50%', width: 20, height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: '#fff' }}><X size={11} /></button>
-                </div>
-              ))}
-              <label style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, width: 84, height: 84, background: '#faf9f6', border: '1.5px dashed #d8cdbb', borderRadius: 12, cursor: 'pointer', fontSize: 11, fontWeight: 600, color: '#b8a888' }}>
-                <Upload size={16} /> {uploading ? '…' : 'Add'}
-                <input type="file" accept="image/*" multiple onChange={uploadPhoto} style={{ display: 'none' }} disabled={uploading} />
-              </label>
+        <Modal title={modal === 'add' ? 'Add product' : 'Edit product'} subtitle={modal === 'edit' ? form.name : ''} onClose={() => setModal(null)} width={1120} noBackdropClose stickyHead tint
+          footer={
+            <div className="fk-foot">
+              <span className="info">{uploading ? 'Uploading photos…' : form.sell_price > 0 ? <>Sells for <b>MVR {Number(form.sell_price).toFixed(2)}</b>, {margin}% margin</> : 'Only the name is required'}</span>
+              <button type="button" className="ghost" onClick={() => setModal(null)}>Cancel</button>
+              <button type="button" onClick={save} disabled={saving}>{saving ? 'Saving…' : modal === 'add' ? 'Add product' : 'Save changes'}</button>
             </div>
-            <p style={{ fontSize: 11, color: '#aaa', margin: '8px 0 0' }}>First photo is the main one shown on cards. Add several — customers can flip through them on the product page. The number on each photo is its width in pixels: under {SHARP_PX.toLocaleString('en-US')} looks blurry on the shop.</p>
-          </div>
-          <FormRow>
-            <Input label="Product name *" value={form.name} onChange={f('name')} placeholder="e.g. LEGO Classic Set" style={{ gridColumn: 'span 2' }} />
-          </FormRow>
-          <FormRow>
-            <Select label="Category" value={form.category} onChange={f('category')} options={form.category && !categories.includes(form.category) ? [form.category, ...categories] : categories} />
-            <Select label="Age range" value={form.age_range} onChange={f('age_range')} options={AGE_RANGES} />
-          </FormRow>
-          <FormRow>
-            <Input label="Brand" value={form.brand} onChange={f('brand')} placeholder="e.g. LEGO, Mattel" />
-            <Input label="SKU" value={form.sku} onChange={f('sku')} placeholder="Optional" />
-          </FormRow>
-          <FormRow>
-            <Input label="Pieces (optional)" type="number" value={form.pieces} onChange={f('pieces')} placeholder="e.g. 259" style={{ gridColumn: 'span 2' }} />
-          </FormRow>
-          <FormRow>
-            <Input label="Barcode (auto-generated)" value={form.barcode} onChange={f('barcode')} placeholder="Auto" style={{ gridColumn: 'span 2' }} />
-          </FormRow>
-          <FormRow>
-            <Input label="Sizes" value={form.sizes} onChange={f('sizes')} placeholder="e.g. Small, Medium or 3-5yrs, 6-8yrs" style={{ gridColumn: 'span 2' }} />
-
-            {/* Only needed when the name doesn't already say the size */}
-            <div style={{ gridColumn: 'span 2', background: '#fffdf8', border: '1px solid #f4e7cd', borderRadius: 10, padding: '12px 14px' }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: '#b8740a', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                <Layers size={13} /> Same product, different size
-              </div>
-              <div style={{ fontSize: 11.5, color: '#a9a094', lineHeight: 1.6, marginBottom: 10 }}>
-                {autoFamily.size
-                  ? <>Worked out from the name: this is the <b>{autoFamily.size}</b> of <b>{autoFamily.base}</b>. Leave both boxes empty unless that's wrong.</>
-                  : <>Leave both empty for a one-off product. Fill them in when several products are the same thing in different sizes but the names don't say so.</>}
-              </div>
-              <FormRow cols={2}>
-                <Input label="Product family" value={form.variant_group || ''} onChange={f('variant_group')} placeholder={autoFamily.base || 'e.g. Ferrari SF 24'} />
-                <Input label="This one's size" value={form.variant_label || ''} onChange={f('variant_label')} placeholder={autoFamily.size || 'e.g. 1:18 or Large'} />
-              </FormRow>
-            </div>
-          </FormRow>
-          <FormRow>
-            <Input label="Weight" value={form.weight} onChange={f('weight')} placeholder="e.g. 500g" />
-            <Input label="Dimensions" value={form.dimensions} onChange={f('dimensions')} placeholder="e.g. 30×20×10cm" />
-          </FormRow>
-          <FormRow>
-            <Input label="Stock qty" type="number" value={form.stock_qty} onChange={f('stock_qty')} />
-            <Input label="Low stock alert at" type="number" value={form.low_stock_threshold} onChange={f('low_stock_threshold')} />
-          </FormRow>
-          <ProductLocations rows={form.locations} onChange={rows => setForm(p => ({ ...p, locations: rows }))}
-            stock={form.stock_qty} places={places} onPlaces={setPlaces} toast={toast} />
-          <FormRow>
-            <Input label="Cost price (USD $)" type="number" step="0.01" min="0" value={usdCost} placeholder="0.00"
-              title={`Converted at 1 USD = ${usdRate.toFixed(2)} MVR (Settings)`}
-              onChange={e => { const v = e.target.value; setUsdCost(v); if (v !== '' && usdRate > 0) setForm(p => ({ ...p, cost_price: String(Math.round(parseFloat(v) * usdRate * 100) / 100) })) }} />
-            <Input label="Cost price (MVR)" type="number" step="0.01" value={form.cost_price} onChange={e => { setUsdCost(''); f('cost_price')(e) }} />
-            <Input label="Sell price (MVR)" type="number" step="0.01" value={form.sell_price} onChange={f('sell_price')} />
-          </FormRow>
-          {form.sell_price > 0 && (
-            <div style={{ background: '#f8f7f4', borderRadius: 8, padding: '8px 14px', marginBottom: 12, fontSize: 12, display: 'flex', gap: 20 }}>
-              <span>Margin: <strong style={{ color: margin >= 40 ? '#2e7d32' : margin >= 20 ? '#f57f17' : '#c62828' }}>{margin}%</strong></span>
-              <span>Profit per unit: <strong>MVR {(form.sell_price - form.cost_price).toFixed(2)}</strong></span>
-            </div>
-          )}
-          {Number(form.extra_cost) > 0 && (
-            <p style={{ fontSize: 11.5, color: '#999', margin: '-6px 0 12px' }}>Cost price includes MVR {Number(form.extra_cost).toFixed(2)} each of delivery and charges from its latest batch, added automatically.</p>
-          )}
-          <Select label="Supplier" value={form.supplier_id || ''} onChange={f('supplier_id')}
-            options={[{ value: '', label: '— None —' }, ...suppliers.map(s => ({ value: s.id, label: s.contact_name || s.name }))]}
-            style={{ marginBottom: 12 }} />
-          <div style={{ marginBottom: 12 }}>
-            <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: 5 }}>Description</label>
-            <textarea value={form.description} onChange={f('description')} placeholder="Product description, features, materials…"
-              style={{ width: '100%', padding: '9px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', resize: 'vertical', minHeight: 70, boxSizing: 'border-box', outline: 'none' }} />
-          </div>
-          <Input label="Tags (comma separated)" value={form.tags} onChange={f('tags')} placeholder="e.g. popular, new arrival, sale" style={{ marginBottom: 16 }} />
-
-          {/* ── Website / shop page details ─────────────────────────────── */}
-          <div style={{ borderTop: '1px dashed #e6e0d6', margin: '4px 0 14px', paddingTop: 14 }}>
-            <div style={{ fontSize: 12, color: '#b8740a', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>🌐 Website / shop page</div>
-            <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13, color: '#0d1b2a' }}>
-                <input type="checkbox" checked={!!form.featured} onChange={e => setForm(p => ({ ...p, featured: e.target.checked }))} style={{ width: 16, height: 16, accentColor: '#FFA500' }} />
-                Feature on homepage
-              </label>
-              <Input label="Badge" value={form.badge} onChange={f('badge')} placeholder="New / Sale / Seasonal" style={{ flex: 1, minWidth: 140 }} />
-            </div>
-            <FormRow>
-              <Input label="% off (optional)" type="number" step="0.5" min="0" max="99" value={pctText ?? pctOff} onChange={setPct} onBlur={() => setPctText(null)} placeholder="e.g. 5" />
-              <Input label="Sale price (MVR, optional)" type="number" step="0.01" value={form.sale_price} onChange={e => { setPctText(null); f('sale_price')(e) }} placeholder="Leave blank for no sale" />
-              <div style={{ display: 'flex', alignItems: 'flex-end', fontSize: 12, color: form.sale_price && parseFloat(form.sale_price) < parseFloat(form.sell_price) ? '#1D9E75' : '#aaa', paddingBottom: 10 }}>
-                {form.sale_price && parseFloat(form.sale_price) > 0 && parseFloat(form.sale_price) < parseFloat(form.sell_price)
-                  ? `On sale — customers save ${Math.round((1 - parseFloat(form.sale_price) / parseFloat(form.sell_price)) * 100)}%`
-                  : 'Shows the normal price struck through when set below sell price'}
-              </div>
-            </FormRow>
-            <FormRow>
-              <Input label="Batteries" value={form.battery} onChange={f('battery')} placeholder="e.g. 2 × AA (not included)" />
-              <Input label="Materials" value={form.materials} onChange={f('materials')} placeholder="e.g. ABS plastic, BPA-free" />
-            </FormRow>
-            <Input label="Demo video link" value={form.video_url} onChange={f('video_url')} placeholder="YouTube link or .mp4 URL" style={{ marginBottom: 12 }} />
-            <div>
-              <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: 5 }}>Safety warnings</label>
-              <textarea value={form.safety_warnings} onChange={f('safety_warnings')} placeholder="e.g. Choking hazard — small parts. Not for children under 3."
-                style={{ width: '100%', padding: '9px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', resize: 'vertical', minHeight: 54, boxSizing: 'border-box', outline: 'none' }} />
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <Button variant="ghost" onClick={() => setModal(null)}>Cancel</Button>
-            <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : modal === 'add' ? 'Add product' : 'Save changes'}</Button>
-          </div>
+          }>
+          <ProductForm form={form} setForm={setForm} f={f} nameMissing={nameMissing} categories={categories} ageRanges={AGE_RANGES} suppliers={suppliers} autoFamily={autoFamily}
+            uploading={uploading} onPhotos={uploadPhotos} onMain={makeMainImage} onRemovePhoto={removeImage} sharpPx={SHARP_PX}
+            usdCost={usdCost} setUsdCost={setUsdCost} usdRate={usdRate} margin={margin}
+            pct={pctText ?? pctOff} onPct={setPct} onPctDone={() => setPctText(null)} places={places} setPlaces={setPlaces} toast={toast} />
         </Modal>
       )}
       <Toasts toasts={toast.toasts} />

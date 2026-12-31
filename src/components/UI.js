@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useId } from 'react'
 import { createPortal } from 'react-dom'
 import { X, AlertTriangle, CheckCircle, Info, Inbox, Search, ChevronDown, Check } from 'lucide-react'
 
@@ -122,10 +122,12 @@ export function Button({ children, onClick, variant = 'primary', size = 'md', di
 
 // ─── Input ────────────────────────────────────────────────────────────────────
 export function Input({ label, error, style = {}, ...props }) {
+  const auto = useId()
+  const id = props.id || auto
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 5, ...style }}>
-      {label && <label style={{ fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{label}</label>}
-      <input {...props} style={{
+      {label && <label htmlFor={id} style={{ fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{label}</label>}
+      <input {...props} id={id} style={{
         padding: '10px 13px', border: `1px solid ${error ? '#e74c3c' : '#e0e0e0'}`, borderRadius: 9,
         fontSize: 13, fontFamily: 'inherit', background: '#fff', color: '#0d1b2a',
         outline: 'none', transition: 'border 0.15s', width: '100%', boxSizing: 'border-box'
@@ -140,7 +142,7 @@ export function Input({ label, error, style = {}, ...props }) {
 // A drop-in alternative to <Select> for long lists (customers, products).
 // options: [{ value, label, hint? }] — hint renders dimmed on the right and is
 // also searchable. onChange receives the picked value directly (not an event).
-export function SearchSelect({ value, onChange, options = [], placeholder = '— Select —', label, style = {}, invalid = false, disabled = false }) {
+export function SearchSelect({ value, onChange, options = [], placeholder = '— Select —', label, style = {}, className = '', invalid = false, disabled = false }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const wrapRef = useRef(null)
@@ -166,7 +168,7 @@ export function SearchSelect({ value, onChange, options = [], placeholder = '—
   const filtered = q ? options.filter(o => (norm(o.label) + ' ' + norm(o.hint)).includes(norm(q))) : options
 
   return (
-    <div ref={wrapRef} style={{ position: 'relative', ...style }}>
+    <div ref={wrapRef} className={className} style={{ position: 'relative', ...style }}>
       {label && <label style={{ fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px', display: 'block', marginBottom: 5 }}>{label}</label>}
       <button type="button" disabled={disabled} onClick={() => setOpen(o => !o)}
         style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', boxSizing: 'border-box', textAlign: 'left',
@@ -211,10 +213,12 @@ export function SearchSelect({ value, onChange, options = [], placeholder = '—
 }
 
 export function Select({ label, options = [], style = {}, ...props }) {
+  const auto = useId()
+  const id = props.id || auto
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 5, ...style }}>
-      {label && <label style={{ fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{label}</label>}
-      <select {...props} style={{
+      {label && <label htmlFor={id} style={{ fontSize: 11, color: '#888', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>{label}</label>}
+      <select {...props} id={id} style={{
         padding: '10px 13px', border: '1px solid #e0e0e0', borderRadius: 9,
         fontSize: 13, fontFamily: 'inherit', background: '#fff', color: '#0d1b2a',
         outline: 'none', width: '100%', boxSizing: 'border-box', cursor: 'pointer'
@@ -316,7 +320,7 @@ export function Table({ columns, data, emptyMessage = 'No data yet.' }) {
 }
 
 // ─── Modal ────────────────────────────────────────────────────────────────────
-export function Modal({ title, subtitle, children, onClose, width = 640, noBackdropClose = false, stickyHead = false }) {
+export function Modal({ title, subtitle, children, onClose, width = 640, noBackdropClose = false, stickyHead = false, footer = null, tint = false }) {
   useEffect(() => {
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -351,7 +355,9 @@ export function Modal({ title, subtitle, children, onClose, width = 640, noBackd
             <X size={18} />
           </button>
         </div>
-        <div className="modal-body" style={{ padding: '26px 28px' }}>{children}</div>
+        <div className="modal-body" style={{ padding: '26px 28px', ...(tint ? { background: '#f3f0ea' } : {}) }}>{children}</div>
+        {/* Buttons that stay in reach however long the form is */}
+        {footer && <div className="modal-foot" style={{ position: 'sticky', bottom: 0, zIndex: 3, background: '#fff', borderTop: '1px solid #ebe6dc', padding: '14px 28px' }}>{footer}</div>}
       </div>
     </div>
   ), document.body)
