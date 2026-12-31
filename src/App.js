@@ -17,7 +17,6 @@ import Ads from './pages/Ads'
 import ProfitLoss from './pages/ProfitLoss'
 import Statistics from './pages/Statistics'
 import PurchaseOrders from './pages/PurchaseOrders'
-import Vendors from './pages/Vendors'
 import TasksCalendar from './pages/TasksCalendar'
 import MyTasks from './pages/MyTasks'
 import Kpis from './pages/Kpis'
@@ -25,7 +24,7 @@ import Budget from './pages/Budget'
 import MoneyPots from './pages/MoneyPots'
 import MoneyRequests from './pages/MoneyRequests'
 import MonthClosing from './pages/MonthClosing'
-import SupplierCatalog from './pages/SupplierCatalog'
+import Suppliers from './pages/Suppliers'
 import OrderAnalysis from './pages/OrderAnalysis'
 import MessageCenter from './pages/MessageCenter'
 import Deliveries from './pages/Deliveries'
@@ -48,7 +47,7 @@ import Subscriptions from './pages/Subscriptions'
 import {
   LayoutDashboard, ShoppingCart, Package, Users, Repeat,
   DollarSign, BarChart2, Truck, ChevronDown, ChevronRight,
-  LogOut, Building2, FileText, Menu, CalendarDays, BookOpen,
+  LogOut, Building2, FileText, Menu, CalendarDays,
   GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, CalendarClock, ListChecks, Target, PieChart, PiggyBank, Stamp, Lock, Wrench, Trash2, Undo2, Pencil, Plus } from 'lucide-react'
 
 // Catalog of every page. The sidebar layout (sections + order) is built from
@@ -73,7 +72,7 @@ const ITEMS = {
   inventory:          { label: 'Inventory',         icon: Package,         render: <Inventory /> },
   'purchase-orders':  { label: 'Batch Orders',      icon: Truck,           render: <PurchaseOrders /> },
   'order-analysis':   { label: 'Order Analysis',    icon: Calculator,      render: <OrderAnalysis /> },
-  'supplier-catalog': { label: 'Supplier Catalog',  icon: BookOpen,        render: <SupplierCatalog /> },
+  'supplier-catalog': { label: 'Vendors & Catalog', icon: Building2,       render: <Suppliers /> },
   'sales-report':     { label: 'Sales Report',      icon: FileBarChart,    render: <SalesReport /> },
   'restock-planner':  { label: 'Restock Planner',   icon: CalendarClock,   render: <RestockPlanner /> },
   'future-plans':     { label: 'Future Plans',      icon: TrendingUp,      render: <FuturePlans /> },
@@ -85,7 +84,6 @@ const ITEMS = {
   costs:              { label: 'Cost Management',    icon: DollarSign,      render: <CostManagement /> },
   subscriptions:      { label: 'Subscriptions',     icon: Repeat,          render: <Subscriptions /> },
   ads:                { label: 'Ads & Campaigns',   icon: Megaphone,       render: <Ads /> },
-  vendors:            { label: 'Vendors',           icon: Building2,       render: <Vendors /> },
   statistics:         { label: 'Analytics',         icon: BarChart2,       render: <Statistics /> },
   'audit-log':        { label: 'Audit Log',         icon: History,         render: <AuditLog /> },
   security:           { label: 'Security',          icon: ShieldAlert,     render: <Security /> },
@@ -99,7 +97,7 @@ const DEFAULT_NAV = [
   { id: 'plan',       section: 'Plan & Money',   items: ['money-requests', 'budget', 'money-pots', 'month-closing'] },
   { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
   { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'restock-planner', 'sales-report'] },
-  { id: 'accounting', section: 'Accounting',     items: ['cash', 'dollars', 'loans', 'future-plans', 'profit-loss', 'reconciliation', 'costs', 'subscriptions', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
+  { id: 'accounting', section: 'Accounting',     items: ['cash', 'dollars', 'loans', 'future-plans', 'profit-loss', 'reconciliation', 'costs', 'subscriptions', 'ads', 'statistics', 'audit-log', 'security'] },
   // Where pages are put while the menu is being cleaned up
   { id: 'improve',    section: 'Need improvement', items: [] },
   { id: 'waste',      section: 'Waste',            items: [] },

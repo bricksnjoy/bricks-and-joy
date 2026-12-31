@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { PageHeader, Card, Button, Input, Select, Table, Modal, Spinner, FormRow, useToast, Toasts, Badge } from '../components/UI'
-import { Plus, Trash2, Edit2, Eye, Package, ShoppingCart, User, Mail, Phone, MapPin, CalendarDays, Search, Building2, TrendingUp, Download, Layers } from 'lucide-react'
+import { Plus, Trash2, Edit2, Eye, Package, ShoppingCart, User, Mail, Phone, MapPin, CalendarDays, Search, Building2, TrendingUp, Download, Layers, BookOpen } from 'lucide-react'
 
 const EMPTY = { name: '', contact_name: '', email: '', phone: '', address: '', payment_terms: 'Net 30', currency: 'MVR', notes: '', is_overseas: false }
 const PAYMENT_TERMS = ['Net 7', 'Net 15', 'Net 30', 'Net 60', 'Due on receipt', 'Prepaid']
@@ -23,33 +23,47 @@ function Avatar({ name }) {
   )
 }
 
-export default function Vendors() {
+// `box` shows only one vendor's window, over another page: { mode: 'view' | 'edit' | 'add', id }.
+// onClose then says whether anything was saved.
+export default function Vendors({ tabs = null, onProducts, box = null, onClose, toast: theirs }) {
   const [vendors, setVendors] = useState([])
   const [products, setProducts] = useState([])
   const [purchaseOrders, setPurchaseOrders] = useState([])
   const [payments, setPayments] = useState([])
+  const [catalog, setCatalog] = useState([])
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(null)
   const [viewModal, setViewModal] = useState(null)
   const [form, setForm] = useState(EMPTY)
   const [saving, setSaving] = useState(false)
   const [search, setSearch] = useState('')
-  const toast = useToast()
+  const ownToast = useToast()
+  const toast = theirs || ownToast
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { load(true) }, [])
+  const shut = changed => { setModal(null); setViewModal(null); if (box) onClose(!!changed) }
 
-  async function load() {
+  async function load(first) {
     setLoading(true)
-    const [v, p, po, sp] = await Promise.all([
+    if (first && box?.mode === 'add') openAdd()
+    const [v, p, po, sp, sc] = await Promise.all([
       supabase.from('suppliers').select('*').order('name'),
       supabase.from('products').select('id, name, supplier_id, cost_price, stock_qty'),
       supabase.from('purchase_orders').select('*').order('created_at', { ascending: false }),
       supabase.from('supplier_payments').select('*'),
+      supabase.from('supplier_products').select('id, supplier_id'),
     ])
     setVendors(v.data || [])
     setProducts(p.data || [])
     setPurchaseOrders(po.data || [])
     setPayments(sp.data || [])
+    setCatalog(sc.data || [])
+    if (first && box?.id) {
+      const it = (v.data || []).find(x => x.id === box.id)
+      if (!it) { toast.error('This vendor could not be opened. Refresh and try again.'); shut(false) }
+      else if (box.mode === 'edit') openEdit(it)
+      else openView(it)
+    }
     setLoading(false)
   }
 
@@ -84,11 +98,13 @@ export default function Vendors() {
     setSaving(false)
     if (error) { toast.error('Failed to save: ' + error.message); return }
     toast.success(modal === 'add' ? 'Vendor added!' : 'Updated!')
+    if (box) { shut(true); return }
     setModal(null); load()
   }
 
   async function del(id) {
-    if (!window.confirm('Delete this vendor?')) return
+    const v = vendors.find(x => x.id === id), n = catalogOf(id)
+    if (!window.confirm(`Delete ${v?.name || 'this vendor'}?${n ? ` Its ${n} catalog product${n === 1 ? '' : 's'} will be deleted too.` : ''} Batch orders and inventory stay.`)) return
     const { error } = await supabase.from('suppliers').delete().eq('id', id)
     if (error) { toast.error('Not deleted: ' + error.message); return }
     toast.success('Deleted'); load()
@@ -96,6 +112,7 @@ export default function Vendors() {
 
   const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
 
+  const catalogOf = id => catalog.filter(c => c.supplier_id === id).length
   function getVendorStats(vendorId) {
     const vProducts = products.filter(p => p.supplier_id === vendorId)
     const vPOs = purchaseOrders.filter(po => po.supplier_id === vendorId)
@@ -183,7 +200,8 @@ export default function Vendors() {
       </div>
     )}},
     { key: 'payment_terms', label: 'Terms', render: r => <Badge color="blue">{r.payment_terms || '—'}</Badge> },
-    { key: 'products', label: 'Products', render: r => { const s = getVendorStats(r.id); return <strong>{s.productCount}</strong> }},
+    { key: 'catalog', label: 'Catalog', render: r => <Button variant="ghost" size="sm" onClick={() => onProducts?.(r.id)} title="See its products"><BookOpen size={13} /> {catalogOf(r.id)}</Button> },
+    { key: 'products', label: 'In inventory', render: r => { const s = getVendorStats(r.id); return <strong>{s.productCount}</strong> }},
     { key: 'orders', label: 'POs', render: r => { const s = getVendorStats(r.id); return <span>{s.totalOrders}</span> }},
     { key: 'spent', label: 'Total purchased', render: r => { const s = getVendorStats(r.id); return <span style={{ fontWeight: 600, color: '#1D9E75' }}>MVR {s.totalSpent.toFixed(2)}</span> }},
     { key: 'pending', label: 'Pending', render: r => { const s = getVendorStats(r.id); return s.pendingOrders > 0 ? <Badge color="amber">{s.pendingOrders} orders</Badge> : <span style={{ color: '#aaa' }}>—</span> }},
@@ -203,8 +221,10 @@ export default function Vendors() {
 
   return (
     <div>
-      <PageHeader title="Vendors" subtitle={`${vendors.length} suppliers`}
+      {!box && <>
+      <PageHeader title="Vendors & Catalog" subtitle="Who you buy from, what they sell and what you paid them"
         action={<Button onClick={openAdd}><Plus size={15} /> Add vendor</Button>} />
+      {tabs}
 
       {/* Summary */}
       <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 24 }}>
@@ -233,10 +253,11 @@ export default function Vendors() {
         </div>
         {loading ? <Spinner /> : <Table columns={columns} data={filtered} emptyMessage="No vendors yet. Add your first supplier." />}
       </Card>
+      </>}
 
       {/* Vendor detail view */}
       {viewModal && viewStats && (
-        <Modal title={viewModal.contact_name || viewModal.name} subtitle={viewModal.contact_name ? viewModal.name : (viewModal.email || 'Vendor details')} onClose={() => setViewModal(null)} width={700}>
+        <Modal title={viewModal.contact_name || viewModal.name} subtitle={viewModal.contact_name ? viewModal.name : (viewModal.email || 'Vendor details')} onClose={() => shut()} width={700}>
           <div className="grid-collapse" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 20 }}>
             {[
               { label: 'Products supplied', value: viewStats.productCount, color: '#0d1b2a' },
@@ -343,13 +364,13 @@ export default function Vendors() {
 
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
             <Button variant="ghost" onClick={() => { openEdit(viewModal); setViewModal(null) }}><Edit2 size={13} /> Edit</Button>
-            <Button variant="ghost" onClick={() => setViewModal(null)}>Close</Button>
+            <Button variant="ghost" onClick={() => shut()}>Close</Button>
           </div>
         </Modal>
       )}
 
       {modal && (
-        <Modal title={modal === 'add' ? 'Add vendor' : 'Edit vendor'} onClose={() => setModal(null)} width={560}>
+        <Modal title={modal === 'add' ? 'Add vendor' : 'Edit vendor'} onClose={() => shut()} width={560}>
           <FormRow>
             <Input label="Vendor / Company name *" value={form.name} onChange={f('name')} placeholder="e.g. LEGO Distributor Maldives" style={{ gridColumn: 'span 2' }} />
           </FormRow>
@@ -375,12 +396,12 @@ export default function Vendors() {
               style={{ width: '100%', padding: '9px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', resize: 'vertical', minHeight: 70, boxSizing: 'border-box', outline: 'none' }} />
           </div>
           <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <Button variant="ghost" onClick={() => setModal(null)}>Cancel</Button>
+            <Button variant="ghost" onClick={() => shut()}>Cancel</Button>
             <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : modal === 'add' ? 'Add vendor' : 'Save changes'}</Button>
           </div>
         </Modal>
       )}
-      <Toasts toasts={toast.toasts} />
+      {!theirs && <Toasts toasts={toast.toasts} />}
     </div>
   )
 }

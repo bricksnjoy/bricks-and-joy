@@ -6,12 +6,13 @@ import { getSettings } from '../lib/settings'
 import { logAudit } from '../lib/audit'
 import { prepare, similarityPrepared } from '../lib/nameMatch'
 import { compressImage, worthCompressing, storagePathFromUrl, isStorageUrl, isDataUrl, isHttpUrl, humanBytes } from '../lib/imageCompress'
+import Vendors from './Vendors'
 import { PageHeader, Card, Button, Input, Select, Modal, Spinner, FormRow, useToast, Toasts, Badge, ImageTile } from '../components/UI'
 import {
   Plus, Trash2, Edit2, Search, Building2, Package, Truck,
   Barcode, Upload, Download, FileSpreadsheet,
   ArrowUpDown, CheckCircle, AlertTriangle, X,
-  LayoutGrid, List, Percent, MoreVertical, Star, Calculator, Images, Minimize2
+  LayoutGrid, List, Percent, MoreVertical, Star, Calculator, Images, Minimize2, Phone, Mail, Eye
 } from 'lucide-react'
 import JsBarcode from 'jsbarcode'
 import QRCode from 'qrcode'
@@ -140,7 +141,8 @@ async function renderQRDataUrl(code) {
   return QRCode.toDataURL(code, { width:120, margin:1 })
 }
 
-export default function SupplierCatalog() {
+export default function SupplierCatalog({ tabs = null, startWith = null }) {
+  const [vendorBox, setVendorBox] = useState(null)   // one vendor's window: { mode, id }
   const [suppliers, setSuppliers] = useState([])
   const [catalog, setCatalog] = useState([])   // supplier_products rows
   const [loading, setLoading] = useState(true)
@@ -197,6 +199,15 @@ export default function SupplierCatalog() {
   // over the same file, and a product page needs the full-size picture.
   const shopPhotos = useRef(new Set())
 
+  // After a vendor is added or changed: only the vendors, so the list keeps its place
+  async function reloadVendors() {
+    const { data, error } = await supabase.from('suppliers').select('*').order('name')
+    if (error || !data) { toast.error('The vendors could not be refreshed'); return }
+    const fresh = data.filter(v => !suppliers.some(s => s.id === v.id))
+    setSuppliers(data)
+    setActiveSupplier(prev => fresh[0] || (prev && data.find(v => v.id === prev.id)) || null)
+  }
+
   async function load() {
     setLoading(true)
     const [s, c, pr] = await Promise.all([
@@ -213,7 +224,7 @@ export default function SupplierCatalog() {
     setInventoryNames(new Set(prods.map(p => (p.name || '').toLowerCase().trim()).filter(Boolean)))
     setInventoryByName(new Map(prods.filter(p => p.name).map(p => [p.name.toLowerCase().trim(), { id: p.id, stock_qty: p.stock_qty }])))
     // Default to the top supplier on first load
-    setActiveSupplier(prev => prev || sup[0] || null)
+    setActiveSupplier(prev => prev || sup.find(x => x.id === startWith) || sup[0] || null)
     setLoading(false)
   }
 
@@ -1355,10 +1366,14 @@ export default function SupplierCatalog() {
       `}</style>
 
       <PageHeader
-        title="Supplier Catalog"
-        subtitle="Track which suppliers offer which products and compare prices"
-        action={
-          <div className="x-wrap" style={{ display: 'flex', gap: 8 }}>
+        title="Vendors & Catalog"
+        subtitle="Who you buy from, what they sell and at what price"
+      />
+
+      {tabs}
+
+          <div className="x-wrap" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 18 }}>
+            {activeSupplier && <Button onClick={openAdd}><Plus size={14} /> Add product</Button>}
             <Button variant="ghost" onClick={() => setCompareMode(m => !m)} style={{ background: compareMode ? '#e8f5e9' : undefined, color: compareMode ? '#1D9E75' : undefined }}>
               <ArrowUpDown size={14} /> {compareMode ? 'Exit compare' : 'Price compare'}
             </Button>
@@ -1382,10 +1397,7 @@ export default function SupplierCatalog() {
             <Button variant="ghost" onClick={openCompress}>
               <Minimize2 size={14} /> Compress photos
             </Button>
-            {activeSupplier && <Button onClick={openAdd}><Plus size={14} /> Add product</Button>}
           </div>
-        }
-      />
 
       {loading ? <Spinner /> : (
         <div className="sc-grid">
@@ -1393,7 +1405,7 @@ export default function SupplierCatalog() {
           <div>
             <Card style={{ padding: '12px 8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 8px 10px' }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: '#bbb', textTransform: 'uppercase', letterSpacing: '0.6px' }}>Suppliers</span>
+                <span style={{ fontSize: 11, fontWeight: 700, color: '#bbb', textTransform: 'uppercase', letterSpacing: '0.6px' }}>Vendors</span>
                 <button onClick={() => { setActiveSupplier(null); setCompareMode(false) }}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: 'none', cursor: 'pointer', fontFamily: 'inherit',
                     fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 99, transition: 'all 0.15s',
@@ -1425,15 +1437,39 @@ export default function SupplierCatalog() {
               })}
 
               {suppliers.length === 0 && (
-                <div style={{ padding: '16px 8px', color: '#ccc', fontSize: 12, textAlign: 'center' }}>No suppliers yet — add them in Purchase Orders</div>
+                <div style={{ padding: '16px 8px', color: '#6b6459', fontSize: 12.5, textAlign: 'center' }}>No vendors yet. Add your first one.</div>
               )}
+              <div style={{ padding: '10px 8px 0' }}>
+                <Button variant="ghost" onClick={() => setVendorBox({ mode: 'add' })} style={{ width: '100%', justifyContent: 'center', border: '1px solid #ddd7cc' }}><Plus size={14} /> Add vendor</Button>
+              </div>
             </Card>
           </div>
 
           {/* Right: product list / compare */}
           <div>
+            {/* Who this is: the vendor's own details, next to what they sell */}
+            {activeSupplier && !compareMode && (
+              <Card style={{ padding: '14px 18px', marginBottom: 14 }}>
+                <div data-vendor={activeSupplier.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 14px' }}>
+                  <div style={{ flex: '1 1 240px', minWidth: 0 }}>
+                    <div style={{ fontSize: 16, fontWeight: 700, color: '#0d1b2a', overflowWrap: 'anywhere' }}>{activeSupplier.contact_name || activeSupplier.name}</div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', marginTop: 4, fontSize: 12.5, color: '#5f584d', overflowWrap: 'anywhere' }}>
+                      {activeSupplier.contact_name && <span>{activeSupplier.name}</span>}
+                      {activeSupplier.phone && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Phone size={13} /> {activeSupplier.phone}</span>}
+                      {activeSupplier.email && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Mail size={13} /> {activeSupplier.email}</span>}
+                      {activeSupplier.payment_terms && <span>{activeSupplier.payment_terms}</span>}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <Button variant="ghost" onClick={() => setVendorBox({ mode: 'view', id: activeSupplier.id })}><Eye size={14} /> Orders & details</Button>
+                    <Button variant="ghost" onClick={() => setVendorBox({ mode: 'edit', id: activeSupplier.id })}><Edit2 size={14} /> Edit vendor</Button>
+                  </div>
+                </div>
+              </Card>
+            )}
+
             {/* Search + compare toggle */}
-            <div className="x-wrap" style={{ display: 'flex', gap: 10, marginBottom: 16 }}>
+            <div className="x-wrap" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 16 }}>
               <div style={{ flex: 1, minWidth: 180, position: 'relative' }}>
                 <Search size={14} color="#bbb" style={{ position:'absolute', left:12, top:'50%', transform:'translateY(-50%)' }} />
                 <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search products…"
@@ -2253,6 +2289,8 @@ export default function SupplierCatalog() {
         </Modal>
         )
       })()}
+
+      {vendorBox && <Vendors box={vendorBox} toast={toast} onClose={changed => { setVendorBox(null); if (changed) reloadVendors() }} />}
 
       <Toasts toasts={toast.toasts} />
     </div>

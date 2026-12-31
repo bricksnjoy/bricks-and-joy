@@ -154,9 +154,10 @@ const GUIDES = [
     title: 'Setting up suppliers',
     desc: 'Add the companies you buy stock from.',
     steps: [
-      { text: 'Open Vendors and add a new supplier.' },
-      { text: 'Fill in the company, contact name, phone and any notes correctly.', tip: 'The contact name shows as the main name in the Supplier Catalog, with the company underneath.' },
-      { text: 'Once added, the supplier appears in the Supplier Catalog and when creating batch orders.' },
+      { text: 'Open Vendors & Catalog and press "Add vendor".' },
+      { text: 'Fill in the company, contact name, phone and any notes correctly.', tip: 'The contact name shows as the main name in the list, with the company underneath.' },
+      { text: 'Once added, the vendor appears in the list and when creating batch orders.' },
+      { text: 'Choose a vendor to see its products. "Orders & details" shows what you ordered, paid and still owe. The Vendors tab compares all of them.' },
     ],
   },
   {
@@ -166,8 +167,8 @@ const GUIDES = [
     title: 'Importing a supplier’s product catalog',
     desc: 'Bulk-add a supplier’s products from an Excel sheet.',
     steps: [
-      { text: 'Add the supplier first in Vendors (see "Setting up suppliers").' },
-      { text: 'Open Supplier Catalog, download the import template and fill it in.', tip: 'If a column doesn’t apply to a product, just leave it blank.' },
+      { text: 'Add the vendor first (see "Setting up suppliers").' },
+      { text: 'In Vendors & Catalog, stay on Products, download the import template and fill it in.', tip: 'If a column doesn’t apply to a product, just leave it blank.' },
       { text: 'No picture link? Leave the image column empty — you can add each photo after importing.' },
       { text: 'Select the supplier, then import your filled-in template.' },
       { text: 'The importer marks each row as New, Changed or Duplicate. Press Import to add the new ones and update the changed ones.', tip: 'Re-importing the same sheet won’t create duplicates — unchanged rows are skipped.' },
@@ -181,7 +182,7 @@ const GUIDES = [
     title: 'Ordering stock (batch / purchase orders)',
     desc: 'Buy from a supplier and receive it into inventory.',
     steps: [
-      { text: 'In Supplier Catalog, tick the products you want and create a batch order — or start one directly in Purchase Orders.' },
+      { text: 'In Vendors & Catalog, tick the products you want and create a batch order — or start one directly in Purchase Orders.' },
       { text: 'The batch now shows in Purchase Orders under "Ongoing".' },
       { text: 'After paying the supplier, press "Payment", upload the slip and mark it Paid.' },
       { text: 'Add extra costs (shipping, customs) to the batch so your real cost is accurate.' },
