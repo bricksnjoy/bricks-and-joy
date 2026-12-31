@@ -121,8 +121,11 @@ export function buildBalanceSheet(data, books = {}, today = new Date()) {
     .sort((a, b) => String(b.period_end).localeCompare(String(a.period_end))
       || String(b.created_at || '').localeCompare(String(a.created_at || '')))[0] || null
   const entries = bankEntries(data).filter(e => !settled.has(e.id))
+  // Money recorded on the statement's last day that the statement didn't have:
+  // sent late at night, the bank posts it the next day
+  const lastDay = anchor && Array.isArray(anchor.cleared) && anchor.cleared.length > 0
   const since = anchor
-    ? entries.filter(e => !cleared.has(e.id) && e.date && e.date > dayOf(anchor.period_end))
+    ? entries.filter(e => !cleared.has(e.id) && e.date && (e.date > dayOf(anchor.period_end) || (lastDay && e.date === dayOf(anchor.period_end))))
     : entries
   const moneyIn = since.filter(e => e.amount > 0).reduce((s, e) => s + e.amount, 0)
   const moneyOut = since.filter(e => e.amount < 0).reduce((s, e) => s - e.amount, 0)

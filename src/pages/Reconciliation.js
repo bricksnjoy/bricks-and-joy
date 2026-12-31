@@ -63,6 +63,15 @@ function shiftPeriod(from, to, months) {
   return { from: isoOf(start), to: isoOf(end) }
 }
 
+// The statement after one that ended on `to`: from the next day to the end of the
+// cycle that day is in, so one finished early leaves no days out and none twice.
+function periodAfter(to) {
+  const t = new Date(to + 'T00:00:00')
+  const start = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1)
+  const end = new Date(start.getFullYear(), start.getMonth() + (start.getDate() > CYCLE_END_DAY ? 1 : 0), CYCLE_END_DAY)
+  return { from: isoOf(start), to: isoOf(end) }
+}
+
 // Two records that add up to one transfer. Same customer first, since goods and
 // their delivery charge are the usual case; capped so a long list stays quick.
 function findPair(pool, target) {
@@ -113,6 +122,17 @@ function parseStmtDate(s, serialFallback) {
   if (n > 20000 && n < 80000) return new Date(Math.round((n - 25569) * 86400 * 1000))
   return null
 }
+// The day the bank posted a line: "2026/12/29", "29/12/2026" or a sheet's date
+// number. A transfer sent late at night posts the next day, and it is the posted
+// day that decides which statement, and which closing balance, it is part of.
+function parsePosted(v) {
+  if (v instanceof Date) return isNaN(v) ? null : new Date(v.getFullYear(), v.getMonth(), v.getDate())
+  const m = String(v ?? '').trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/)
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3])
+  const d = parseStmtDate(v, v)
+  return d && new Date(d.getFullYear(), d.getMonth(), d.getDate())
+}
+const postedOf = t => t.posted || t.date
 const normRef = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 // A payment settled in more than one transfer carries one reference per
 // transfer. Record Payment stores them as a list where the column exists and
@@ -731,7 +751,7 @@ export default function Reconciliation() {
         // Column D carries the reference the slips print; E holds the bank's own
         // transaction id. Both are kept and either may match.
         txns.push({
-          date, type: String(r[2] || '').trim(),
+          date, posted: parsePosted(r[0]), type: String(r[2] || '').trim(),
           ref: String(r[3] || '').trim(),
           ref2: String(r[4] || '').trim(),
           party: String(r[6] || '').trim(),
@@ -741,7 +761,7 @@ export default function Reconciliation() {
         })
       }
       if (!txns.length) { toast.error('No transactions found in that file'); return }
-      txns.sort((a, b) => (a.date || 0) - (b.date || 0))
+      txns.sort((a, b) => (postedOf(a) || 0) - (postedOf(b) || 0))
       setAllTxns(txns)
       applyPeriod(txns, period)
     } catch (err) {
@@ -752,9 +772,20 @@ export default function Reconciliation() {
   // Keep only the lines inside the chosen period, so a statement exported with
   // a few extra days on either end still reconciles to exactly one cycle.
   function applyPeriod(txns, p) {
+    // Statements used to be cut by the day a transfer was sent, so one sent on the
+    // last night may already be in the statement before
+    const keyOf = l => `${normRef(l.ref2 || l.ref)}|${Math.round(Number(l.amount) * 100)}`
+    const mine = history.filter(h => h.account === account)
+    const saved = new Set(mine.flatMap(h => (h.lines || []).filter(l => l.ref2 || l.ref).map(keyOf)))
+    // Posted on the last day of the statement before, after its file was made
+    const lastEnd = mine.filter(h => h.period_end && (h.lines || []).some(l => l.ref2 || l.ref)).map(h => h.period_end)
+      .find(d => p.from && periodAfter(d).from === p.from)
     const inRange = txns.filter(t => {
-      const d = ymd(t.date)
+      const d = ymd(postedOf(t))
       if (!d) return true
+      const done = saved.has(keyOf({ ...t, amount: t.credit || t.debit }))
+      if (p.from && ymd(t.date) < p.from && done) return false
+      if (d === lastEnd && !done) return true
       if (p.from && d < p.from) return false
       if (p.to && d > p.to) return false
       return true
@@ -790,7 +821,7 @@ export default function Reconciliation() {
     const done = history.filter(h => h.period_end)
     if (!done.length) return defaultPeriod()
     const latest = done.reduce((a, b) => (a.period_end >= b.period_end ? a : b))
-    return shiftPeriod(latest.period_start || latest.period_end, latest.period_end, 1)
+    return periodAfter(latest.period_end)
   }, [history])
   const onNextPeriod = period.from === nextPeriod.from && period.to === nextPeriod.to
 
@@ -946,8 +977,8 @@ export default function Reconciliation() {
       // How far through the review you are
       progress: matches.length ? Math.round(((matches.length - needsReview.length) / matches.length) * 100) : 0,
       stmtClosing,
-      periodEnd: stmtTxns && stmtTxns.length ? stmtTxns[stmtTxns.length - 1].date : null,
-      periodStart: stmtTxns && stmtTxns.length ? stmtTxns[0].date : null,
+      periodEnd: stmtTxns && stmtTxns.length ? postedOf(stmtTxns[stmtTxns.length - 1]) : null,
+      periodStart: stmtTxns && stmtTxns.length ? postedOf(stmtTxns[0]) : null,
     }
   }, [matches, stmtTxns])
 
@@ -1032,7 +1063,8 @@ export default function Reconciliation() {
       account,
       // The period you chose, not just where the file happened to start and end
       period_start: period.from || ymd(sum.periodStart),
-      period_end: period.to || ymd(sum.periodEnd),
+      // Finished before the cycle is over: it ends where the bank's file does
+      period_end: period.to && period.to <= ymd(new Date()) ? period.to : ymd(sum.periodEnd) || period.to,
       statement_in: sum.credits,
       statement_out: sum.debits,
       opening_balance: stmtTxns?.length ? openingOf(stmtTxns[0]) : null,
@@ -1087,9 +1119,9 @@ export default function Reconciliation() {
     setStmtTxns(null); setMatches([]); setFileName(''); resetReview()
     // Roll the picker on to the next cycle, so finishing one month lands you ready
     // for the next — the dates for the statement to upload next.
-    setPeriod(shiftPeriod(rec.period_start, rec.period_end, 1))
+    setPeriod(periodAfter(rec.period_end))
     setAllTxns(null); setOutsideCount(0)
-    toast.success(`Reconciled ${cleared.length} transaction${cleared.length === 1 ? '' : 's'} · next: ${fmtDate(shiftPeriod(rec.period_start, rec.period_end, 1).from)} – ${fmtDate(shiftPeriod(rec.period_start, rec.period_end, 1).to)}`)
+    toast.success(`Reconciled ${cleared.length} transaction${cleared.length === 1 ? '' : 's'} · next: ${fmtDate(periodAfter(rec.period_end).from)} – ${fmtDate(periodAfter(rec.period_end).to)}`)
   }
 
   async function deleteRecon(rec) {
@@ -1774,7 +1806,7 @@ export default function Reconciliation() {
                     <div className={`big ${line.isIn ? 'rec-plus' : 'rec-minus'}`}>{line.isIn ? '+' : '−'}{money(line.amt)}</div>
                     <div style={{ fontWeight: 500 }}>{lineName(line)}</div>
                     <div style={{ color: '#5f584d' }}>
-                      {[fmtDate(line.stmt.date), line.stmt.party && line.stmt.type, line.stmt.ref, line.stmt.ref2 !== line.stmt.ref && line.stmt.ref2].filter(Boolean).join(' · ')}
+                      {[fmtDate(line.stmt.date) + (ymd(postedOf(line.stmt)) !== ymd(line.stmt.date) ? `, posted by the bank ${fmtDate(postedOf(line.stmt))}` : ''), line.stmt.party && line.stmt.type, line.stmt.ref, line.stmt.ref2 !== line.stmt.ref && line.stmt.ref2].filter(Boolean).join(' · ')}
                     </div>
                     {line.stmt.note && <div style={{ color: '#5f584d' }}>{line.stmt.note}</div>}
                   </div>
