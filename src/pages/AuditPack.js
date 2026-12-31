@@ -455,8 +455,8 @@ const CSS = `
   .ap-h3 { font-size: 15px; font-weight: 700; color: var(--navy); }
   .ap-sub { font-size: 12.5px; color: #6b7785; margin-top: 2px; }
 
-  .ap-tabs { display: flex; gap: 2px; border-bottom: 1px solid #e6eaef; margin: -4px -4px 14px; overflow-x: auto; }
-  .ap-tabs button { flex: 0 0 auto; border: none; background: none; font: inherit; font-size: 13px; font-weight: 600; color: #6b7785; padding: 9px 12px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+  .ap-tabs { display: flex; gap: 2px; box-shadow: inset 0 -1px 0 #e6eaef; margin: -4px -4px 14px; overflow-x: auto; overflow-y: hidden; }
+  .ap-tabs button { flex: 0 0 auto; border: none; background: none; font: inherit; font-size: 13px; font-weight: 600; color: #6b7785; padding: 9px 12px; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
   .ap-tabs button.on { color: var(--navy); border-bottom-color: ${ORANGE}; }
   .ap-st-title { font-size: 14px; font-weight: 800; color: var(--navy); text-transform: uppercase; letter-spacing: .3px; }
   .ap-st-sub { font-size: 12px; color: #8a96a3; margin: 2px 0 12px; }

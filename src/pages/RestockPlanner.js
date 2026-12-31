@@ -1184,8 +1184,8 @@ const CSS = `
   .rp-tile-sub { font-size: 12px; color: #6b7785; margin-top: 3px; }
 
   /* Tabs and cards */
-  .rp-tabs { display: flex; gap: 4px; border-bottom: 1px solid #e6eaef; margin-bottom: 12px; overflow-x: auto; scroll-margin-top: 80px; }
-  .rp-tabs button { border: none; background: none; font: inherit; font-size: 13.5px; font-weight: 600; color: #6b7785; padding: 10px 14px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+  .rp-tabs { display: flex; gap: 4px; box-shadow: inset 0 -1px 0 #e6eaef; margin-bottom: 12px; overflow-x: auto; overflow-y: hidden; scroll-margin-top: 80px; }
+  .rp-tabs button { border: none; background: none; font: inherit; font-size: 13.5px; font-weight: 600; color: #6b7785; padding: 10px 14px; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
   .rp-tabs button.on { color: var(--navy); border-bottom-color: ${ORANGE}; }
   .rp-count { font-size: 11px; font-weight: 700; background: #F1F4F7; color: #5b6b7c; border-radius: 99px; padding: 1px 7px; }
   .rp-tabs button.on .rp-count { background: #FFE8BF; color: #8a4b00; }

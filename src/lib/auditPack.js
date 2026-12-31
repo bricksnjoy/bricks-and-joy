@@ -275,36 +275,37 @@ function equityRows(open, years) {
 // ── Checks before it goes to the auditor ─────────────────────────────────────
 function readiness(c, data, lock) {
   const out = []
-  const add = (ok, title, detail, page) => out.push({ ok, title, detail, page })
-  const end = c.asAt
-  if (!c.complete) add(false, `${c.year} isn’t over yet`, `These figures run to ${end}. Make the final pack after 31 December.`, null)
+  // A check that isn't met says so in its title, not what it would say if it were
+  const add = (ok, title, todo, detail, page) => out.push({ ok, title: ok ? title : todo, detail, page })
+  const day = iso => { const m = String(iso).match(/^(\d{4})-(\d\d)-(\d\d)/); return m ? `${+m[3]} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m[2] - 1]} ${m[1]}` : iso }
+  if (!c.complete) add(false, '', `${c.year} isn’t over yet`, `These figures run to ${day(c.asAt)}. Make the final pack after 31 December.`, null)
   const anchor = c.pos.sheet.detail.anchor
   add(!!anchor && anchor.date >= yearEndOf(c.year),
-    'Bank reconciled to the year end',
-    anchor ? `Last bank statement saved: ${anchor.date}${anchor.date >= yearEndOf(c.year) ? '.' : ` — reconcile to 31 December so the bank figure is the bank’s own.`}` : 'No bank statement saved yet: the bank figure is the records’ money in less money out.',
+    'Bank reconciled to the year end', 'Bank not reconciled to the year end yet',
+    anchor ? `Your last saved bank statement is ${day(anchor.date)}.${anchor.date >= yearEndOf(c.year) ? '' : ' Reconcile up to 31 December so the bank figure is the bank’s own.'}` : 'No bank statement saved yet: the bank figure is the records’ money in less money out.',
     'reconciliation')
   const lockedThrough = lock?.lockedThrough || lock?.locked_through || null
-  add(!!lockedThrough && lockedThrough >= yearEndOf(c.year), 'The year is locked',
-    lockedThrough ? `Locked through ${lockedThrough}.${lockedThrough >= yearEndOf(c.year) ? '' : ' Close the rest of the year in Month closing once it is final.'}` : 'Close the year’s months in Month closing once they are final, so nothing dated in them can change after the pack is sent.',
+  add(!!lockedThrough && lockedThrough >= yearEndOf(c.year), 'The year is locked', 'The year is not locked yet',
+    lockedThrough ? `Locked up to ${day(lockedThrough)}.${lockedThrough >= yearEndOf(c.year) ? '' : ' Close the rest of the year in Month closing once it is final.'}` : 'Close the year’s months in Month closing once they are final, so nothing dated in them can change after the pack is sent.',
     'month-closing')
   const recorded = c.cash.close.total
   const sheetCash = c.pos.sheet.assets.bank + c.pos.sheet.assets.cash + c.pos.sheet.assets.dollars
-  add(Math.abs(sheetCash - recorded) <= 0.5, 'Cash flow matches the bank and cash balance',
-    Math.abs(sheetCash - recorded) <= 0.5 ? 'They agree.' : `The records’ cash comes to ${Math.round(recorded).toLocaleString()} and the balance sheet’s to ${Math.round(sheetCash).toLocaleString()}; the difference shows on the cash flow statement.`,
+  add(Math.abs(sheetCash - recorded) <= 0.5, 'Cash flow matches the bank and cash balance', `Bank and cash are MVR ${Math.round(Math.abs(sheetCash - recorded)).toLocaleString()} ${sheetCash > recorded ? 'more' : 'less'} than the records explain`,
+    Math.abs(sheetCash - recorded) <= 0.5 ? 'They agree.' : `You have ${Math.round(sheetCash).toLocaleString()}, but the money recorded in and out adds up to ${Math.round(recorded).toLocaleString()}. Often this is ${sheetCash > recorded ? 'money that was in the bank before you started recording, or money in that was never recorded' : 'money out that was never recorded'}. It has its own line on the cash flow statement.`,
     'reconciliation')
   const short = c.pos.data.stock.filter(s => s.short > 0)
-  add(short.length === 0, 'Stock worked back to the year end',
+  add(short.length === 0, 'Stock worked back to the year end', 'Some stock could not be worked back',
     short.length ? `${short.length} toy${short.length === 1 ? '' : 's'} came out below zero when worked back and were counted as nil — check their stock and batch orders.` : `Every toy worked back cleanly. Stock is ${Math.round(sum(c.pos.data.stock, s => s.value)).toLocaleString()} at cost.`,
     'inventory')
   const costById = {}; (data.products || []).forEach(p => { costById[p.id] = num(p.cost_price) })
   const noCost = new Set()
   c.pos.data.orders.filter(o => isRevenue(o) && String(o.order_date || '').startsWith(String(c.year)) && o.product_id && !(costOfRow(o, costById) > 0))
     .forEach(o => noCost.add(o.product_name || o.product_id))
-  add(noCost.size === 0, 'Every toy sold has a cost',
+  add(noCost.size === 0, 'Every toy sold has a cost', 'Some toys sold have no cost',
     noCost.size ? `${noCost.size} toy${noCost.size === 1 ? '' : 's'} sold this year with no cost price, so cost of sales is low: ${[...noCost].slice(0, 4).join(', ')}${noCost.size > 4 ? '…' : ''}.` : 'Yes.',
     'inventory')
   const other = num(c.income.opex.find(l => l.key === 'other')?.amount)
-  add(other <= Math.max(1000, c.income.totalOpex * 0.05), 'Costs filed under a kind',
+  add(other <= Math.max(1000, c.income.totalOpex * 0.05), 'Costs filed under a kind', 'Too much is filed under “Other”',
     other > 0 ? `${Math.round(other).toLocaleString()} of costs are under “Other”. An auditor will ask what they are.` : 'Yes.',
     'costs')
   return out
