@@ -647,7 +647,7 @@ export default function Accounting() {
       </div>
 
       {/* ── AUDIT PACK ── */}
-      {activeTab === 'audit' && <AuditPack inTab />}
+      {activeTab === 'audit' && <AuditPack />}
 
       {/* ── GST / TAX ── */}
       {activeTab === 'gst' && (() => {

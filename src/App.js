@@ -33,7 +33,6 @@ import FuturePlans from './pages/FuturePlans'
 import Reconciliation from './pages/Reconciliation'
 import SalesReport from './pages/SalesReport'
 import RestockPlanner from './pages/RestockPlanner'
-import AuditPack from './pages/AuditPack'
 import HelpGuide from './pages/HelpGuide'
 import Settings from './pages/Settings'
 import AuditLog from './pages/AuditLog'
@@ -48,7 +47,7 @@ import {
   LayoutDashboard, ShoppingCart, Package, Users,
   DollarSign, BarChart2, Truck, ChevronDown, ChevronRight,
   LogOut, Building2, FileText, Menu, CalendarDays, BookOpen,
-  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, CalendarClock, ClipboardCheck, ListChecks, Target, PieChart, PiggyBank, Stamp, Lock, Wrench, Trash2, Undo2, Pencil, Plus } from 'lucide-react'
+  GripVertical, Check, Settings2, MoreVertical, Sparkles, MessageSquare, LifeBuoy, TrendingUp, Scale, Settings as SettingsIcon, History, Globe, Landmark, Calculator, Wallet, Megaphone, ShieldAlert, Activity, Gift, FileBarChart, CalendarClock, ListChecks, Target, PieChart, PiggyBank, Stamp, Lock, Wrench, Trash2, Undo2, Pencil, Plus } from 'lucide-react'
 
 // Catalog of every page. The sidebar layout (sections + order) is built from
 // DEFAULT_NAV but can be reorganized by the user and is persisted to localStorage.
@@ -80,7 +79,6 @@ const ITEMS = {
   cash:               { label: 'Cash in Hand',      icon: Wallet,          render: <Cash /> },
   dollars:            { label: 'Dollar Account',    icon: DollarSign,      render: <Dollars /> },
   'profit-loss':      { label: 'Financial Reports', icon: FileText,        render: <ProfitLoss /> },
-  'audit-pack':       { label: 'Audit Pack',        icon: ClipboardCheck,  render: <AuditPack /> },
   reconciliation:     { label: 'Reconciliation',    icon: Scale,           render: <Reconciliation /> },
   costs:              { label: 'Cost Management',    icon: DollarSign,      render: <CostManagement /> },
   ads:                { label: 'Ads & Campaigns',   icon: Megaphone,       render: <Ads /> },
@@ -98,7 +96,7 @@ const DEFAULT_NAV = [
   { id: 'plan',       section: 'Plan & Money',   items: ['money-requests', 'budget', 'money-pots', 'month-closing'] },
   { id: 'pos',        section: 'Point of Sale',  items: ['orders', 'customers', 'deliveries', 'tasks', 'messages', 'planning'] },
   { id: 'inventory',  section: 'Inventory',      items: ['inventory', 'supplier-catalog', 'order-analysis', 'purchase-orders', 'restock-planner', 'sales-report'] },
-  { id: 'accounting', section: 'Accounting',     items: ['cash', 'dollars', 'loans', 'future-plans', 'profit-loss', 'audit-pack', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
+  { id: 'accounting', section: 'Accounting',     items: ['cash', 'dollars', 'loans', 'future-plans', 'profit-loss', 'reconciliation', 'costs', 'ads', 'vendors', 'statistics', 'audit-log', 'security'] },
   // Where pages are put while the menu is being cleaned up
   { id: 'improve',    section: 'Need improvement', items: [] },
   { id: 'waste',      section: 'Waste',            items: [] },

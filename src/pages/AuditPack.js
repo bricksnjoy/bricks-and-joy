@@ -15,7 +15,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import * as XLSX from 'xlsx'
 import { FileDown, Download, AlertTriangle, CheckCircle2, RefreshCw, Pencil, ChevronRight, Info, FileText, Table2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { PageHeader, Spinner, Modal, Button, useToast, Toasts } from '../components/UI'
+import { Spinner, Modal, Button, useToast, Toasts } from '../components/UI'
 import { getSettings } from '../lib/settings'
 import { localToday } from '../lib/dates'
 import { getLock } from '../lib/periodLock'
@@ -50,8 +50,8 @@ function cleanInfo(v) {
   return out
 }
 
-// `inTab`: shown as a tab of Financial Reports, under that page's own title
-export default function AuditPack({ inTab = false }) {
+// A tab of Financial Reports, shown under that page's own title
+export default function AuditPack() {
   const today = useMemo(() => localToday(), [])
   const [data, setData] = useState(null)
   const [suppliers, setSuppliers] = useState([])
@@ -155,17 +155,15 @@ export default function AuditPack({ inTab = false }) {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   const subtitle = 'Year-end financial statements and the schedules behind them, ready for your auditor.'
-  const header = action => inTab
-    ? (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
-        <div>
-          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: NAVY }}>Audit Pack</h2>
-          <div style={{ fontSize: 12.5, color: '#6b6458', marginTop: 2 }}>{subtitle}</div>
-        </div>
-        {action}
+  const header = action => (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+      <div>
+        <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: NAVY }}>Audit Pack</h2>
+        <div style={{ fontSize: 12.5, color: '#6b6458', marginTop: 2 }}>{subtitle}</div>
       </div>
-    )
-    : <PageHeader title="Audit Pack" subtitle={subtitle} action={action} />
+      {action}
+    </div>
+  )
   if (loading || !pack) return <div>{header()}<Spinner /></div>
 
   const c = pack.cur, p = pack.prev
