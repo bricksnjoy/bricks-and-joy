@@ -9,6 +9,7 @@ import { buildStatements, incomeStatement, adLedgerOf, moneyMovements, isReturne
 import { buildBalanceSheet, dayOf } from './balanceSheet'
 import { sheetGroupOf } from './costCategories'
 import { netOf, isRevenue } from './money'
+import { loadEarly } from './earlyMonths'
 
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 const sum = (rows, f) => rows.reduce((s, x) => s + num(f(x)), 0)
@@ -31,13 +32,13 @@ export async function loadBooks() {
     if (error) throw new Error(error.message)
     return data || []
   }
-  const [orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, usdMoves, reconciliations, settled, campaigns, campaignMonths] = await Promise.all([
+  const [orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, usdMoves, reconciliations, settled, campaigns, campaignMonths, early] = await Promise.all([
     read('orders'), read('products', 'id, name, cost_price, sell_price, stock_qty, discontinued'), read('expenses'), read('purchase_orders'),
     read('supplier_payments'), read('loans'), read('loan_payments'), read('cash_movements'), read('usd_movements'),
     read('reconciliations', 'id, account, period_end, closing_balance, cleared, created_at'), read('settled_entries', 'book_id'),
-    read('ad_campaigns'), read('ad_campaign_months'),
+    read('ad_campaigns'), read('ad_campaign_months'), loadEarly(),
   ])
-  const books = { orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, usdMoves, reconciliations, settledIds: settled.map(s => s.book_id), campaigns, campaignMonths }
+  const books = { early, orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, usdMoves, reconciliations, settledIds: settled.map(s => s.book_id), campaigns, campaignMonths }
   return { ...books, ledger: adLedgerOf(books) }
 }
 

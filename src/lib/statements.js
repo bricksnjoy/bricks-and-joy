@@ -71,8 +71,27 @@ export const adLedgerOf = data =>
   buildLedger({ expenses: data.expenses || [], campaigns: data.campaigns || [], months: data.campaignMonths || [] })
 
 /**
+ * What the owner's sheet has for the months before the back office (data.early)
+ * that the records don't, line by line, so nothing counts twice. Once a month's
+ * sales are all recorded, only a cost with nothing recorded at all is filled in.
+ */
+export function earlyGaps(data, ledger = adLedgerOf(data)) {
+  const books = { ...data, early: [] }
+  const more = (a, b, done) => (done && num(b) > 0 ? 0 : Math.max(0, Math.round((num(a) - num(b)) * 100) / 100))
+  return (data.early || []).map(e => {
+    const s = incomeStatement(books, e.month, ledger)
+    const ad = s.opex.find(l => l.key === 'ad').amount
+    const done = num(e.revenue) > 0 && s.sales >= num(e.revenue) - 1
+    return {
+      month: e.month, orders: more(e.orders, s.invoices, done), revenue: more(e.revenue, s.sales, done),
+      cos: more(e.cos, s.costOfSales, done), ad: more(e.ad, ad, done), other: more(e.other, s.totalOpex - ad, done),
+    }
+  }).filter(g => (g.revenue || g.cos || g.ad || g.other))
+}
+
+/**
  * The Income Statement for one period.
- * @param data   { orders, products, expenses, loans, loanPays, cashMoves, campaigns, campaignMonths }
+ * @param data   { orders, products, expenses, loans, loanPays, cashMoves, campaigns, campaignMonths, early }
  * @param period 'all', 'YYYY' or 'YYYY-MM'
  * @param ledger the ad ledger (adLedgerOf(data)), passed in so it's built once
  */
@@ -84,8 +103,10 @@ export function incomeStatement(data, period = 'all', ledger = adLedgerOf(data))
   // ── Sales ──
   const soldRows = orders.filter(o => isRevenue(o) && inP(o.order_date))
   const returnedRows = orders.filter(o => isReturned(o) && inP(o.order_date))
-  const sales = sum(soldRows, netOf) + sum(returnedRows, netOf)
-  const invoices = new Set([...soldRows, ...returnedRows].map(o => o.invoice_number || o.id)).size
+  const wanted = (data.early || []).filter(e => inP(e.month))
+  const early = wanted.length ? earlyGaps({ ...data, early: wanted }, ledger) : []
+  const sales = sum(soldRows, netOf) + sum(returnedRows, netOf) + sum(early, g => g.revenue)
+  const invoices = new Set([...soldRows, ...returnedRows].map(o => o.invoice_number || o.id)).size + sum(early, g => g.orders)
 
   // ── Costs, by the line they land on ──
   const lines = { delivery: 0, returns: 0, personal: 0 }
@@ -106,6 +127,13 @@ export function incomeStatement(data, period = 'all', ledger = adLedgerOf(data))
   const campaignUsd = sum(pieces, p => p.usd)
   const unmatchedMvr = sum(pieces.filter(p => !p.topup_id), p => p.mvr)
   lines.ad += campaignMvr
+  // The sheet's own advertising and other costs, for the months it stands in for
+  ;['ad', 'other'].forEach(k => {
+    const name = 'from your own sheet', v = sum(early, g => g[k])
+    if (!v) return
+    lines[k] += v
+    const c = cats[k] || (cats[k] = {}); c[name] = (c[name] || 0) + v
+  })
   const campName = Object.fromEntries(campaigns.map(c => [c.id, c.name]))
   const byCampaign = {}
   pieces.forEach(p => {
@@ -114,7 +142,7 @@ export function incomeStatement(data, period = 'all', ledger = adLedgerOf(data))
   })
 
   // What the goods sold cost us. Returned goods went back on the shelf.
-  const goods = sum(soldRows, o => costOfRow(o, costById))
+  const goods = sum(soldRows, o => costOfRow(o, costById)) + sum(early, g => g.cos)
   const costOfSales = goods + lines.delivery
   const netSales = sales - lines.returns
   const grossProfit = netSales - costOfSales
@@ -130,7 +158,7 @@ export function incomeStatement(data, period = 'all', ledger = adLedgerOf(data))
   const pct = v => (netSales > 0 ? (v / netSales) * 100 : null)
 
   return {
-    period, sales, returns: lines.returns, netSales, invoices,
+    period, early, sales, returns: lines.returns, netSales, invoices,
     returnedCount: returnedRows.length,
     goods, delivery: lines.delivery, costOfSales, grossProfit,
     opex, totalOpex, operatingProfit, finance, cashDiff, netProfit,

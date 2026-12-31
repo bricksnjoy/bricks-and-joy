@@ -212,9 +212,11 @@ export default function Dashboard() {
     const delivered = ords.filter(o => o.status === 'delivered')
     // Count revenue for all paid orders (even if not yet delivered) + all delivered orders
     const revenueOrders = ords.filter(isRevenue)
-    const revenue = revenueOrders.reduce((s, o) => s + netOf(o), 0)
     // The same figure Financial Reports shows for all time
-    const { netProfit } = profitFor({ orders: ords, products: prods, expenses: expenses.data || [] }, books)('all')
+    const { netProfit, early } = profitFor({ orders: ords, products: prods, expenses: expenses.data || [] }, books)('all')
+    // With the months before the back office, from the owner's sheet
+    const revenue = revenueOrders.reduce((s, o) => s + netOf(o), 0) + early.reduce((s, g) => s + g.revenue, 0)
+    const earlyOrders = early.reduce((s, g) => s + g.orders, 0)
 
     const todayStr = localToday()
     const thisMonthStr = todayStr.slice(0, 7)
@@ -233,6 +235,15 @@ export default function Dashboard() {
       if (!revByDay[k]) revByDay[k] = { revenue: 0, orders: 0 }
       revByDay[k].revenue += netOf(o)
       revByDay[k].orders += 1
+    })
+    // Those months have no days, so each is shared evenly over its own
+    early.forEach(g => {
+      const n = new Date(+g.month.slice(0, 4), +g.month.slice(5, 7), 0).getDate()
+      for (let i = 1; i <= n; i++) {
+        const k = `${g.month}-${String(i).padStart(2, '0')}`
+        const d = revByDay[k] || (revByDay[k] = { revenue: 0, orders: 0 })
+        d.revenue += g.revenue / n; d.orders += g.orders / n
+      }
     })
     const custByDay = {}
     custs.forEach(c => { const k = c.created_at ? toLocalISO(c.created_at) : ''; if (k) custByDay[k] = (custByDay[k] || 0) + 1 })
@@ -273,7 +284,7 @@ export default function Dashboard() {
     setActions(actionItems({ orders: ords, products: prods, customers: custs, loyaltyProfiles, restockPlan: restockPlan.error ? null : restockPlan.data?.value }))
     setInsights(generateInsights({ orders: ords, products: prods, customers: custs, restock, loyaltyProfiles }))
 
-    setStats({ products: prods.length, totalStock: prods.reduce((s, p) => s + (p.stock_qty || 0), 0), customers: custs.length, totalOrders: ords.length, activeOrders: ords.filter(o => o.status === 'pending' || o.status === 'transit').length, deliveredOrders: delivered.length, revenue, netProfit, pendingOrders: ords.filter(o => o.status === 'pending').length, todaySales, thisMonthSales, lastMonthSales, monthChange })
+    setStats({ products: prods.length, totalStock: prods.reduce((s, p) => s + (p.stock_qty || 0), 0), customers: custs.length, totalOrders: ords.length + earlyOrders, activeOrders: ords.filter(o => o.status === 'pending' || o.status === 'transit').length, deliveredOrders: delivered.length, revenue, netProfit, pendingOrders: ords.filter(o => o.status === 'pending').length, todaySales, thisMonthSales, lastMonthSales, monthChange })
     setLowStock(prods.filter(p => p.stock_qty <= (p.low_stock_threshold ?? 10)).slice(0, 5))
     setRecentOrders([...ords].sort(byDelivery).slice(0, 6))
     setRecentCustomers(custs.slice(0, 4))

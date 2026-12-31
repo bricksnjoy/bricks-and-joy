@@ -20,6 +20,7 @@ import { getSettings } from '../lib/settings'
 import { localToday, toLocalISO } from '../lib/dates'
 import { getLock } from '../lib/periodLock'
 import { readLocalSettled } from '../lib/reconStore'
+import { loadEarly } from '../lib/earlyMonths'
 import { netOf } from '../lib/money'
 import { CASH_LINES } from '../lib/statements'
 import {
@@ -69,7 +70,7 @@ export default function AuditPack() {
   useEffect(() => { load() }, [])
   async function load() {
     setLoading(true); setLoadError('')
-    const [o, p, e, po, s, l, lp, sp, cm, rc, st, ac, am, inf, um] = await Promise.all([
+    const [o, p, e, po, s, l, lp, sp, cm, rc, st, ac, am, inf, um, early] = await Promise.all([
       supabase.from('orders').select('*').order('order_date'),
       supabase.from('products').select('id, name, category, sku, cost_price, sell_price, stock_qty, discontinued, created_at'),
       supabase.from('expenses').select('*').order('expense_date'),
@@ -85,6 +86,7 @@ export default function AuditPack() {
       supabase.from('ad_campaign_months').select('*'),
       supabase.from('app_settings').select('value').eq('key', INFO_KEY).maybeSingle(),
       supabase.from('usd_movements').select('*'),
+      loadEarly().catch(error => { setLoadError(error.message); return [] }),
     ])
     const err = o.error || p.error || e.error
     if (err) setLoadError(err.message || 'Could not load the books')
@@ -93,7 +95,7 @@ export default function AuditPack() {
       loans: l.data || [], loanPays: lp.data || [], supplierPayments: sp.data || [], cashMoves: cm.data || [], usdMoves: um.data || [],
       reconciliations: rc.data || [],
       settledIds: [...new Set([...(st.data || []).map(r => r.book_id), ...Object.keys(readLocalSettled())])],
-      campaigns: ac.data || [], campaignMonths: am.data || [],
+      campaigns: ac.data || [], campaignMonths: am.data || [], early,
     })
     setSuppliers(s.data || [])
     setInfo(cleanInfo(inf.error ? null : inf.data?.value))
@@ -104,7 +106,7 @@ export default function AuditPack() {
   // Years with records, newest first; the last finished one to start with
   const years = useMemo(() => {
     if (!data) return []
-    const first = [...data.orders.map(o => o.order_date), ...data.expenses.map(e => e.expense_date)]
+    const first = [...data.orders.map(o => o.order_date), ...data.expenses.map(e => e.expense_date), ...data.early.map(e => e.month)]
       .map(d => String(d || '').slice(0, 4)).filter(y => /^\d{4}$/.test(y)).sort()[0]
     const last = +today.slice(0, 4)
     const from = first ? Math.min(+first, last) : last

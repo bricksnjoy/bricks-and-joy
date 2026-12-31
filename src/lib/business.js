@@ -4,6 +4,8 @@ import { netOf, isRevenue, isReturned, costOfRow } from './money'
 import { buildLedger, isTopup, topupInfo } from './adLedger'
 import { SHEET_GROUPS, sheetGroupOf } from './costCategories'
 import { loanState } from './loans'
+import { earlyGaps } from './statements'
+import { loadEarly } from './earlyMonths'
 import { saveWorkbook, business } from './docs/make'
 import { sectionSheet } from './docs/sections'
 import { colName } from './docs/workbook'
@@ -18,7 +20,7 @@ export const setOpening = v => { try { localStorage.setItem(OPEN_KEY, String(v))
 
 // Load everything the business reports need, in one shot.
 export async function loadBusinessData() {
-  const [o, p, e, po, l, lp, ac, am] = await Promise.all([
+  const [o, p, e, po, l, lp, ac, am, early] = await Promise.all([
     supabase.from('orders').select('*'),
     supabase.from('products').select('id, name, category, cost_price, sell_price, stock_qty, discontinued'),
     supabase.from('expenses').select('*'),
@@ -27,12 +29,17 @@ export async function loadBusinessData() {
     supabase.from('loan_payments').select('*'),
     supabase.from('ad_campaigns').select('*'),
     supabase.from('ad_campaign_months').select('*'),
+    loadEarly(),
   ])
   return {
-    orders: o.data || [], products: p.data || [], expenses: e.data || [], purchases: po.data || [], loans: l.data || [], loanPays: lp.data || [],
+    early, orders: o.data || [], products: p.data || [], expenses: e.data || [], purchases: po.data || [], loans: l.data || [], loanPays: lp.data || [],
     campaigns: ac.data || [], campaignMonths: am.data || [],
   }
 }
+
+// The months before the back office, by month
+const NO_EARLY = { orders: 0, revenue: 0, cos: 0, ad: 0, other: 0 }
+const earlyOf = data => Object.fromEntries(earlyGaps(data).map(g => [g.month, g]))
 
 // Pure computation from the raw data.
 export function computeBusiness(data) {
@@ -51,18 +58,21 @@ export function computeBusiness(data) {
   soldOrders.forEach(o => o.order_date && keys.add(o.order_date.slice(0, 7)))
   expenses.forEach(e => e.expense_date && keys.add(e.expense_date.slice(0, 7)))
   loanPays.forEach(lp => lp.paid_on && keys.add(lp.paid_on.slice(0, 7)))
+  const early = earlyOf(data)      // months the owner's sheet covers
+  Object.keys(early).forEach(m => keys.add(m))
   const monthly = [...keys].sort().map(m => {
+    const add = early[m] || NO_EARLY
     const mo = liveOrders.filter(o => (o.order_date || '').startsWith(m))
     const sold = soldOrders.filter(o => (o.order_date || '').startsWith(m))
     const invoices = new Set(sold.map(o => o.invoice_number || o.id))
-    const revenue = sold.reduce((s, o) => s + netOf(o), 0)
-    const cogs = mo.reduce((s, o) => s + costOfRow(o, costOf), 0)
+    const revenue = sold.reduce((s, o) => s + netOf(o), 0) + add.revenue
+    const cogs = mo.reduce((s, o) => s + costOfRow(o, costOf), 0) + add.cos
     const exps = expenses.filter(e => (e.expense_date || '').startsWith(m))
-    const ad = exps.filter(e => AD_CATS.includes(e.category)).reduce((s, e) => s + num(e.amount), 0)
-    const other = exps.filter(e => !AD_CATS.includes(e.category)).reduce((s, e) => s + num(e.amount), 0)
+    const ad = exps.filter(e => AD_CATS.includes(e.category)).reduce((s, e) => s + num(e.amount), 0) + add.ad
+    const other = exps.filter(e => !AD_CATS.includes(e.category)).reduce((s, e) => s + num(e.amount), 0) + add.other
     const loan = loanPays.filter(lp => (lp.paid_on || '').startsWith(m)).reduce((s, lp) => s + num(lp.amount), 0)
     const totalExp = cogs + ad + other + loan
-    return { m, orders: invoices.size, revenue, cogs, ad, other, loan, totalExp, profit: revenue - totalExp }
+    return { m, orders: invoices.size + add.orders, revenue, cogs, ad, other, loan, totalExp, profit: revenue - totalExp }
   })
   const totals = monthly.reduce((t, r) => ({
     orders: t.orders + r.orders, revenue: t.revenue + r.revenue, cogs: t.cogs + r.cogs, ad: t.ad + r.ad,
@@ -72,14 +82,18 @@ export function computeBusiness(data) {
   // inventory
   const closing = products.filter(p => !p.discontinued).reduce((s, p) => s + num(p.cost_price) * (parseInt(p.stock_qty) || 0), 0)
   const purchasesVal = purchases.reduce((s, po) => s + num(po.total_cost || (num(po.unit_cost) * (parseInt(po.qty) || 0))), 0)
-  const openingInv = closing + totals.cogs - purchasesVal
+  // Only goods the records know: the early months say nothing about stock
+  const soldCost = totals.cogs - Object.values(early).reduce((s, g) => s + g.cos, 0)
+  const openingInv = closing + soldCost - purchasesVal
   const avg = (openingInv + closing) / 2
-  const turn = avg > 0 ? totals.cogs / avg : 0
-  const inventory = { closing, purchasesVal, cogs: totals.cogs, openingInv, turn, days: turn > 0 ? 365 / turn : 0 }
+  const turn = avg > 0 ? soldCost / avg : 0
+  const inventory = { closing, purchasesVal, cogs: soldCost, openingInv, turn, days: turn > 0 ? 365 / turn : 0 }
 
   // advertising
   const adMap = {}
   expenses.filter(e => AD_CATS.includes(e.category)).forEach(e => { adMap[e.category] = (adMap[e.category] || 0) + num(e.amount) })
+  const earlyAd = Object.values(early).reduce((s, g) => s + g.ad, 0)
+  if (earlyAd > 0) adMap['Before the back office'] = earlyAd
   const adBreakdown = Object.entries(adMap).sort((a, b) => b[1] - a[1])
 
   // product analysis
@@ -211,15 +225,19 @@ export function computeSummary(data, opening = getOpening(), rate = 15.42) {
   expenses.forEach(e => e.expense_date && keys.add(e.expense_date.slice(0, 7)))
   loanPays.forEach(lp => lp.paid_on && keys.add(lp.paid_on.slice(0, 7)))
   Object.keys(adByMonth).forEach(m => keys.add(m))
+  const early = earlyOf(data)      // months the owner's sheet covers
+  Object.keys(early).forEach(m => keys.add(m))
   const months = [...keys].sort().map(m => {
+    const add = early[m] || NO_EARLY
     const mo = liveOrders.filter(o => (o.order_date || '').startsWith(m))
     const sold = soldOrders.filter(o => (o.order_date || '').startsWith(m))
-    const orderCount = new Set(sold.map(o => o.invoice_number || o.id)).size
-    const revenue = sold.reduce((s, o) => s + netOf(o), 0)
-    const cogs = mo.reduce((s, o) => s + costOfRow(o, costOf), 0)
+    const orderCount = new Set(sold.map(o => o.invoice_number || o.id)).size + add.orders
+    const revenue = sold.reduce((s, o) => s + netOf(o), 0) + add.revenue
+    const cogs = mo.reduce((s, o) => s + costOfRow(o, costOf), 0) + add.cos
     const row = zeroRow()
     row.cos = cogs
-    row.ad = adByMonth[m] || 0
+    row.ad = (adByMonth[m] || 0) + add.ad
+    row.other = add.other
     entries.forEach(e => { if (e.col && e.m === m) row[e.col] += num(e.amount) })
     row.loan = loanPays.filter(lp => (lp.paid_on || '').startsWith(m)).reduce((s, lp) => s + num(lp.amount), 0)
     const totalExp = EXP_KEYS.reduce((s, k) => s + row[k], 0)
@@ -269,8 +287,10 @@ export function computeSummary(data, opening = getOpening(), rate = 15.42) {
     chan[name].invoices.add(o.invoice_number || o.id)
     chan[name].revenue += netOf(o)
   })
+  const before = Object.values(early).reduce((t, g) => ({ orders: t.orders + g.orders, revenue: t.revenue + g.revenue }), { orders: 0, revenue: 0 })
   const channels = Object.values(chan)
     .map(c => ({ channel: c.channel, orders: c.invoices.size, revenue: c.revenue }))
+    .concat(before.revenue > 0 ? [{ channel: 'Before the back office', ...before }] : [])
     .sort((a, b) => b.revenue - a.revenue)
 
   // inventory
@@ -288,7 +308,7 @@ export function computeSummary(data, opening = getOpening(), rate = 15.42) {
   const closingBank = opening + T.revenue - T.totalExp - dollars.adTiming
 
   return {
-    months, T, columns, entries, adPieces, dollars, channels, opening, closingBank,
+    months, T, columns, entries, adPieces, early, dollars, channels, opening, closingBank,
     inventory: { soldQty, cogsTotal, closing, closingQty, purchasesVal, purchasedQty, openingInv, turn, days },
   }
 }

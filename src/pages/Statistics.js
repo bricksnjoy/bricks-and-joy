@@ -106,6 +106,16 @@ export default function Statistics() {
       revByMonth[m] = (revByMonth[m] || 0) + netOf(o)
       ordByMonth[m] = (ordByMonth[m] || 0) + 1
     })
+    // Profit as Financial Reports has it, all time and for each month, with the
+    // months before the back office from the owner's sheet
+    const statement = profitFor({ orders: ords, products: prods, expenses: exps }, books)
+    const { goods: cogs, netProfit, early } = statement('all')
+    early.forEach(g => {
+      revByMonth[g.month] = (revByMonth[g.month] || 0) + g.revenue
+      ordByMonth[g.month] = (ordByMonth[g.month] || 0) + g.orders
+    })
+    const earlyOrders = early.reduce((s, g) => s + g.orders, 0)
+    const earlyOrdersIn = m => early.find(g => g.month === m)?.orders || 0
     const revenueChart = Object.entries(revByMonth).sort().map(([month, revenue]) => ({
       month: new Date(month + '-01').toLocaleDateString('en', { month: 'short', year: '2-digit' }),
       revenue: parseFloat(revenue.toFixed(2)),
@@ -118,8 +128,6 @@ export default function Statistics() {
     // be read on its own rather than only compared by eye.
     const r2 = v => parseFloat(Number(v).toFixed(2))
     const costOfId = Object.fromEntries(prods.map(p => [p.id, Number(p.cost_price || 0)]))
-    // Profit as Financial Reports has it, all time and for each month
-    const statement = profitFor({ orders: ords, products: prods, expenses: exps }, books)
     const costMonths = exps.map(e => (e.expense_date || '').slice(0, 7))
     const invByMonth = {}
     revenueOrders.forEach(o => {
@@ -134,7 +142,7 @@ export default function Statistics() {
       const revenue = revByMonth[m] || 0, mCogs = s.goods
       const costs = revenue - mCogs - s.netProfit      // everything that isn't the goods
       const prev = i > 0 ? (revByMonth[allMonths[i - 1]] || 0) : null
-      const invoices = invByMonth[m]?.size || 0
+      const invoices = (invByMonth[m]?.size || 0) + earlyOrdersIn(m)
       return {
         key: m,
         month: new Date(m + '-01').toLocaleDateString('en', { month: 'short', year: '2-digit' }),
@@ -280,11 +288,10 @@ export default function Statistics() {
     })
 
     // KPIs
-    const revenue = revenueOrders.reduce((s, o) => s + netOf(o), 0)
-    const { goods: cogs, netProfit } = statement('all')
-    const revenueInvoices = countInvoices(revenueOrders)
-    const totalInvoices = countInvoices(ords)
-    const deliveredInvoices = countInvoices(delivered)
+    const revenue = revenueOrders.reduce((s, o) => s + netOf(o), 0) + early.reduce((s, g) => s + g.revenue, 0)
+    const revenueInvoices = countInvoices(revenueOrders) + earlyOrders
+    const totalInvoices = countInvoices(ords) + earlyOrders
+    const deliveredInvoices = countInvoices(delivered) + earlyOrders
     const avgOrderValue = revenueInvoices > 0 ? revenue / revenueInvoices : 0
     const returnRate = totalInvoices > 0 ? (statusCount['cancelled'] || 0) / totalInvoices * 100 : 0
 

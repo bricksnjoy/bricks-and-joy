@@ -12,6 +12,7 @@ import { downloadMiraSchedule2, getMiraTin } from '../lib/miraSchedule2'
 import { FileText, BookOpen, Calendar, Download, TrendingUp, Receipt, CheckCircle, AlertTriangle, Info, Table2, ListChecks, ClipboardCheck, ArrowRight, ChevronDown } from 'lucide-react'
 import { toLocalISO, localToday } from '../lib/dates'
 import { netOf, isRevenue } from '../lib/money'
+import { loadEarly, earlyRows } from '../lib/earlyMonths'
 import { buildStatements, priorPeriod, CASH_LINES } from '../lib/statements'
 import { buildBalanceSheet } from '../lib/balanceSheet'
 import { readLocalSettled } from '../lib/reconStore'
@@ -45,6 +46,7 @@ export default function Accounting() {
   // Ad campaigns, so advertising counts in the month a campaign ran
   const [campaigns, setCampaigns] = useState([])
   const [campaignMonths, setCampaignMonths] = useState([])
+  const [early, setEarly] = useState([])          // months before the back office, from the owner's sheet
   // Closed-books date, for the checklist
   const [lockInfo, setLockInfo] = useState({})
   const [openChecks, setOpenChecks] = useState({})
@@ -62,7 +64,7 @@ export default function Accounting() {
 
   async function load() {
     setLoading(true)
-    const [o, p, e, po, c, s, l, lp, sp, cm, rc, st, ac, am, um] = await Promise.all([
+    const [o, p, e, po, c, s, l, lp, sp, cm, rc, st, ac, am, um, ea] = await Promise.all([
       supabase.from('orders').select('*').order('order_date'),
       supabase.from('products').select('id, name, category, sku, cost_price, sell_price, stock_qty, low_stock_threshold, discontinued'),
       supabase.from('expenses').select('*').order('expense_date', { ascending: false }),
@@ -79,6 +81,7 @@ export default function Accounting() {
       supabase.from('ad_campaigns').select('*'),
       supabase.from('ad_campaign_months').select('*'),
       supabase.from('usd_movements').select('*'),
+      loadEarly().catch(() => []),
     ])
     setOrders(o.data || [])
     setProducts(p.data || [])
@@ -94,6 +97,7 @@ export default function Accounting() {
     setRecons(rc.data || [])
     setCampaigns(ac.data || [])
     setCampaignMonths(am.data || [])
+    setEarly(ea)
     getLock({ force: true }).then(l => setLockInfo(l || {})).catch(() => {})
     // Settled entries live in Supabase, with a device copy from before they synced
     setSettledIds([...new Set([...(st.data || []).map(r => r.book_id), ...Object.keys(readLocalSettled())])])
@@ -108,6 +112,7 @@ export default function Accounting() {
     ...orders.map(o => o.order_date?.slice(0, 7)),
     ...expenses.map(e => e.expense_date?.slice(0, 7)),
     ...campaignMonths.filter(m => num(m.usd_spent) > 0).map(m => m.month),
+    ...early.filter(e => num(e.revenue) > 0 || num(e.cos) > 0).map(e => e.month),
   ].filter(Boolean))].sort().reverse()
 
   const inPeriod = date => periodFilter === 'all' || (date && date.startsWith(periodFilter))
@@ -117,9 +122,13 @@ export default function Accounting() {
   // lib/statements.js, so they agree with each other and with the Business Sheet.
   const st = useMemo(() => buildStatements({
     orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays,
-    cashMoves, usdMoves, reconciliations: recons, settledIds, campaigns, campaignMonths,
-  }, periodFilter), [orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, usdMoves, recons, settledIds, campaigns, campaignMonths, periodFilter])
+    cashMoves, usdMoves, reconciliations: recons, settledIds, campaigns, campaignMonths, early,
+  }, periodFilter), [early, orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, usdMoves, recons, settledIds, campaigns, campaignMonths, periodFilter])
   const inc = st.income
+  // The same months as rows, for the journal, the downloads and the tax check
+  const before = useMemo(() => earlyRows(st.allTime.early), [st])
+  const allSales = useMemo(() => [...before.orders, ...orders], [before, orders])
+  const allCosts = useMemo(() => [...expenses, ...before.expenses], [before, expenses])
   const prev = st.prior
 
   // ── Books checklist: gaps in the records that put the figures off ──
@@ -161,17 +170,18 @@ export default function Accounting() {
       if (inc.ad.unmatchedMvr > 0.005) parts.push(`${fmt(inc.ad.unmatchedMvr)} with no top-up recorded`)
     }
     const cats = Object.keys(l.cats)
-    if (cats.length) parts.push((l.key === 'ad' ? 'plus ' : '') + cats.join(', '))
+    if (cats.length) parts.push((parts.length ? 'plus ' : '') + cats.join(', '))
     return parts.join(' · ')
   }
 
   // The statement, one row at a time — the screen, the PDF and the CSV all read it
+  const earlyNote = inc.early.some(g => g.revenue > 0) ? ` · with ${fmt(inc.early.reduce((s, g) => s + g.revenue, 0))} from your own sheet, before the back office` : ''
   const incomeRows = (() => {
     const r = []
     const has = (a, b) => Math.abs(a || 0) > 0.004 || Math.abs(b || 0) > 0.004
     const row = (kind, key, label, cur, before, opts = {}) => r.push({ kind, key, label, cur, prev: before, ...opts })
     r.push({ kind: 'head', label: 'Revenue' })
-    row('line', 'sales', 'Sales', inc.sales, prev?.sales, { note: `${inc.invoices} ${inc.invoices === 1 ? 'order' : 'orders'}${inc.invoices ? ` · average ${fmt(inc.avgOrder)}` : ''} · after discounts` })
+    row('line', 'sales', 'Sales', inc.sales, prev?.sales, { note: `${inc.invoices} ${inc.invoices === 1 ? 'order' : 'orders'}${inc.invoices ? ` · average ${fmt(inc.avgOrder)}` : ''} · after discounts${earlyNote}` })
     if (has(inc.returns, prev?.returns)) row('line', 'returns', 'Less returns & refunds', inc.returns, prev?.returns, { cost: true, note: inc.returnedCount ? `${inc.returnedCount} returned ${inc.returnedCount === 1 ? 'item' : 'items'} sold this period, and refunds given` : 'Refunds given' })
     row('sub', 'netSales', 'Net sales', inc.netSales, prev?.netSales)
     r.push({ kind: 'head', label: 'Cost of sales' })
@@ -204,20 +214,20 @@ export default function Accounting() {
   // Monthly data
   const last6 = allMonths.slice(0, 6).reverse()
   const monthlyMatrix = {}
-  expenses.forEach(e => {
+  allCosts.forEach(e => {
     const m = e.expense_date?.slice(0, 7)
     if (!m) return
     if (!monthlyMatrix[e.category]) monthlyMatrix[e.category] = {}
     monthlyMatrix[e.category][m] = (monthlyMatrix[e.category][m] || 0) + Number(e.amount)
   })
   const monthlyRevenue = {}
-  orders.filter(isRevenue).forEach(o => {
+  allSales.filter(isRevenue).forEach(o => {
     const m = o.order_date?.slice(0, 7)
     if (m) monthlyRevenue[m] = (monthlyRevenue[m] || 0) + netOf(o)
   })
 
   // Journal
-  const journal = useMemo(() => journalOf({ orders, products, expenses, purchaseOrders, supplierName: supName }), [orders, products, expenses, purchaseOrders, suppliers])
+  const journal = useMemo(() => journalOf({ orders: allSales, products, expenses: allCosts, purchaseOrders, supplierName: supName }), [allSales, products, allCosts, purchaseOrders, suppliers])
   const journalFiltered = journal.filter(j => inPeriod(j.date))
 
   const mLabel = m => new Date(m + '-01').toLocaleDateString('en', { month: 'short', year: '2-digit' })
@@ -235,9 +245,9 @@ export default function Accounting() {
   const docs = useMemo(() => {
     const all = st.allTime
     return {
-      orders, products, expenses, purchaseOrders, customers, loans, loanPays, journal, supplierName: supName,
+      orders: allSales, products, expenses: allCosts, purchaseOrders, customers, loans, loanPays, journal, supplierName: supName,
       period: periodFilter, today, currency, rate: MVR_RATE, prior: priorOf,
-      first: [...orders.map(o => o.order_date), ...expenses.map(e => e.expense_date)].filter(Boolean).sort()[0]?.slice(0, 10),
+      first: [...allSales.map(o => o.order_date), ...allCosts.map(e => e.expense_date)].filter(Boolean).sort()[0]?.slice(0, 10),
       income: { rows: incomeRows, inc, prev }, cash: st.cash,
       balance: buildBalanceSheet({ orders, products, expenses, purchaseOrders, supplierPayments, loans, loanPays, cashMoves, usdMoves, reconciliations: recons, settledIds },
         { profit: all.netProfit, personal: all.personal, adHeld: st.ad.held, adUnmatched: st.ad.unmatched, pl: all }),
@@ -260,7 +270,7 @@ export default function Accounting() {
   // full span of the records. The owner can still change the dates on the form.
   function formPeriod() {
     if (periodFilter !== 'all') return periodDays(periodFilter)
-    const dates = [...orders.map(o => o.order_date), ...expenses.map(e => e.expense_date)].filter(Boolean).sort()
+    const dates = [...allSales.map(o => o.order_date), ...allCosts.map(e => e.expense_date)].filter(Boolean).sort()
     return { from: dates[0] || toLocalISO(new Date()), to: toLocalISO(new Date()) }
   }
 
@@ -357,12 +367,12 @@ export default function Accounting() {
           : gstPeriod === '3m' ? new Date(now.getFullYear(), now.getMonth() - 3, 1)
           : new Date(now.getFullYear(), now.getMonth() - 12, 1)
         const sinceDateStr = toLocalISO(sinceDate)
-        const periodDelivered = orders.filter(o => isRevenue(o) && o.order_date >= sinceDateStr)
+        const periodDelivered = allSales.filter(o => isRevenue(o) && o.order_date >= sinceDateStr)
         const periodRevenue = periodDelivered.reduce((s, o) => s + netOf(o), 0)
 
         // Last 12m revenue (for threshold check)
         const last12Start = toLocalISO(new Date(now.getFullYear(), now.getMonth() - 12, 1))
-        const last12Revenue = orders.filter(o => isRevenue(o) && o.order_date >= last12Start)
+        const last12Revenue = allSales.filter(o => isRevenue(o) && o.order_date >= last12Start)
           .reduce((s, o) => s + netOf(o), 0)
 
         const thresholdPct = Math.min(100, (last12Revenue / GST_THRESHOLD) * 100)

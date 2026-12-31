@@ -1777,6 +1777,30 @@ begin
   insert into schema_once (name) values ('fin_snapshot_2026_12_16') on conflict do nothing;
 end $$;
 
+-- The months before the back office, from the same sheet: they count in the
+-- Income Statement and every page that shows its figures (src/lib/earlyMonths.js).
+create table if not exists early_months (
+  month   text primary key,          -- 'YYYY-MM'
+  orders  int not null default 0,
+  revenue numeric(12,2) not null default 0,
+  cos     numeric(12,2) not null default 0,   -- cost of sales and delivery
+  ad      numeric(12,2) not null default 0,
+  other   numeric(12,2) not null default 0
+);
+do $$
+begin
+  if exists (select 1 from schema_once where name = 'early_months_2026') then return; end if;
+  insert into early_months (month, orders, revenue, cos, ad, other) values
+    ('2026-01', 9, 9340.00, 1500.00, 613.57, 0),
+    ('2026-02', 4, 3800.00,  642.00, 285.43, 0),
+    ('2026-03', 1, 2000.00,  451.00, 0, 0),
+    ('2026-04', 0, 0, 0, 0, 0),
+    ('2026-05', 1,  800.00,  250.00, 0, 0),
+    ('2026-06', 6, 5280.00, 1002.49, 950.00, 25.00)
+  on conflict (month) do nothing;
+  insert into schema_once (name) values ('early_months_2026') on conflict do nothing;
+end $$;
+
 -- ── BATCH CHARGES SHARED INTO PRODUCT COST ─────────────────────────────────
 -- A batch's delivery, freight, duty and fees (its cost_type = 'extra' rows) are
 -- shared out equally over every piece in the batch: two products at 300 with

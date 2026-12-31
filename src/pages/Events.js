@@ -6,10 +6,11 @@ import { logAudit } from '../lib/audit'
 import { PageHeader, Card, Button, Input, Select, Modal, Spinner, FormRow, useToast, Toasts, MetricCard, SearchSelect } from '../components/UI'
 import { adjustStock, announceStock } from '../lib/stock'
 import { blockedByLock } from '../lib/periodLock'
+import { giveawaysNotTaken, eventsToSort } from '../lib/giveawayCheck'
 import {
   PartyPopper, Plus, Trash2, Edit2, Gift, Lightbulb, CalendarClock, CheckCircle2,
   Eye, Radio, Heart, MessageCircle, Share2, Bookmark, TrendingUp, Wallet, UserPlus,
-  Calendar, Sparkles, ImagePlus, X
+  Calendar, Sparkles, ImagePlus, X, AlertTriangle
 } from 'lucide-react'
 
 // idea → planned → done
@@ -77,6 +78,8 @@ export default function Events() {
   const [lightbox, setLightbox] = useState(null)
   const fileRef = useRef(null)
   const [saving, setSaving] = useState(false)
+  const [check, setCheck] = useState(null)        // giveaways, and the ones that never left stock
+  const [sorting, setSorting] = useState('')      // the giveaway being settled now
   const toast = useToast()
 
   useEffect(() => { load(); loadProducts() }, [])
@@ -91,6 +94,7 @@ export default function Events() {
     } else {
       setNeedsSetup(false)
       setEvents(data || [])
+      setCheck(await giveawaysNotTaken().catch(() => null))
     }
     setLoading(false)
   }
@@ -133,9 +137,14 @@ export default function Events() {
     // Load this event's committed giveaways
     setGaRows([]); setGaOriginal([])
     setGaReady(false)
-    const { data, error } = await supabase.from('event_giveaways').select('*').eq('event_id', ev.id)
-    if (error) { toast.error('Its giveaways could not be loaded: ' + error.message); setModal(false); return }
-    const rows = (data || []).map(r => ({ id: r.id, product_id: r.product_id || '', qty: r.qty, unit_cost: r.unit_cost ?? '', expense_id: r.expense_id }))
+    let found
+    try { found = await giveawaysNotTaken() } catch (error) { toast.error('Its giveaways could not be loaded: ' + error.message); setModal(false); return }
+    const inStock = new Set(found.notTaken.map(g => g.id))
+    // gone: the toy was deleted from Inventory since. It was still given away.
+    const rows = found.rows.filter(r => r.event_id === ev.id).map(r => ({
+      id: r.id, product_id: r.product_id || '', product_name: r.product_name, gone: !r.product_id,
+      qty: r.qty, unit_cost: r.unit_cost ?? '', expense_id: r.expense_id, inStock: inStock.has(r.id),
+    }))
     setGaRows(rows)
     setGaOriginal(rows.map(r => ({ ...r })))
     setGaReady(true)
@@ -171,7 +180,7 @@ export default function Events() {
   function addCashRow() { setCashRows(rows => [...rows, { ...EMPTY_CASH_ROW }]) }
   function removeCashRow(idx) { setCashRows(rows => rows.filter((_, i) => i !== idx)) }
 
-  const gaValid = gaRows.filter(r => r.product_id && int(r.qty) > 0)
+  const gaValid = gaRows.filter(r => (r.product_id || r.gone) && int(r.qty) > 0)
   const gaTotal = gaValid.reduce((s, r) => s + int(r.qty) * num(r.unit_cost), 0)
   const cashValid = cashRows.filter(r => num(r.amount) > 0)
   const cashTotal = cashValid.reduce((s, r) => s + num(r.amount), 0)
@@ -179,12 +188,32 @@ export default function Events() {
 
   // Move one product's stock by delta (positive = give back, negative = take out).
   // One that can't be made shows the red stock banner, like everywhere else.
-  async function moveStock(productId, delta, reason) {
+  // giveaway: the one this takes out of stock, so the check knows it is done.
+  async function moveStock(productId, delta, reason, giveaway) {
     if (!productId || !delta) return
     const fresh = await adjustStock(productId, delta)
     if (!fresh) return
     if (delta < 0) announceStock(fresh, delta, toast)
-    logAudit('stock', 'product', `${fresh.name} ${delta < 0 ? '−' : '+'}${Math.abs(delta)} (${reason})`, { delta })
+    await logAudit('stock', 'product', `${fresh.name} ${delta < 0 ? '−' : '+'}${Math.abs(delta)} (${reason})`, giveaway ? { delta, giveaway } : { delta })
+  }
+
+  // A toy the old fault left in stock: take it out now, or say it is right already
+  async function settle(g, takeOut) {
+    const what = `${g.qty} × ${g.product_name || 'this toy'}`
+    if (!window.confirm(takeOut
+      ? `Take ${what} out of stock now?\n\nChoose this if the number in Inventory still counts the toy you gave away.`
+      : `Leave the stock of ${g.product_name || 'this toy'} as it is?\n\nChoose this if you already counted it and the number in Inventory is right.`)) return
+    setSorting(g.id)
+    try {
+      const now = await giveawaysNotTaken()        // somebody else may have done it
+      if (now.notTaken.some(x => x.id === g.id)) {
+        if (takeOut) await moveStock(g.product_id, -int(g.qty), 'given away', g.id)
+        else await logAudit('stock', 'product', `${g.product_name} stock was right already (given away)`, { delta: 0, giveaway: g.id })
+      }
+      setCheck(await giveawaysNotTaken())
+      loadProducts()
+    } catch (err) { toast.error('Not done: ' + (err.message || err)) }
+    setSorting('')
   }
 
   // The answer of a write, or its error thrown, so nothing is called saved that isn't
@@ -193,7 +222,7 @@ export default function Events() {
   // What the event costs and when, to tell whether an edit touches the books
   const costsOf = (cash, ga, date) => JSON.stringify([date || null,
     cash.filter(r => num(r.amount) > 0).map(r => [r.expense_id || null, num(r.amount), r.category || '']),
-    ga.filter(r => r.product_id && int(r.qty) > 0).map(r => [r.id || null, r.product_id, int(r.qty), num(r.unit_cost)])])
+    ga.filter(r => (r.product_id || r.gone) && int(r.qty) > 0).map(r => [r.id || null, r.product_id, int(r.qty), num(r.unit_cost)])])
 
   async function saveEvent() {
     if (!form.name.trim()) { toast.error('Give the event a name'); return }
@@ -239,24 +268,30 @@ export default function Events() {
         if (orig.expense_id) must(await supabase.from('expenses').delete().eq('id', orig.expense_id))
         must(await supabase.from('event_giveaways').delete().eq('id', orig.id))
         gaDone = gaDone.filter(o => o.id !== orig.id)
-        await moveStock(orig.product_id, int(orig.qty), 'giveaway removed')
+        if (!orig.inStock) await moveStock(orig.product_id, int(orig.qty), 'giveaway removed')
       }
       // 2b. existing giveaways → update expense, adjust stock by the difference
       for (const row of gaValid.filter(r => r.id)) {
         const orig = gaOriginal.find(o => o.id === row.id)
         if (!orig) continue
         const prod = products.find(p => p.id === row.product_id)
-        const qty = int(row.qty), unit = num(row.unit_cost)
+        const qty = int(row.qty), unit = num(row.unit_cost), toy = prod?.name || row.product_name
         if (orig.expense_id) {
           must(await supabase.from('expenses').update({
-            description: `${eventLabel} — ${prod?.name || 'Product'} ×${qty}`, amount: +(qty * unit).toFixed(2), ...dated,
+            description: `${eventLabel} — ${toy || 'Product'} ×${qty}`, amount: +(qty * unit).toFixed(2), ...dated,
           }).eq('id', orig.expense_id))
         }
         must(await supabase.from('event_giveaways').update({
-          product_id: row.product_id, product_name: prod?.name || null, qty, unit_cost: unit,
+          product_id: row.product_id || null, product_name: toy || null, qty, unit_cost: unit,
         }).eq('id', row.id))
-        gaDone = gaDone.map(o => (o.id === row.id ? { ...row, expense_id: orig.expense_id } : o))
-        if (orig.product_id === row.product_id) {
+        const sameToy = orig.product_id === row.product_id
+        const takeAll = orig.inStock && (!sameToy || int(orig.qty) !== qty)     // none of it has left stock yet
+        const saved = { ...row, product_name: toy, expense_id: orig.expense_id, gone: !row.product_id, inStock: orig.inStock && !takeAll }
+        ga = ga.map(r => (r === row ? saved : r))
+        gaDone = gaDone.map(o => (o.id === row.id ? saved : o))
+        if (takeAll) {
+          await moveStock(row.product_id, -qty, 'given away', row.id)
+        } else if (sameToy) {
           await moveStock(row.product_id, int(orig.qty) - qty, 'giveaway edited') // gave 5, now 3 → +2 back to stock
         } else {
           await moveStock(orig.product_id, int(orig.qty), 'giveaway product changed')
@@ -279,7 +314,7 @@ export default function Events() {
         const saved = { ...row, id: link.data.id, expense_id: exp.id }
         ga = ga.map(r => (r === row ? saved : r))
         gaDone = [...gaDone, saved]
-        await moveStock(row.product_id, -qty, 'given away')
+        await moveStock(row.product_id, -qty, 'given away', saved.id)
       }
 
       // 3. Reconcile the cash cost lines (each = one expense row) ----------------
@@ -327,17 +362,24 @@ export default function Events() {
   }
 
   async function del(ev) {
-    if (!window.confirm(`Delete "${ev.name}"?\n\nThis also removes its logged costs from Cost Management and adds any given-away products back to stock.`)) return
+    let found
+    try { found = await giveawaysNotTaken() } catch (err) { toast.error('Not deleted: ' + (err.message || err)); return }
+    const gas = found.rows.filter(g => g.event_id === ev.id)
+    const inStock = new Set(found.notTaken.map(g => g.id))
+    const back = gas.filter(g => !inStock.has(g.id)), stay = gas.filter(g => inStock.has(g.id))
+    if (!window.confirm([`Delete "${ev.name}"?`, 'Its costs are removed from Cost Management too.',
+      back.length && 'The products it gave away go back into stock.',
+      stay.length && `${stay.map(g => `${g.qty} × ${g.product_name}`).join(', ')} never left stock, so ${stay.length > 1 ? 'those numbers stay' : 'that number stays'} as ${stay.length > 1 ? 'they are' : 'it is'}.`,
+    ].filter(Boolean).join('\n\n'))) return
     const cashExpIds = [...(Array.isArray(ev.cash_items) ? ev.cash_items.map(c => c.expense_id) : []), ev.cash_expense_id].filter(Boolean)
     try {
-      const gas = must(await supabase.from('event_giveaways').select('*').eq('event_id', ev.id)) || []
       if (ev.event_date && (gas.length || cashExpIds.length) && await blockedByLock(ev.event_date, { action: 'delete its costs' })) return
       // The cost and the giveaway go before the stock comes back, so trying
       // again after a failure can't put the same toys back twice.
       for (const g of gas) {
         if (g.expense_id) must(await supabase.from('expenses').delete().eq('id', g.expense_id))
         must(await supabase.from('event_giveaways').delete().eq('id', g.id))
-        await moveStock(g.product_id, int(g.qty), 'event deleted')
+        if (!inStock.has(g.id)) await moveStock(g.product_id, int(g.qty), 'event deleted')
       }
       for (const id of cashExpIds) must(await supabase.from('expenses').delete().eq('id', id))
       must(await supabase.from('events').delete().eq('id', ev.id))
@@ -365,6 +407,8 @@ export default function Events() {
       .sort((a, b) => a.event_date.localeCompare(b.event_date))[0]
   }, [events])
 
+  const toSort = useMemo(() => (check ? eventsToSort(events, check) : []), [events, check])
+
   const visible = filter === 'all' ? events : events.filter(e => e.status === filter)
 
   const productOptions = products.map(p => ({ value: p.id, label: p.name, hint: `${p.stock_qty ?? 0} in stock` }))
@@ -383,6 +427,9 @@ export default function Events() {
         @media (max-width:600px){ .ev-grid { grid-template-columns:1fr; } }
         .ev-chip { padding:7px 14px; border-radius:99px; border:1px solid #e6e2da; background:#fff; font-size:12.5px; font-weight:600; cursor:pointer; font-family:inherit; color:#667; transition:all .15s; display:inline-flex; align-items:center; gap:6px; }
         .ev-chip.on { background:#0d1b2a; color:#fff; border-color:#0d1b2a; }
+        .ev-sort { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:flex-start; border-top:1px solid #f3e4c8; margin-top:14px; padding-top:14px; }
+        .ev-link { background:none; border:none; padding:0; font:inherit; font-weight:600; color:#b86e00; text-decoration:underline; cursor:pointer; }
+        .ev-link:disabled { color:#bbb; cursor:default; }
         .ev-metric { display:flex; align-items:center; gap:6px; font-size:12.5px; color:#556; }
         .ev-metric b { color:#0d1b2a; font-weight:700; }
         .gm-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
@@ -416,6 +463,47 @@ export default function Events() {
             <MetricCard label="Done" value={counts.done} icon={CheckCircle2} color="#1D9E75" sub="Executed events" />
             <MetricCard label="Total spent" value={money(totalSpent)} icon={Wallet} color="#E24B4A" sub="Cash + giveaways" />
           </div>
+
+          {/* What the old giveaway fault left behind. Gone once each one is sorted. */}
+          {toSort.length > 0 && (
+            <Card style={{ marginBottom: 20, borderColor: '#f3e4c8', background: '#fffaf2' }}>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                <AlertTriangle size={18} color="#d98a00" style={{ flexShrink: 0, marginTop: 1 }} />
+                <div>
+                  <div style={{ fontSize: 14.5, fontWeight: 700, color: '#0d1b2a' }}>{toSort.length} event{toSort.length > 1 ? 's' : ''} to check</div>
+                  <div style={{ fontSize: 12.5, color: '#7a6a4a', marginTop: 3, lineHeight: 1.55 }}>
+                    A fault between 14 September and 31 December stopped events with giveaways from saving fully. Delete the doubles first, then sort what is left. This box goes when all are done.
+                  </div>
+                </div>
+              </div>
+              {toSort.map(({ ev, stock, twice, missing, copy, copies }) => (
+                <div key={ev.id} className="ev-sort">
+                  <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0d1b2a' }}>{ev.name}</div>
+                    <div style={{ fontSize: 12, color: '#998a6c', marginTop: 2 }}>
+                      {ev.event_date ? fmtDate(ev.event_date) : 'No date'} · {money(num(ev.cash_amount) + num(ev.product_cost))} · saved {new Date(ev.created_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })}
+                    </div>
+                    <ul style={{ margin: '7px 0 0', paddingLeft: 17, fontSize: 12.5, color: '#4a4435', lineHeight: 1.7 }}>
+                      {copies > 0 && <li><b>In here {copies} times</b> (this is number {copy}). Keep one and delete the rest.</li>}
+                      {twice.map(n => <li key={n}><b>{n} is on it twice.</b> Press Edit and remove one if you gave it once.</li>)}
+                      {missing > 0 && <li><b>{money(missing)} of its cost is not in your books.</b> Press Edit, check the toys and cash costs, then save.</li>}
+                      {stock.map(g => (
+                        <li key={g.id}><b>{g.qty} × {g.product_name} never left stock.</b>{' '}
+                          <button className="ev-link" disabled={!!sorting} onClick={() => settle(g, true)}>{sorting === g.id ? 'Working…' : 'Take out of stock'}</button>
+                          {' or '}
+                          <button className="ev-link" disabled={!!sorting} onClick={() => settle(g, false)}>stock is right already</button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    <Button variant="ghost" size="sm" onClick={() => openEdit(ev)}><Edit2 size={13} /> Edit</Button>
+                    <Button variant="danger" size="sm" onClick={() => del(ev)}><Trash2 size={13} /> Delete</Button>
+                  </div>
+                </div>
+              ))}
+            </Card>
+          )}
 
           {/* Filter chips */}
           <div style={{ display: 'flex', gap: 8, marginBottom: 18, flexWrap: 'wrap' }}>
@@ -645,7 +733,7 @@ export default function Events() {
                 <div key={idx} style={{ marginBottom: 10 }}>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
                     <SearchSelect label={idx === 0 ? 'Product' : undefined} value={r.product_id} onChange={v => pickGaProduct(idx, v)}
-                      options={productOptions} placeholder="Select a product…" style={{ flex: 1, minWidth: 0 }} />
+                      options={productOptions} placeholder={r.gone ? `${r.product_name || 'A toy'} (deleted from Inventory)` : 'Select a product…'} style={{ flex: 1, minWidth: 0 }} />
                     <Input label={idx === 0 ? 'Qty' : undefined} type="number" min="1" value={r.qty} onChange={e => setGaRow(idx, { qty: e.target.value })} style={{ width: 66, flexShrink: 0 }} />
                     <Input label={idx === 0 ? 'Unit cost' : undefined} type="number" step="0.01" min="0" value={r.unit_cost} onChange={e => setGaRow(idx, { unit_cost: e.target.value })} style={{ width: 96, flexShrink: 0 }} />
                     <Button variant="ghost" onClick={() => removeGaRow(idx)} style={{ flexShrink: 0, padding: '10px 10px' }}><Trash2 size={14} color="#E24B4A" /></Button>

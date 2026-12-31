@@ -24,6 +24,7 @@
 import { incomeStatement, cashFlow, adLedgerOf, adPosition, moneyMovements, CASH_LINES, OPEX_LINES } from './statements'
 import { buildBalanceSheet, dayOf, isPaid } from './balanceSheet'
 import { netOf, isRevenue, costOfRow } from './money'
+import { earlyRows } from './earlyMonths'
 
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 const normName = s => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim()
@@ -113,6 +114,7 @@ export function dataAsAt(data, asAt) {
     usdMoves: (data.usdMoves || []).filter(m => m.kind === 'used' || on(m.occurred_on)),
     reconciliations: (data.reconciliations || []).filter(r => r.period_end && dayOf(r.period_end) <= asAt),
     campaignMonths: (data.campaignMonths || []).filter(m => !m.month || m.month <= month),
+    early: (data.early || []).filter(e => e.month <= month),
     stock,
   }
 }
@@ -140,6 +142,7 @@ function buildYear(data, year, today) {
   const cash = cashFlow(data, period, movements)
   const hasActivity = (data.orders || []).some(o => dayOf(o.order_date) <= asAt)
     || (data.expenses || []).some(e => dayOf(e.expense_date) <= asAt)
+    || pos.data.early.length > 0
   return { year, asAt, complete: end < today, pos, income, cash, hasActivity }
 }
 
@@ -337,7 +340,7 @@ export function buildAuditPack(data, year, today, lock = {}) {
 /** Sales in the year, one row per order line. */
 export function salesSchedule(pack) {
   const y = String(pack.year)
-  return pack.cur.pos.data.orders
+  return [...earlyRows(pack.cur.income.early).orders, ...pack.cur.pos.data.orders]
     .filter(o => String(o.order_date || '').startsWith(y) && (isRevenue(o) || (o.status === 'cancelled' && num(o.refund_amount) > 0)))
     .sort((a, b) => String(a.order_date).localeCompare(String(b.order_date)))
 }
@@ -373,7 +376,7 @@ export function suppliersSchedule(pack, suppliers = []) {
 /** Costs in the year. */
 export function costsSchedule(pack) {
   const y = String(pack.year)
-  return pack.cur.pos.data.expenses.filter(e => String(e.expense_date || '').startsWith(y))
+  return [...earlyRows(pack.cur.income.early).expenses, ...pack.cur.pos.data.expenses].filter(e => String(e.expense_date || '').startsWith(y))
     .sort((a, b) => String(a.expense_date).localeCompare(String(b.expense_date)))
 }
 /** Money in and out of the bank and the drawer in the year. */

@@ -402,6 +402,7 @@ function CostDetail({ s, pick, show, onClose, onMove }) {
     c.usd += p.usd; c.mvr += p.mvr; if (!p.topup_id) c.guess = true
   })
   const camps = Object.values(camp).sort((a, b) => a.month.localeCompare(b.month) || b.mvr - a.mvr)
+  const fromSheet = Object.values(s.early).filter(g => (!pick.m || g.month === pick.m) && g[pick.key] > 0)
   const options = cur => (COST_CATEGORY_NAMES.includes(cur) ? COST_CATEGORY_NAMES : [cur, ...COST_CATEGORY_NAMES])
   return (
     <div style={{ marginTop: 14, border: '1px solid #f0e2c8', background: '#fffdf8', borderRadius: 11, padding: '12px 14px' }}>
@@ -442,7 +443,10 @@ function CostDetail({ s, pick, show, onClose, onMove }) {
           </table>
         </div>
       )}
-      {!rows.length && !camps.length && <p style={{ color: '#aaa', fontSize: 12.5, margin: 0 }}>Nothing here.</p>}
+      {fromSheet.length > 0 && <p style={{ fontSize: 12.5, color: '#666', margin: rows.length || camps.length ? '10px 0 0' : 0 }}>
+        From your own sheet, before the back office: {fromSheet.map(g => `${monthLabel(g.month)} ${show(g[pick.key])}`).join(' · ')}
+      </p>}
+      {!rows.length && !camps.length && !fromSheet.length && <p style={{ color: '#aaa', fontSize: 12.5, margin: 0 }}>Nothing here.</p>}
       {pick.key === 'other' && rows.length > 0 && <p style={{ fontSize: 11.5, color: '#999', margin: '8px 0 0' }}>Pick a better category to move a cost out of Other. It changes in Cost Management too.</p>}
     </div>
   )
