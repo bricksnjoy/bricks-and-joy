@@ -223,7 +223,8 @@ export default function Orders() {
   async function coveredCostsOf(order, chargeRows) {
     const inv = order?.invoice_number
     if (!inv) return []
-    const { data, error } = await supabase.from('expenses').select('*').eq('reference', inv)
+    // Found by its name: reading the payment slip puts the bank's number in the reference
+    const { data, error } = await supabase.from('expenses').select('*').ilike('description', `% — ${inv}`)
     if (error) { toast.error('Could not read the costs you cover on this order'); return [] }
     const end = ` — ${inv}`
     const charged = new Set(chargeRows.flatMap(r => [chargeLabel(r), String(r.product_name || '')]))
@@ -545,10 +546,11 @@ export default function Orders() {
       else logAudit('update', 'expense', `${patch.category || e.category} · ${patch.description}`, { amount, was: Number(e.amount), why: 'changed on its order' })
     }
     if (!gone.length) return
-    // One already matched to the bank statement was really paid, so it stays
+    // One with a payment slip, or matched to the bank statement, was really paid, so it stays
     const h = await supabase.from('reconciliations').select('cleared')
     const cleared = new Set((h.data || []).flatMap(r => (Array.isArray(r.cleared) ? r.cleared : [])))
     for (const e of gone) {
+      if ((e.slips || []).length) { toast.error(`"${e.label}" stays in Cost Management: it has a payment slip. Delete it there if it is wrong.`); continue }
       if (h.error || cleared.has('expense:' + e.id)) { toast.error(`"${e.label}" stays in Cost Management: ${h.error ? 'could not check your bank matches' : 'it is matched to your bank statement'}`); continue }
       const { error } = await supabase.from('expenses').delete().eq('id', e.id)
       if (error) toast.error(`"${e.label}" is still in Cost Management: ${error.message}`)
