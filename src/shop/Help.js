@@ -29,7 +29,7 @@ const TOPICS = [
     <><b>Cash:</b> pay the delivery team when your order arrives.</>,
   ], note: 'Card payments are coming soon.', to: '/payment-security', go: 'More about paying safely' },
   { key: 'delivery', choices: true, icon: Truck, title: 'Get it delivered', steps: [
-    <><b>Malé and Hulhumalé:</b> we bring it to your door, usually within 1–2 working days after we confirm your order.</>,
+    <><b>Malé and Hulhumalé:</b> we bring it to your building entrance, usually within 1–2 working days after we confirm your order.</>,
     <><b>Villimalé and all other islands:</b> we take it to your boat in Malé. Have the boat’s name, phone number, location and departure time ready.</>,
   ], note: 'Delivery is free both ways.', to: '/delivery-policy', go: 'Read the delivery policy' },
   { key: 'follow', icon: PackageCheck, title: 'Follow your order', steps: [

@@ -616,7 +616,7 @@ export function ProductPage() {
     p.safety_warnings && { k: 'safety', t: 'Safety', body: <p>{p.safety_warnings}</p> },
     p.battery && { k: 'battery', t: 'Batteries', body: <p>{p.battery}</p> },
     p.video_url && { k: 'video', t: 'Demo video', body: <VideoEmbed url={p.video_url} /> },
-    { k: 'delivery', t: 'Delivery & gift wrapping', body: <p>Free delivery within Malé and Hulhumalé, or to your boat in Malé for Villimalé and all other islands. Want it wrapped? Choose gift wrapping when you check out. <a href="/delivery-policy" onClick={e => { e.preventDefault(); navigate('/delivery-policy') }}>Delivery policy</a> · <a href="/refund-policy" onClick={e => { e.preventDefault(); navigate('/refund-policy') }}>Returns</a></p> },
+    { k: 'delivery', t: 'Delivery & gift wrapping', body: <p>Free delivery to your building entrance in Malé and Hulhumalé, or to your boat in Malé for Villimalé and all other islands. Want it wrapped? Choose gift wrapping when you check out. <a href="/delivery-policy" onClick={e => { e.preventDefault(); navigate('/delivery-policy') }}>Delivery policy</a> · <a href="/refund-policy" onClick={e => { e.preventDefault(); navigate('/refund-policy') }}>Returns</a></p> },
   ].filter(Boolean)
 
   return (
@@ -1151,7 +1151,7 @@ export function CheckoutPage() {
           <div className="co-sec">
             <div className="co-h">Delivery</div>
             <div className={'co-pick' + (need.via && tried ? ' bad' : '')} style={via ? undefined : { marginBottom: 0 }} role="radiogroup" aria-label="Delivery">
-              {[['male', 'Within Malé area', 'Malé and Hulhumalé, to your door'], ['boat', 'Boats', 'Villimalé and all other islands, to your boat before it leaves']].map(([k, t, d]) => (
+              {[['male', 'Within Malé area', 'Malé and Hulhumalé, to your building entrance'], ['boat', 'Boats', 'Villimalé and all other islands, to your boat before it leaves']].map(([k, t, d]) => (
                 <button key={k} type="button" role="radio" aria-checked={via === k} className={'co-opt' + (via === k ? ' on' : '')}
                   onClick={() => {
                     // a Malé address doesn't belong on a boat order, nor an island one at the door
@@ -1543,7 +1543,7 @@ export function OrderConfirmed() {
     payLater
       ? ['We confirm your order', <>We'll contact you on <b>{o.phone}</b> about the delivery time.</>]
       : ['We check your payment', 'We confirm your order within 24 hours.'],
-    [boat ? 'We bring it to your boat' : 'We bring it to your door',
+    [boat ? 'We bring it to your boat' : 'We bring it to your building entrance',
       cash ? <>Please have <b>{money(o.total)}</b> ready in cash.</>
         : later ? <>Transfer <b>{money(o.total)}</b> when it arrives and show the slip to the delivery team.</>
         : boat ? 'Before it leaves Malé.' : "We'll be in touch about the delivery time."],

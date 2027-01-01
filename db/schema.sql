@@ -2550,3 +2550,12 @@ create table if not exists report_keys (
   last_used_at timestamptz,
   uses         integer not null default 0
 );
+
+-- Malé area orders come to the building entrance, not "to your door". A Delivery
+-- Policy saved from the back office is reworded once; later edits stand.
+update site_settings
+   set data = jsonb_set(data, '{policies,delivery}', to_jsonb(replace(data #>> '{policies,delivery}',
+         'Malé and Hulhumalé, to your door', 'Malé and Hulhumalé, to your building entrance')))
+ where data #>> '{policies,delivery}' like '%Malé and Hulhumalé, to your door%'
+   and not exists (select 1 from schema_once where name = 'building_entrance_2027_01');
+insert into schema_once (name) values ('building_entrance_2027_01') on conflict do nothing;

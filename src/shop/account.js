@@ -697,7 +697,7 @@ export function AddressesPanel({ page } = {}) {
   const form = edit && (
     <div className="addr-form">
       <div className="addr-kind" role="radiogroup" aria-label="Where is it">
-        {[['male', 'Malé area', 'Malé and Hulhumalé — to your door'], ['island', 'Another island', 'Villimalé and all others — on your boat from Malé']].map(([k, t, d]) => (
+        {[['male', 'Malé area', 'Malé and Hulhumalé — to your building entrance'], ['island', 'Another island', 'Villimalé and all others — on your boat from Malé']].map(([k, t, d]) => (
           <button key={k} type="button" role="radio" aria-checked={(edit.kind || 'male') === k} className={(edit.kind || 'male') === k ? 'on' : ''}
             onClick={() => setEdit({ ...edit, kind: k, island: k === (edit.kind || 'male') ? edit.island : '' })}><b>{t}</b><small>{d}</small></button>
         ))}
