@@ -2538,3 +2538,15 @@ begin
   insert into schema_once (name) values ('ads_2026_december_insights') on conflict do nothing;
   raise notice 'december ad insights: % of 6 ads filled in', filled;
 end $$;
+
+-- A key that only reads the shop's figures, for 7 days (server/routes/reportKey.js).
+-- Only its hash is kept, and the general API can't reach this table.
+create table if not exists report_keys (
+  id           uuid primary key default gen_random_uuid(),
+  key_hash     text unique not null,
+  made_by      text,
+  made_at      timestamptz not null default now(),
+  expires_at   timestamptz not null,
+  last_used_at timestamptz,
+  uses         integer not null default 0
+);

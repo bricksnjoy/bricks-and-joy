@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { PageHeader, Card, Spinner, useToast, Toasts } from '../components/UI'
 import StaffAccounts from '../components/StaffAccounts'
+import ReportKey from '../components/ReportKey'
 import LoginAlerts from '../components/LoginAlerts'
 import { ShieldCheck, ShieldAlert, RefreshCw, Check, Trash2, Info } from 'lucide-react'
 
@@ -162,6 +163,7 @@ export default function Security() {
 
       <LoginAlerts toast={toast} />
       <StaffAccounts toast={toast} />
+      <ReportKey toast={toast} />
 
       {notSetup ? (
         <Card>

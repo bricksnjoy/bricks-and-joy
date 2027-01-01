@@ -16,7 +16,7 @@ const ACTION_STYLE = {
   stock:   { bg: '#FFF3D6', fg: '#b8740a', label: 'Stock' },
 }
 const ENTITY_ICON = { order: ShoppingCart, product: Package, purchase_order: Truck, customer: Users }
-const ENTITY_LABEL = { order: 'Order', product: 'Product', purchase_order: 'Batch order', customer: 'Customer', vendor: 'Vendor', catalog: 'Catalog', subscription: 'Subscription' }
+const ENTITY_LABEL = { order: 'Order', product: 'Product', purchase_order: 'Batch order', customer: 'Customer', vendor: 'Vendor', catalog: 'Catalog', subscription: 'Subscription', report_key: 'Report key' }
 
 const fmtWhen = ts => {
   if (!ts) return '—'

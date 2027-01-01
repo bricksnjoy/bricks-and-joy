@@ -678,6 +678,13 @@ export const supabase = {
     show: (id, confirm) => apiFetch(`/subscriptions/${id}/show`, { body: { confirm } }),
   },
 
+  // A 7-day key that only reads the shop's figures (server/routes/reportKey.js)
+  reportKey: {
+    get: () => apiFetch('/report-key', { method: 'GET' }),
+    make: confirm => apiFetch('/report-key', { body: { confirm } }),
+    off: () => apiFetch('/report-key', { method: 'DELETE' }),
+  },
+
   // The Joy Club (server/routes/loyalty.js): get(path) reads, post(path, body) writes
   loyalty: {
     get: path => apiFetch(`/loyalty/${path}`, { method: 'GET' }),
