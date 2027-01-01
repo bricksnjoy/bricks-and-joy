@@ -2441,3 +2441,57 @@ create index if not exists expenses_subscription on expenses (subscription_id) w
 
 -- Several periods paid together: the first days of the others it also paid for
 alter table expenses add column if not exists subscription_also jsonb not null default '[]'::jsonb;
+
+-- ── DECEMBER 2026 META ADS, BROUGHT UP TO DATE ONCE ─────────────────────────
+-- From the owner's Ads screen on 1 Jan 2027. Meta showed how many days each ad
+-- ran but not which, so the dates are worked out and the note on the campaign
+-- says so; only the New Year ad's last day (6 Jan) is the owner's own word. A campaign already here for December is only filled up: higher
+-- numbers than these, and dates typed by hand, stay.
+do $$
+declare
+  c jsonb; cid uuid; acct text; added int := 0; filled int := 0;
+  why constant text := 'Dates worked out from how many days Meta showed. Correct them with the pencil if they are wrong.';
+begin
+  if exists (select 1 from schema_once where name = 'ads_2026_december') then return; end if;
+  select ad_account into acct from ad_campaigns where platform = 'Meta' and ad_account is not null order by start_date desc, created_at desc limit 1;
+  for c in select * from jsonb_array_elements($j$[
+    {"n":"Tulip Bouquet 576 pcs","like":"%tulip%","s":"2026-12-16","e":"2026-12-20","st":"ended","usd":11.95,"v":26262,"r":15927,"pv":524},
+    {"n":"Ferrari SF-24 1361 pcs","like":"%ferrari%sf%24%","s":"2026-12-21","e":"2026-12-23","st":"ended","usd":7.93,"v":15933,"r":9092,"pv":380},
+    {"n":"Our website is finally here","like":"%website%","s":"2026-12-23","e":"2026-12-25","st":"ended","usd":7.94,"v":12925,"r":6749,"pv":369},
+    {"n":"New Year sale, 15% off","like":"%new year%","s":"2026-12-26","e":"2027-01-06","sure":true,"st":"running","usd":28.97,"v":34292,"r":12109,"pv":1105}
+  ]$j$::jsonb) loop
+    cid := null;
+    select a.id into cid from ad_campaigns a
+      left join ad_campaign_months m on m.campaign_id = a.id and m.month = '2026-12'
+     where a.platform = 'Meta' and a.name ilike (c->>'like') and (m.id is not null or a.start_date between '2026-12-01' and '2026-12-31')
+     order by m.usd_spent desc nulls last limit 1;
+    if cid is null then
+      insert into ad_campaigns (name, platform, ad_account, promoted_post, goal, start_date, end_date, status, notes, usd_spent, spend)
+      values (c->>'n', 'Meta', coalesce(acct, 'Current account'), c->>'n', 'profile visits', (c->>'s')::date, (c->>'e')::date, c->>'st', why, 0, 0)
+      returning id into cid;
+      added := added + 1;
+    else
+      update ad_campaigns set
+        notes = case when start_date = '2026-12-01' or (end_date is null and c->>'e' is not null) then concat_ws(' ', nullif(notes, ''), why) else notes end,
+        end_date = case when c ? 'sure' then (c->>'e')::date else coalesce(end_date, greatest((c->>'e')::date, start_date)) end,
+        start_date = case when start_date = '2026-12-01' and coalesce(end_date, '9999-12-31') >= (c->>'s')::date then (c->>'s')::date else start_date end,
+        status = case when c->>'st' = 'ended' then 'ended' else status end,
+        updated_at = now()
+      where id = cid;
+      filled := filled + 1;
+    end if;
+    insert into ad_campaign_months (campaign_id, month, usd_spent, impressions, reach, profile_visits)
+    values (cid, '2026-12', (c->>'usd')::numeric, (c->>'v')::int, (c->>'r')::int, (c->>'pv')::int)
+    on conflict (campaign_id, month) do update set
+      usd_spent = greatest(ad_campaign_months.usd_spent, excluded.usd_spent),
+      impressions = greatest(ad_campaign_months.impressions, excluded.impressions),
+      reach = greatest(ad_campaign_months.reach, excluded.reach),
+      profile_visits = greatest(ad_campaign_months.profile_visits, excluded.profile_visits),
+      updated_at = now();
+    update ad_campaigns set usd_spent = (select coalesce(sum(usd_spent), 0) from ad_campaign_months where campaign_id = cid) where id = cid;
+    insert into audit_log (user_email, action, entity, entity_label, details)
+    values ('system (deploy)', 'update', 'ad_campaign', c->>'n', jsonb_build_object('via', 'Meta Ads screen, 1 Jan 2027', 'month', '2026-12', 'usd_spent', c->'usd'));
+  end loop;
+  insert into schema_once (name) values ('ads_2026_december') on conflict do nothing;
+  raise notice 'december ads: % added, % filled in', added, filled;
+end $$;
