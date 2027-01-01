@@ -12,6 +12,7 @@ const crypto = require('crypto')
 const rateLimit = require('express-rate-limit')
 const auth = require('../auth')
 const db = require('../db')
+const traffic = require('../lib/traffic')
 
 const router = express.Router()
 const ok = (res, data) => res.json({ data, error: null })
@@ -40,6 +41,26 @@ const FEED = {
 // Typed by hand, so a customer's name or number can end up in them
 const TYPED = [['expenses', 'description'], ['orders', 'payment_method'], ['events', 'name'], ['ad_campaigns', 'name']]
 
+// The website as the Website Traffic page counts it: real people only, without
+// our own team, and only totals
+const website = () => db.withTransaction(async c => {
+  const { from } = await traffic.prepare(c, 365)
+  const q = async sql => (await c.query(sql)).rows
+  const real = 'person and not staff'
+  const o = { from }
+  o.totals = (await q(traffic.totalsSql(`day >= '${from}'`)))[0]
+  o.months = await q(traffic.perSql('month', 'YYYY-MM', `day >= '${from}'`))
+  o.days = await q(traffic.perSql('day', 'YYYY-MM-DD', `day >= '${from}'`))
+  o.sources = await q(`select coalesce(source, 'Direct') as source, count(*)::int as visits, sum(orders)::int as orders from v where ${real} group by 1 order by 2 desc limit 12`)
+  o.devices = await q(`select device, count(*)::int as visits, sum(orders)::int as orders from v where ${real} group by 1 order by 2 desc`)
+  o.toys = await q(`select p.name, count(distinct ev.session) filter (where ev.type = 'product')::int as looked, count(distinct ev.session) filter (where ev.type = 'add')::int as added
+      from ev join products p on p.id = ev.product_id group by p.id order by 2 desc limit 20`)
+  o.load_ms = (await q(`select percentile_cont(0.5) within group (order by num)::int as half from ev where type = 'perf' and num > 0`))[0].half
+  o.carts = (await q(`select count(*) filter (where not ordered)::int as left_behind, coalesce(sum(value) filter (where not ordered), 0)::float as left_value, count(*) filter (where ordered)::int as ordered
+      from site_carts where not staff and coalesce(visitor, '') not in (select visitor from us)`))[0]
+  return o
+})
+
 async function feed(salt) {
   const out = {}
   for (const [table, cols] of Object.entries(FEED)) out[table] = (await db.query(`select ${cols} from ${table}`)).rows
@@ -59,6 +80,10 @@ async function feed(salt) {
   }
   out.counts = (await db.query(
     `select (select count(*) from customers)::int as customers, (select count(*) from loyalty_members where not closed)::int as joy_club`)).rows[0]
+  out.website = await website()
+  out.reviews = (await db.query('select count(*)::int as n, round(avg(rating), 2) as average from product_reviews where approved')).rows[0]
+  out.joy_tiers = (await db.query('select tier, count(*)::int as members from loyalty_members where not closed group by tier')).rows
+  out.stock_months = (await db.query('select month, out_of_stock, sell_value from stock_months order by month')).rows
   out.made_at = new Date().toISOString()
   return out
 }

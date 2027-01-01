@@ -45,7 +45,7 @@ export default function ReportKey({ toast }) {
           <div style={{ fontWeight: 700, fontSize: 15, color: '#0d1b2a' }}>Report key</div>
           {live
             ? <>On until {when(live.expires_at)}. Made by {live.made_by}. {live.last_used_at ? `Last used ${when(live.last_used_at)}.` : 'Not used yet.'}</>
-            : 'Lets a helper read your sales, costs, stock and ad figures for 7 days. It can’t change anything or see customer details.'}
+            : 'Lets a helper read your sales, costs, stock, ad and website figures for 7 days. It can’t change anything or see customer details.'}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <Button size="sm" variant={live ? 'ghost' : 'primary'} onClick={() => setStep('ask')}><KeyRound size={13} /> {live ? 'Make a new key' : 'Create report key'}</Button>
