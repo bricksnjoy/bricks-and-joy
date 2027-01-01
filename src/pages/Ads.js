@@ -6,6 +6,7 @@ import {
   Plus, Megaphone, Eye, Target, Heart, MousePointerClick, UserPlus, ShoppingCart, Edit2, Trash2,
   AlertTriangle, Download, Upload, FileSpreadsheet, Wallet, ChevronDown, ChevronUp, ExternalLink, CalendarRange, X, Check, SlidersHorizontal,
 } from 'lucide-react'
+import { AudienceView, AudienceForm, audienceToForm, audienceFromForm } from '../components/AdAudience'
 import { localToday, localDaysAgo } from '../lib/dates'
 import { logAudit } from '../lib/audit'
 import {
@@ -32,10 +33,13 @@ const int = n => Math.round(num(n)).toLocaleString('en-US')
 const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : '')
 const monthLabel = m => new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
 const dayLabel = d => (d ? new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
+// Saved lists come back with their keys in another order, so compare them sorted
+const sorted = v => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v)
+const asText = v => (v && typeof v === 'object' ? JSON.stringify(sorted(v)) : String(v ?? ''))
 const EMPTY_MONTH = () => ({ key: Math.random().toString(36).slice(2), id: null, month: localToday().slice(0, 7), usd_spent: '', ...Object.fromEntries(MONTH_FIELDS.map(f => [f.key, ''])) })
 const EMPTY = () => ({
   name: '', platform: 'Meta', ad_account: '', promoted_post: '', promoted_url: '', goal: 'profile visits',
-  start_date: localToday(), end_date: '', status: 'running', rate_override: '', notes: '', months: [EMPTY_MONTH()],
+  start_date: localToday(), end_date: '', status: 'running', rate_override: '', notes: '', months: [EMPTY_MONTH()], audience: audienceToForm(null),
 })
 const TOPUP_FIELDS = 'id, description, category, amount, expense_date, created_at, ad_platform, ad_account, ad_payment_method, usd_credited, ad_rate, paid_from'
 
@@ -175,7 +179,7 @@ export default function Ads() {
       name: c.name || '', platform: PLATFORMS.includes(c.platform) ? c.platform : 'Other', ad_account: c.ad_account || '',
       promoted_post: c.promoted_post || c.product_name || '', promoted_url: c.promoted_url || '', goal: c.goal || '',
       start_date: c.start_date || localToday(), end_date: c.end_date || '', status: STATUSES.includes(c.status) ? c.status : 'running',
-      rate_override: c.rate_override ?? '', notes: c.notes || '',
+      rate_override: c.rate_override ?? '', notes: c.notes || '', audience: audienceToForm(c.audience_split),
       months: ms.map(m => ({ key: m.id, id: m.id, month: m.month, usd_spent: m.usd_spent ?? '', ...Object.fromEntries(MONTH_FIELDS.map(f => [f.key, m[f.key] ?? ''])) })),
     })
     setModal(true)
@@ -191,6 +195,8 @@ export default function Ads() {
     if (new Set(rows.map(m => m.month)).size !== rows.length) { toast.error('A month is in the monthly spend twice'); return }
     if (rows.some(m => num(m.usd_spent) < 0)) { toast.error('USD spent can\'t be below zero'); return }
     if (form.rate_override !== '' && !(num(form.rate_override) > 0)) { toast.error('The rate must be above zero, or empty'); return }
+    const seen = audienceFromForm(form.audience)
+    if (seen.error) { toast.error(seen.error); return }
     setSaving(true)
     const total = round2(rows.reduce((s, m) => s + num(m.usd_spent), 0))
     const payload = {
@@ -198,13 +204,13 @@ export default function Ads() {
       promoted_post: form.promoted_post.trim() || null, promoted_url: form.promoted_url.trim() || null,
       goal: form.goal || null, start_date: form.start_date, end_date: form.end_date || null, status: form.status,
       rate_override: form.rate_override === '' ? null : num(form.rate_override), notes: form.notes.trim() || null,
-      usd_spent: total, updated_at: new Date().toISOString(),
+      audience_split: seen.value, usd_spent: total, updated_at: new Date().toISOString(),
     }
     let id = editItem?.id
     if (id) {
       const { error } = await supabase.from('ad_campaigns').update(payload).eq('id', id)
       if (error) { setSaving(false); toast.error('Could not save: ' + error.message); return }
-      const changed = Object.keys(payload).filter(k => k !== 'updated_at' && String(editItem[k] ?? '') !== String(payload[k] ?? ''))
+      const changed = Object.keys(payload).filter(k => k !== 'updated_at' && asText(editItem[k]) !== asText(payload[k]))
       if (changed.length) logAudit('update', 'ad_campaign', name, Object.fromEntries(changed.map(k => [k, { from: editItem[k] ?? null, to: payload[k] }])))
     } else {
       const { data, error } = await supabase.from('ad_campaigns').insert({ ...payload, spend: 0 }).select('id').single()
@@ -666,6 +672,7 @@ export default function Ads() {
               <div><span style={{ fontSize: 10.5, color: '#a9a094', fontWeight: 600 }}>Orders{sold.byDate ? ` · ${sold.byDate} by date` : ''}</span><b>{sold.orders}{sum('orders_count') > 0 ? <span style={{ fontSize: 11, color: '#a9a094', fontWeight: 500 }}> · {int(sum('orders_count'))} reported</span> : null}</b></div>
               <div><span style={{ fontSize: 10.5, color: '#a9a094', fontWeight: 600 }}>Revenue</span><b>{mvr(sold.revenue)}</b></div>
             </div>
+            <AudienceView data={c.audience_split} />
             {ms.length > 0 && (
               <button className="filter-pill" style={{ marginTop: 12 }} onClick={() => setOpen(o => ({ ...o, [c.id]: !o[c.id] }))}>
                 {isOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />} Monthly spend & which top-ups paid ({ms.length} month{ms.length === 1 ? '' : 's'})
@@ -748,6 +755,7 @@ export default function Ads() {
             const next = last ? (() => { const [y, mo] = last.split('-').map(Number); return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}` })() : localToday().slice(0, 7)
             return { ...f, months: [...f.months, { ...EMPTY_MONTH(), month: next }] }
           })}><Plus size={13} /> Add a month</Button>
+          <AudienceForm value={form.audience} onChange={audience => setForm(f => ({ ...f, audience }))} />
           <Input label="Notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} style={{ marginTop: 14 }} />
           <div style={{ fontSize: 12, color: '#8a8278', background: '#faf9f6', borderRadius: 9, padding: '9px 12px', marginTop: 12, lineHeight: 1.5 }}>
             The MVR cost comes from the top-ups: each month's USD is taken from the oldest top-up that still has a balance, at its rate. A rate override prices this campaign at your rate instead (it still uses up the top-ups' USD).

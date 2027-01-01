@@ -2495,3 +2495,46 @@ begin
   insert into schema_once (name) values ('ads_2026_december') on conflict do nothing;
   raise notice 'december ads: % added, % filled in', added, filled;
 end $$;
+
+-- Who saw an ad, typed over from Meta's "View insights" (src/components/AdAudience.js)
+alter table ad_campaigns add column if not exists audience_split jsonb;
+
+-- December 2026 Meta ads: real dates, link clicks, likes and who saw them, filled
+-- in once from the owner's "View insights" screenshots of 1 Jan 2027. Ages are
+-- read off Meta's chart. $30 for the New Year ad's December is the owner's figure.
+do $$
+declare
+  c jsonb; cid uuid; filled int := 0;
+  guess constant text := 'Dates worked out from how many days Meta showed. Correct them with the pencil if they are wrong.';
+begin
+  if exists (select 1 from schema_once where name = 'ads_2026_december_insights') then return; end if;
+  for c in select * from jsonb_array_elements($j$[
+    {"like":"%ducati%","s":"2026-12-07","e":"2026-12-11","clicks":584,"likes":61,"a":{"gender":{"women":45.1,"men":53.6,"other":1.3},"about":true,"ages":{"18-24":{"women":20,"men":21},"25-34":{"women":17,"men":24},"35-44":{"women":7,"men":8},"45-54":{"women":1,"men":1}},"shown":[{"name":"Instagram Reels","n":7078},{"name":"Instagram feed","n":6464},{"name":"Instagram stories","n":3111},{"name":"Explore home","n":184}],"places":[{"name":"Kaafu Atoll","n":10502},{"name":"Haa Dhaalu Atoll","n":621},{"name":"Addu Atoll","n":474},{"name":"Baa Atoll","n":443},{"name":"Gaafu Alif Atoll","n":352},{"name":"Alif Alif Atoll","n":284},{"name":"Laamu Atoll","n":224},{"name":"Lhaviyani Atoll","n":224},{"name":"Noonu Atoll","n":188},{"name":"Shaviyani Atoll","n":183}]}},
+    {"like":"%pink rose%","s":"2026-12-11","e":"2026-12-15","clicks":895,"likes":119,"a":{"gender":{"women":77.4,"men":21.4,"other":1.2},"about":true,"ages":{"18-24":{"women":38,"men":11},"25-34":{"women":29,"men":9},"35-44":{"women":8,"men":2},"45-54":{"women":2,"men":0}},"shown":[{"name":"Instagram feed","n":6669},{"name":"Instagram Reels","n":6016},{"name":"Instagram stories","n":4168},{"name":"Explore home","n":310}],"places":[{"name":"Kaafu Atoll","n":10425},{"name":"Haa Dhaalu Atoll","n":568},{"name":"Addu Atoll","n":418},{"name":"Baa Atoll","n":326},{"name":"Gaafu Alif Atoll","n":277},{"name":"Laamu Atoll","n":223},{"name":"Alif Alif Atoll","n":209},{"name":"Shaviyani Atoll","n":185}]}},
+    {"like":"%tulip%","s":"2026-12-16","e":"2026-12-20","clicks":552,"likes":76,"a":{"gender":{"women":73.8,"men":25.1,"other":1.1},"about":true,"ages":{"18-24":{"women":35,"men":12},"25-34":{"women":28,"men":11},"35-44":{"women":8,"men":2},"45-54":{"women":2,"men":0}},"shown":[{"name":"Instagram feed","n":7348},{"name":"Instagram Reels","n":6424},{"name":"Instagram stories","n":4653},{"name":"Explore home","n":544}],"places":[{"name":"Kaafu Atoll","n":12032},{"name":"Haa Dhaalu Atoll","n":660},{"name":"Addu Atoll","n":483},{"name":"Baa Atoll","n":373},{"name":"Gaafu Alif Atoll","n":333},{"name":"Laamu Atoll","n":256},{"name":"Alif Alif Atoll","n":233},{"name":"Shaviyani Atoll","n":208},{"name":"Lhaviyani Atoll","n":199},{"name":"Noonu Atoll","n":168}]}},
+    {"like":"%ferrari%sf%24%","s":"2026-12-19","e":"2026-12-22","clicks":405,"likes":59,"a":{"gender":{"women":55.2,"men":43.7,"other":1.1},"about":true,"ages":{"18-24":{"women":27,"men":17},"25-34":{"women":20,"men":20},"35-44":{"women":7,"men":6},"45-54":{"women":1,"men":1}},"shown":[{"name":"Instagram feed","n":4368},{"name":"Instagram Reels","n":4366},{"name":"Instagram stories","n":2332},{"name":"Explore home","n":139}],"places":[{"name":"Kaafu Atoll","n":6845},{"name":"Haa Dhaalu Atoll","n":367},{"name":"Addu Atoll","n":307},{"name":"Baa Atoll","n":233},{"name":"Gaafu Alif Atoll","n":229},{"name":"Alif Alif Atoll","n":142},{"name":"Lhaviyani Atoll","n":137},{"name":"Laamu Atoll","n":126},{"name":"Shaviyani Atoll","n":117},{"name":"Noonu Atoll","n":109}]}},
+    {"like":"%website%","s":"2026-12-24","e":"2026-12-26","clicks":383,"likes":17,"a":{"gender":{"women":41.7,"men":56.7,"other":1.6},"about":true,"ages":{"18-24":{"women":22,"men":22},"25-34":{"women":15,"men":28},"35-44":{"women":4,"men":6},"45-54":{"women":1,"men":1}},"shown":[{"name":"Instagram feed","n":5842},{"name":"Instagram Reels","n":1161},{"name":"Instagram stories","n":873},{"name":"Explore home","n":72}],"places":[{"name":"Kaafu Atoll","n":5561},{"name":"Haa Dhaalu Atoll","n":217},{"name":"Addu Atoll","n":202},{"name":"Baa Atoll","n":126},{"name":"Gaafu Alif Atoll","n":119},{"name":"Alif Alif Atoll","n":83},{"name":"Shaviyani Atoll","n":83},{"name":"Laamu Atoll","n":81},{"name":"Lhaviyani Atoll","n":79},{"name":"Gnaviyani Atoll","n":59}]}},
+    {"like":"%new year%","s":"2026-12-26","e":"2027-01-06","clicks":1124,"likes":36,"usd":30,"note":"December is set to $30 ($5 a day, 26 to 31 Dec). Meta showed $28.97.","a":{"gender":{"women":42.7,"men":55.8,"other":1.5},"about":true,"ages":{"18-24":{"women":18,"men":20},"25-34":{"women":17,"men":27},"35-44":{"women":6,"men":8},"45-54":{"women":1,"men":1}},"shown":[{"name":"Instagram feed","n":9565},{"name":"Instagram Reels","n":3233},{"name":"Instagram stories","n":2354},{"name":"Explore home","n":343}],"places":[{"name":"Kaafu Atoll","n":9697},{"name":"Haa Dhaalu Atoll","n":460},{"name":"Baa Atoll","n":317},{"name":"Addu Atoll","n":299},{"name":"Gaafu Alif Atoll","n":227},{"name":"Alif Alif Atoll","n":201},{"name":"Lhaviyani Atoll","n":169},{"name":"Laamu Atoll","n":166},{"name":"Shaviyani Atoll","n":162},{"name":"Noonu Atoll","n":112}]}}
+  ]$j$::jsonb) loop
+    cid := null;
+    select a.id into cid from ad_campaigns a join ad_campaign_months m on m.campaign_id = a.id and m.month = '2026-12'
+     where a.platform = 'Meta' and a.name ilike (c->>'like') order by m.usd_spent desc limit 1;
+    continue when cid is null;
+    update ad_campaign_months set
+      usd_spent = coalesce((c->>'usd')::numeric, usd_spent),
+      clicks = greatest(clicks, (c->>'clicks')::int), likes = greatest(likes, (c->>'likes')::int), updated_at = now()
+    where campaign_id = cid and month = '2026-12';
+    update ad_campaigns set
+      start_date = (c->>'s')::date, end_date = (c->>'e')::date,
+      notes = nullif(concat_ws(' ', nullif(trim(replace(coalesce(notes, ''), guess, '')), ''), c->>'note'), ''),
+      audience_split = coalesce(audience_split, c->'a'),
+      usd_spent = (select coalesce(sum(usd_spent), 0) from ad_campaign_months where campaign_id = cid), updated_at = now()
+    where id = cid;
+    insert into audit_log (user_email, action, entity, entity_label, details)
+    select 'system (deploy)', 'update', 'ad_campaign', name, jsonb_build_object('via', 'Meta insights, 1 Jan 2027', 'start_date', start_date, 'end_date', end_date, 'usd_spent', usd_spent)
+      from ad_campaigns where id = cid;
+    filled := filled + 1;
+  end loop;
+  insert into schema_once (name) values ('ads_2026_december_insights') on conflict do nothing;
+  raise notice 'december ad insights: % of 6 ads filled in', filled;
+end $$;
