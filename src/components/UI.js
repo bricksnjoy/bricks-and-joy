@@ -382,7 +382,7 @@ export function Toasts({ toasts }) {
   const bgs = { success: '#f0fdf8', error: '#fef2f2', info: '#eff6ff' }
   const borders = { success: '#a7f3d8', error: '#fecaca', info: '#bfdbfe' }
   return (
-    <div className="toast-wrap" style={{ position: 'fixed', bottom: 24, right: 24, display: 'flex', flexDirection: 'column', gap: 8, zIndex: 2000 }}>
+    <div className="toast-wrap" style={{ pointerEvents: 'none', position: 'fixed', bottom: 24, right: 24, display: 'flex', flexDirection: 'column', gap: 8, zIndex: 2000 }}>
       {toasts.map(t => {
         const Icon = icons[t.type]
         return (

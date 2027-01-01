@@ -206,7 +206,7 @@ export function buildChecklist(data, ledger, lock = {}, today = new Date()) {
     ok: cancelledPaid.length === 0, amount: cancelledPaid.length ? cancelledPaid.reduce((s, r) => s + r.amount, 0) : null,
     title: cancelledPaid.length ? `${cancelledPaid.length} paid ${cancelledPaid.length === 1 ? 'order was' : 'orders were'} cancelled with no refund recorded` : 'No paid orders cancelled without a refund',
     detail: cancelledPaid.length
-      ? 'The bank still counts the payment, but the sale isn\'t in your sales. If you gave the money back: set the order back to Delivered, then use Return with the refund amount. If you kept the money, the order shouldn\'t be cancelled.'
+      ? 'The bank still counts the payment, but the sale isn\'t in your sales. If you gave the money back: open the order and press Refund. If you kept the money, the order shouldn\'t be cancelled.'
       : 'Every return is recorded with its refund.',
     rows: cancelledPaid.map(r => ({ ...r, label: r.invoice || 'Order', sub: `${r.customer} · ${fmtDay(r.date)}` })),
   })

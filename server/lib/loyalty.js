@@ -263,9 +263,9 @@ async function memberInvoices(client, L) {
      select m.id as member_id, m.tier, o.invoice_number as invoice,
             bool_and(o.status in ('delivered', 'cancelled')) and bool_or(o.status = 'delivered') as done,
             greatest(0,
+              -- a returned toy is not in this sum, so its refund isn't taken off it again
               sum(case when o.product_id is not null and o.status = 'delivered'
-                       then o.total_price - coalesce(o.discount, 0) else 0 end)
-              - sum(coalesce(o.refund_amount, 0))) as paid
+                       then greatest(0, o.total_price - coalesce(o.discount, 0) - coalesce(o.refund_amount, 0)) else 0 end)) as paid
        from orders o
        join customers c on c.id = o.customer_id
        -- An order placed from a shopper account belongs to that account's member only;
@@ -372,8 +372,8 @@ async function pastOrders(client, L, member) {
   const { rows } = await client.query(
     `select o.invoice_number as invoice, min(o.order_date) as date,
             array_agg(o.product_name order by o.total_price desc) filter (where o.product_id is not null and o.status = 'delivered') as toys,
-            greatest(0, sum(case when o.product_id is not null and o.status = 'delivered' then o.total_price - coalesce(o.discount, 0) else 0 end)
-                        - sum(coalesce(o.refund_amount, 0)))::float as paid
+            greatest(0, sum(case when o.product_id is not null and o.status = 'delivered'
+                                 then greatest(0, o.total_price - coalesce(o.discount, 0) - coalesce(o.refund_amount, 0)) else 0 end))::float as paid
        from orders o
       where o.customer_id = $1 and o.invoice_number is not null
         and not exists (select 1 from loyalty_ledger l where l.member_id = $2 and l.invoice = o.invoice_number and l.kind in ('order', 'adjustment'))

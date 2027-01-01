@@ -11,6 +11,7 @@ const ACTION_STYLE = {
   delete:  { bg: '#FDECEA', fg: '#c0392b', label: 'Deleted' },
   cancel:  { bg: '#FDECEA', fg: '#c0392b', label: 'Cancelled' },
   return:  { bg: '#FFF3D6', fg: '#b8740a', label: 'Return' },
+  refund:  { bg: '#FFF3D6', fg: '#b8740a', label: 'Refund' },
   payment: { bg: '#EEF0FF', fg: '#5b5bd6', label: 'Payment' },
   stock:   { bg: '#FFF3D6', fg: '#b8740a', label: 'Stock' },
 }

@@ -52,6 +52,7 @@ const STATUSES = [{ value: 'review', label: 'Under review' },{ value: 'created',
 const PAY_METHODS = ['Cash','BML Transfer','Bank Transfer','Transfer Upon Delivery','Card','Other']
 const EMPTY_FORM = { customer_id:'', customer_name:'', channel:'Instagram', status:'created', order_date:'', notes:'', payment_status:'unpaid', payment_method:'', transfer_reference:'', invoice_number:'', fulfilment:'delivery', via:'door', boat: EMPTY_BOAT, delivery_person:'', delivery_date:'', delivery_time:'', discount_value:0, discount_type:'amount', special_request:'', charges: [], came_from:'', paid_currency:'MVR', usd_rate:'', paid_usd:'' }
 const today = localToday
+const r2 = n => Math.round(n * 100) / 100
 // Gift/special-request charges and customer-paid delivery fees live on their OWN
 // invoice rows (no product) so each appears as a separate transaction on receipts
 // and in reconciliation — e.g. a 550 sale + 30 delivery = two lines, not 580.
@@ -127,7 +128,7 @@ export default function Orders() {
   const [form, setForm] = useState(EMPTY_FORM)
   const [cartItems, setCartItems] = useState([{ ...EMPTY_ITEM }])
   const [payForm, setPayForm] = useState({ payment_method: 'Cash', transfer_reference: '', transfer_slip_url: '', payment_status: 'paid' })
-  const [returnForm, setReturnForm] = useState({ reason: '', refund_amount: 0, refund_method: 'BML Transfer', refund_reference: '', refunded_on: localToday() })
+  const [returnForm, setReturnForm] = useState({ ids: [], mode: 'back', reason: '', refund_amount: '', refund_method: 'BML Transfer', refund_reference: '', refunded_on: localToday() })
   const [saving, setSaving] = useState(false)
   const [filter, setFilter] = useState(() => startView('orders', 'review'))
   const [uploadingSlip, setUploadingSlip] = useState(false)
@@ -657,9 +658,9 @@ export default function Orders() {
 
   // Save a row only if its stock is still where we saw it, so two people pressing
   // at once can't both give the same toys back. True when this save was the one.
-  async function claimRow(row, patch) {
+  async function claimRow(row, patch, only = q => q) {
     const run = () => {
-      const q = supabase.from('orders').update(patch).eq('id', row.id)
+      const q = only(supabase.from('orders').update(patch).eq('id', row.id))
       if (!stockAtDispatch) return q.select('id')
       return (row.stock_deducted == null ? q.is('stock_deducted', null) : q.eq('stock_deducted', !!row.stock_deducted)).select('id')
     }
@@ -911,65 +912,124 @@ export default function Orders() {
     setSaving(false); toast.success('Payment recorded!'); setPayModal(null); load()
   }
 
-  // What was really paid for the line is what goes back: the price less its
-  // discount, and nothing when no payment was taken.
+  // What can still be given back on a line: its price less its discount and less
+  // any refund already given. Nothing when no payment is recorded.
+  const wasPaid = r => ['paid', 'partial'].includes(r.payment_status)
+  const refundLeft = r => wasPaid(r) ? Math.max(0, r2(netOf(r) - (Number(r.refund_amount) || 0))) : 0
+  const leftOf = rows => r2(rows.reduce((t, r) => t + refundLeft(r), 0))
+  const canRefund = o => invoiceRows(o).some(r => refundLeft(r) > 0)
+  const canReturn = o => canRefund(o) || invoiceRows(o).some(r => r.status !== 'cancelled' && !isChargeLine(r))
+  const refundedOf = o => r2(invoiceRows(o).reduce((t, r) => t + (Number(r.refund_amount) || 0), 0))
+
+  // The lines the refund box offers: the whole invoice, less what is finished with
+  const returnRows = order => invoiceRows(order).filter(r => r.status !== 'cancelled' || refundLeft(r) > 0)
+    .sort((a, b) => isChargeLine(a) - isChargeLine(b))
+
   function openReturn(order) {
+    const rows = returnRows(order)
     setReturnModal(order)
     setReturnForm({
-      reason: '', refund_amount: ['paid', 'partial'].includes(order.payment_status) ? netOf(order) : 0,
-      refund_method: 'BML Transfer', refund_reference: '', refunded_on: localToday(),
+      ids: rows.map(r => r.id), mode: rows.some(r => r.status !== 'cancelled') ? 'back' : 'money',
+      reason: '', refund_amount: leftOf(rows) || '',
+      refund_method: /cash/i.test(order.payment_method || '') ? 'Cash' : 'BML Transfer', refund_reference: '', refunded_on: localToday(),
+    })
+  }
+
+  function tickReturn(id) {
+    setReturnForm(p => {
+      const ids = p.ids.includes(id) ? p.ids.filter(x => x !== id) : [...p.ids, id]
+      return { ...p, ids, refund_amount: leftOf(returnRows(returnModal).filter(r => ids.includes(r.id))) || '' }
+    })
+  }
+
+  // One refund over several lines: each carries its share, to the cent
+  function splitRefund(rows, amount) {
+    const left = rows.map(r => Math.round(refundLeft(r) * 100))
+    const total = left.reduce((a, b) => a + b, 0)
+    let rest = Math.round(amount * 100), pool = total
+    return left.map(c => {
+      const share = pool > 0 ? Math.min(c, Math.round(rest * c / pool)) : 0
+      rest -= share; pool -= c
+      return share / 100
     })
   }
 
   async function saveReturn() {
     if (!returnModal) return
+    const shown = returnRows(returnModal).filter(r => returnForm.ids.includes(r.id))
+    const refund = r2(parseFloat(returnForm.refund_amount) || 0)
+    const on = returnForm.refunded_on || localToday()
+    const back = returnForm.mode === 'back'
+    if (!shown.length) { toast.error('Tick what you are refunding'); return }
+    if (refund < 0) { toast.error('The refund can’t be less than 0'); return }
+    if (!back && !(refund > 0)) { toast.error('Type how much you are giving back'); return }
+    if (refund > 0 && !shown.some(wasPaid)) { toast.error('No payment is recorded for this order. Record the payment first, then refund it.'); return }
+    if (refund > leftOf(shown)) { toast.error(`The most you can give back for this is MVR ${leftOf(shown).toFixed(2)}`); return }
+    if (refund > 0 && on > localToday()) { toast.error('The refund date can’t be in the future'); return }
+    const shares = splitRefund(shown, refund)
     // The refund is money of the day it was given, so an order from a closed month
-    // can come back; without a refund it would only take the sale away
-    if (await blockedByLock(Number(returnForm.refund_amount) > 0 ? returnForm.refunded_on || localToday()
-      : isRevenue(returnModal) ? returnModal.order_date : null, { action: 'process this return' })) return
+    // can come back. The order's own month is only touched when its sale goes away
+    // with no refund, or when a cancelled sale counts again because of one.
+    if (refund > 0 && await blockedByLock(on, { action: 'record this refund' })) return
+    const moves = shown.find((r, i) => netOf(r) > 0 && !(Number(r.refund_amount) > 0)
+      && (r.status === 'cancelled' ? shares[i] > 0 : back && isRevenue(r) && !(shares[i] > 0)))
+    if (moves && await blockedByLock(moves.order_date, { action: 'refund this order' })) return
     setSaving(true)
-    const order = (await readRows([returnModal.id]) || [])[0]
-    if (!order) { setSaving(false); return }
-    if (order.status === 'cancelled') { setSaving(false); toast.error('This order is already returned or cancelled'); load(); return }
-    const refund = parseFloat(returnForm.refund_amount) || 0
-    const orderPatch = {
-      status: 'cancelled',
-      ...(stockAtDispatch ? { stock_deducted: false } : {}),
-      notes: `RETURNED: ${returnForm.reason} | Refund: MVR ${returnForm.refund_amount}${order.notes ? ' | ' + order.notes : ''}`,
-      refund_amount: refund || null,
-      refunded_on: refund > 0 ? (returnForm.refunded_on || localToday()) : null,
-      refund_method: refund > 0 ? returnForm.refund_method : null,
-      refund_reference: refund > 0 ? (returnForm.refund_reference || null) : null,
+    const rows = await readRows(shown.map(r => r.id))
+    if (!rows) { setSaving(false); setReturnModal(null); return }
+    if (rows.some((r, i) => r.status !== shown[i].status || r.payment_status !== shown[i].payment_status
+      || netOf(r) !== netOf(shown[i]) || (Number(r.refund_amount) || 0) !== (Number(shown[i].refund_amount) || 0))) {
+      setSaving(false); toast.error('This order changed while you had it open. Open the refund again.'); setReturnModal(null); load(); return
     }
+    const inv = returnModal.invoice_number || rows[0].id.slice(0, 6)
+    const names = rows.map(r => isChargeLine(r) ? chargeLabel(r) : r.product_name).join(', ')
     // The refund's cost goes in first, being what a closed month can refuse, then
     // the order, then the stock: a refusal leaves nothing half done.
     let costId = null
     if (refund > 0) {
       // Money leaving the bank needs a matching cost, carrying the transaction
-      // reference so reconciliation pairs it with the debit exactly rather than
-      // leaving an unexplained line every time you refund someone.
+      // reference so reconciliation pairs it with the debit. One transfer, one
+      // cost, however many lines it covers.
       const exp = {
-        description: `Refund — ${order.product_name} (${order.invoice_number || order.id.slice(0,6)})${returnForm.reason ? ': ' + returnForm.reason : ''}`,
+        description: `Refund — ${names} (${inv})${returnForm.reason ? ': ' + returnForm.reason : ''}`,
         category: 'Returns / Refunds',
         amount: refund,
-        expense_date: returnForm.refunded_on || localToday(),
+        expense_date: on,
         reference: returnForm.refund_reference || null,
         paid_from: /cash/i.test(returnForm.refund_method) ? 'cash' : 'bank',
       }
       const { data, error } = await insertStrip('expenses', exp, true)
-      if (error) { setSaving(false); toast.error('Return not saved: ' + error.message); return }
+      if (error) { setSaving(false); toast.error('Refund not saved: ' + error.message); return }
       costId = (data || [])[0]?.id
     }
-    if (!await claimRow(order, orderPatch)) {
+    const done = []
+    for (const [i, row] of rows.entries()) {
+      const cancel = back && row.status !== 'cancelled'
+      const patch = {
+        ...(cancel ? { status: 'cancelled', ...(stockAtDispatch ? { stock_deducted: false } : {}) } : {}),
+        notes: `${cancel ? 'RETURNED' : 'REFUND'}: ${[returnForm.reason, `Refund: MVR ${shares[i].toFixed(2)}`, row.notes].filter(Boolean).join(' | ')}`,
+        ...(shares[i] > 0 ? {
+          refund_amount: r2((Number(row.refund_amount) || 0) + shares[i]), refunded_on: on,
+          refund_method: returnForm.refund_method, refund_reference: returnForm.refund_reference || null,
+        } : {}),
+      }
+      if (await claimRow(row, patch, q => row.refund_amount == null ? q.is('refund_amount', null) : q.eq('refund_amount', row.refund_amount))) { done.push({ row, patch }); continue }
+      for (const d of done) await claimRow({ ...d.row, ...d.patch }, Object.fromEntries(Object.keys(d.patch).map(k => [k, d.row[k] ?? null])))
       if (costId) await supabase.from('expenses').delete().eq('id', costId)
-      setSaving(false); load(); return
+      setSaving(false); setReturnModal(null); load(); return
     }
-    // Put stock back only if this order was actually holding it out.
-    const held = order.product_id && holdsStock(order)
-    const moved = held ? await adjustStock(order.product_id, Number(order.qty) || 0, order.stock_place) : null
-    announceStock(moved, 1, toast)
-    logAudit('return', 'order', `${order.invoice_number || order.id} — ${order.customer_name || ''} (${order.product_name})`, { reason: returnForm.reason, refund: parseFloat(returnForm.refund_amount) || 0 })
-    setSaving(false); toast.success(moved ? 'Return processed, stock restored!' : 'Return processed'); setReturnModal(null); load()
+    // Put stock back only for the lines that were actually holding it out.
+    let moved = null
+    if (back) for (const row of rows) {
+      if (row.status === 'cancelled' || !row.product_id || !holdsStock(row)) continue
+      const prod = await adjustStock(row.product_id, Number(row.qty) || 0, row.stock_place)
+      announceStock(prod, Number(row.qty) || 0, toast)
+      moved = prod || moved
+    }
+    logAudit(back ? 'return' : 'refund', 'order', `${inv} — ${returnModal.customer_name || ''} (${names})`, { reason: returnForm.reason, refund })
+    setSaving(false)
+    toast.success([refund > 0 ? `MVR ${refund.toFixed(2)} refund saved` : 'Return saved', moved && 'stock restored'].filter(Boolean).join(', '))
+    setReturnModal(null); load()
   }
 
   // One toy of a bigger order can come back while the customer keeps the rest.
@@ -1032,9 +1092,9 @@ export default function Orders() {
       supabase.from('reconciliations').select('id, cleared'),
     ])
     if (x.error || h.error) return null
-    const starts = rows.map(r => `Refund — ${r.product_name} (${r.invoice_number || r.id.slice(0, 6)})`)
+    const keys = [...new Set(rows.map(r => `(${r.invoice_number || r.id.slice(0, 6)})`))]
     const cleared = new Set((h.data || []).flatMap(r => (Array.isArray(r.cleared) ? r.cleared : [])))
-    return (x.data || []).filter(e => starts.some(t => (e.description || '').startsWith(t)))
+    return (x.data || []).filter(e => /^Refund — /.test(e.description || '') && keys.some(k => e.description.includes(k)))
       .map(e => ({ ...e, matched: cleared.has('expense:' + e.id) }))
   }
 
@@ -1437,6 +1497,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
         <Badge color={(r.payment_status || 'unpaid') === 'paid' ? 'green' : (r.payment_status || 'unpaid') === 'partial' ? 'amber' : 'red'}>
           {r.payment_status || 'unpaid'}
         </Badge>
+        {refundedOf(r) > 0 && <Badge color="gray">{`refunded ${money(refundedOf(r))}`}</Badge>}
       </div>
     )},
     { key: 'status', label: 'Status', render: r => (
@@ -1455,7 +1516,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
         <button className="icon-btn" onClick={() => openEdit(r)} title="Edit"><Edit2 size={13} /></button>
         <button className="icon-btn" onClick={() => openSms(r)} title="Send SMS" style={{ color: '#1D9E75' }}><MessageSquare size={13} /></button>
         <button className="icon-btn primary" onClick={() => openPayModal(r)} title="Record payment"><CreditCard size={13} /></button>
-        {r.status !== 'cancelled' && <button className="icon-btn warning" onClick={() => openReturn(r)} title="Process return"><RotateCcw size={13} /></button>}
+        {canReturn(r) && <button className="icon-btn warning" onClick={() => openReturn(r)} title="Refund or return"><RotateCcw size={13} /></button>}
         <button className="icon-btn danger" onClick={() => del(r.id)} title="Delete"><Trash2 size={13} /></button>
       </div>
     )},
@@ -1650,8 +1711,8 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
                             <button className="ord-kebab-item" onClick={() => { openEdit(o); setKebabOpen(null) }}><Edit2 size={13} /> Edit</button>
                             <button className="ord-kebab-item" onClick={() => { printReceipt(o); setKebabOpen(null) }}><Printer size={13} /> Print receipt</button>
                             <button className="ord-kebab-item" onClick={() => { openSms(o); setKebabOpen(null) }}><MessageSquare size={13} /> SMS</button>
-                            {o.status !== 'cancelled' && (
-                              <button className="ord-kebab-item" onClick={() => { openReturn(o); setKebabOpen(null) }}><RotateCcw size={13} /> Return</button>
+                            {canReturn(o) && (
+                              <button className="ord-kebab-item" onClick={() => { openReturn(o); setKebabOpen(null) }}><RotateCcw size={13} /> Refund or return</button>
                             )}
                             {o.status !== 'cancelled' && (
                               <button className="ord-kebab-item danger" onClick={() => { if (window.confirm('Cancel this order? The customer will see it as cancelled in their order history.')) updateStatus(o.id, 'cancelled'); setKebabOpen(null) }}><X size={13} /> Cancel order</button>
@@ -1743,6 +1804,17 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
                         style={{ padding: '5px 12px', borderRadius: 99, border: '1px solid #ddd', background: '#fafafa', color: '#777', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: 5 }}>
                         <CreditCard size={12} /> Payment
                       </button>
+                      {canRefund(o) && (
+                        <button onClick={() => openReturn(o)} title="Give the money back" className="ord-paybtn"
+                          style={{ padding: '5px 12px', borderRadius: 99, border: '1px solid #ddd', background: '#fafafa', color: '#777', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: 5 }}>
+                          <RotateCcw size={12} /> Refund
+                        </button>
+                      )}
+                      {refundedOf(o) > 0 && (
+                        <span className="ord-paybadge" style={{ padding: '5px 12px', borderRadius: 99, fontSize: 11.5, fontWeight: 700, background: '#f1efe9', color: '#5f584d' }}>
+                          Refunded MVR {money(refundedOf(o))}
+                        </span>
+                      )}
                     </div>
 
                     {/* Delivered by */}
@@ -1788,6 +1860,7 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
               { label: 'Status', value: viewModal.status },
               { label: 'Payment', value: viewModal.payment_status || 'unpaid' },
               { label: 'Pay method', value: viewModal.payment_method || '—' },
+              ...(refundedOf(viewModal) > 0 ? [{ label: 'Refunded', value: [`MVR ${refundedOf(viewModal).toFixed(2)}`, viewModal.refunded_on, viewModal.refund_method].filter(Boolean).join(' · ') }] : []),
               ...(viewModal.paid_currency === 'USD' ? [{ label: 'Paid in dollars', value: `$${Number(viewModal.paid_usd || 0).toFixed(2)} at ${viewModal.usd_rate} (MVR ${(Number(viewModal.paid_usd || 0) * Number(viewModal.usd_rate || 0)).toFixed(2)})` }] : []),
               { label: 'Delivery', value: viewModal.delivery_person || '—' },
               ...(() => {
@@ -1928,6 +2001,9 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
               {viewModal.created_by_email ? `Created by ${creatorName(viewModal.created_by_email)}` : ''}
             </span>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
+              {canReturn(viewModal) && (
+                <Button variant="ghost" onClick={() => { openReturn(viewModal); setViewModal(null) }}><RotateCcw size={13} /> Refund or return</Button>
+              )}
               {viewModal.status !== 'cancelled' && (
                 <Button variant="ghost" onClick={async () => {
                   if (!window.confirm(`Cancel ${viewModal.invoice_number || 'this order'}? Its stock is released and the order stays on file as cancelled.`)) return
@@ -2025,60 +2101,78 @@ const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
         </Modal>
       )}
 
-      {/* ── RETURN MODAL ── */}
-      {returnModal && (
-        <Modal title={`Return — ${returnModal.product_name}`} onClose={() => setReturnModal(null)} width={460}>
-          {(() => {
-            // Bought with other toys: each one that comes back is returned on its own
-            const items = invoiceRows(returnModal).filter(r => !isChargeLine(r) && r.status !== 'cancelled')
-            return items.length > 1 && (
-              <Select label="Item coming back" value={returnModal.id} style={{ marginBottom: 14 }}
-                onChange={e => { const row = items.find(r => r.id === e.target.value); if (row) openReturn(row) }}
-                options={items.map(r => ({ value: r.id, label: `${r.product_name} × ${r.qty}` }))} />
-            )
-          })()}
-          <div style={{ background: '#FFF8E1', border: '1px solid #FAEEDA', borderRadius: 10, padding: '12px 16px', marginBottom: 16, fontSize: 13 }}>
-            <div style={{ fontWeight: 700, marginBottom: 4 }}>⚠️ This will:</div>
-            <div style={{ color: '#666', lineHeight: 1.8 }}>
-              • Cancel {invoiceRows(returnModal).filter(r => !isChargeLine(r)).length > 1 ? 'this item' : 'the order'}<br/>
-              • Restore {returnModal.qty} unit(s) back to stock<br/>
-              • Save the refund as a cost, if you give one
-            </div>
-          </div>
-          <div style={{ marginBottom: 12 }}>
-            <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: 5 }}>Return reason</label>
-            <input value={returnForm.reason} onChange={e => setReturnForm(p => ({ ...p, reason: e.target.value }))} placeholder="e.g. Defective item, wrong size, customer changed mind…"
-              style={{ width: '100%', padding: '9px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' }} />
-          </div>
-          <div style={{ marginBottom: 14 }}>
-            <label style={{ fontSize: 12, color: '#666', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.4px', display: 'block', marginBottom: 5 }}>Refund amount (MVR)</label>
-            <input type="number" step="0.01" value={returnForm.refund_amount} onChange={e => setReturnForm(p => ({ ...p, refund_amount: e.target.value }))}
-              style={{ width: '100%', padding: '9px 12px', border: '1px solid #ddd', borderRadius: 8, fontSize: 13, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' }} />
-          </div>
-
-          {parseFloat(returnForm.refund_amount) > 0 && (
-            <>
-              <FormRow>
-                <Select label="Refunded by" value={returnForm.refund_method}
-                  onChange={e => setReturnForm(p => ({ ...p, refund_method: e.target.value }))}
-                  options={['BML Transfer', 'Cash', 'Card reversal', 'Other']} />
-                <Input label="Refunded on" type="date" value={returnForm.refunded_on}
-                  onChange={e => setReturnForm(p => ({ ...p, refunded_on: e.target.value }))} />
-              </FormRow>
-              <Input label="Transfer reference" value={returnForm.refund_reference}
-                placeholder="from the transfer receipt — lets it match your bank statement"
-                onChange={e => setReturnForm(p => ({ ...p, refund_reference: e.target.value }))} style={{ marginBottom: 12 }} />
-              <div style={{ fontSize: 11.5, color: '#aaa', marginBottom: 16, lineHeight: 1.6 }}>
-                This is logged as a <strong>Returns / Refunds</strong> cost{/cash/i.test(returnForm.refund_method) ? ' paid from the drawer' : ' so the debit on your statement has something to match'}.
+      {/* ── REFUND / RETURN MODAL ── */}
+      {returnModal && (() => {
+        const rows = returnRows(returnModal)
+        const ticked = rows.filter(r => returnForm.ids.includes(r.id))
+        const amount = parseFloat(returnForm.refund_amount) || 0
+        const left = leftOf(ticked)
+        const live = rows.some(r => r.status !== 'cancelled')
+        const back = returnForm.mode === 'back'
+        const out = ticked.filter(r => r.status !== 'cancelled' && r.product_id && holdsStock(r)).reduce((t, r) => t + (Number(r.qty) || 0), 0)
+        const set = patch => setReturnForm(p => ({ ...p, ...patch }))
+        return (
+          <Modal title="Refund or return" subtitle={[returnModal.invoice_number, returnModal.customer_name || 'Walk-in'].filter(Boolean).join(' · ')} onClose={() => setReturnModal(null)} width={600} noBackdropClose stickyHead tint
+            footer={
+              <div className="fk-foot">
+                <span className="info">Giving back <b>MVR {amount.toFixed(2)}</b></span>
+                <button type="button" className="ghost" onClick={() => setReturnModal(null)}>Close</button>
+                <button type="button" onClick={saveReturn} disabled={saving || !ticked.length}>{saving ? 'Saving…' : amount > 0 ? 'Save refund' : 'Save return'}</button>
               </div>
-            </>
-          )}
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <Button variant="ghost" onClick={() => setReturnModal(null)}>Cancel</Button>
-            <Button onClick={saveReturn} disabled={saving} style={{ background: '#c62828' }}>{saving ? 'Processing…' : 'Process return'}</Button>
-          </div>
-        </Modal>
-      )}
+            }>
+            <div className="fk">
+              <FormStyles />
+              <div className="fk-col">
+              <Section title="What are you refunding?">
+                {rows.map(r => (
+                  <label key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 44, cursor: 'pointer', fontSize: 14, color: '#0d1b2a' }}>
+                    <input type="checkbox" checked={returnForm.ids.includes(r.id)} onChange={() => tickReturn(r.id)} style={{ width: 20, height: 20, flexShrink: 0, accentColor: '#FFA500' }} />
+                    <span style={{ flex: 1, minWidth: 0 }}>{isChargeLine(r) ? chargeLabel(r) : `${r.product_name} × ${r.qty}`}
+                      {Number(r.refund_amount) > 0 && <span className="fk-note" style={{ display: 'block' }}>MVR {Number(r.refund_amount).toFixed(2)} already refunded</span>}
+                    </span>
+                    <b style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>MVR {(wasPaid(r) ? refundLeft(r) : netOf(r)).toFixed(2)}</b>
+                  </label>
+                ))}
+              </Section>
+              <Section title="What happens to the order?">
+                {live ? (
+                  <>
+                    <Segmented fill label="What happens to the order" value={returnForm.mode} onChange={k => set({ mode: k })} options={[['back', 'Cancel it'], ['money', 'Money back only']]} />
+                    <div className="fk-note" style={{ marginTop: 10 }}>
+                      {!back ? 'The order stays as it is and stock does not change. Use this when the customer keeps the toy, or it came back damaged.'
+                        : `What you ticked is cancelled. ${out > 0 ? `${out} ${out === 1 ? 'toy goes' : 'toys go'} back in stock.` : 'Nothing was taken from stock yet, so stock stays the same.'}`}
+                    </div>
+                  </>
+                ) : <div className="fk-note">This order is already cancelled. Only the money you give back is saved.</div>}
+              </Section>
+              <Section title="Money back">
+                <Input label="Refund amount (MVR)" type="number" step="0.01" min="0" value={returnForm.refund_amount} disabled={!left} onChange={e => set({ refund_amount: e.target.value })} />
+                <div className="fk-note" style={{ margin: '6px 0 12px' }}>
+                  {!ticked.length ? 'Tick something above first.'
+                    : !left ? 'No payment is recorded for this, so there is nothing to give back. If they did pay, record the payment first.'
+                    : ticked.some(r => r.payment_status === 'partial') ? 'This order was only partly paid. Type what the customer really paid.'
+                    : `Up to MVR ${left.toFixed(2)}. Type less for a part refund.`}
+                </div>
+                {amount > 0 && (
+                  <>
+                    <FormRow>
+                      <Select label="Refunded by" value={returnForm.refund_method} onChange={e => set({ refund_method: e.target.value })}
+                        options={['BML Transfer', 'Cash', 'Card reversal', 'Other']} />
+                      <Input label="Refunded on" type="date" value={returnForm.refunded_on} onChange={e => set({ refunded_on: e.target.value })} />
+                    </FormRow>
+                    <Input label="Transfer reference" value={returnForm.refund_reference} placeholder="From the transfer receipt" onChange={e => set({ refund_reference: e.target.value })} />
+                    <div className="fk-note" style={{ margin: '6px 0 12px' }}>
+                      Saved in Cost Management under Returns / Refunds, {/cash/i.test(returnForm.refund_method) ? 'paid from the cash drawer.' : 'so it matches the money leaving your bank.'} This does not send the money: make the transfer yourself.
+                    </div>
+                  </>
+                )}
+                <Input label="Reason" value={returnForm.reason} placeholder="e.g. Damaged, wrong toy, changed their mind" onChange={e => set({ reason: e.target.value })} />
+              </Section>
+              </div>
+            </div>
+          </Modal>
+        )
+      })()}
 
       {/* ── NEW / EDIT ORDER MODAL ── */}
       {modal && (
